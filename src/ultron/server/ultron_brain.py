@@ -29,7 +29,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from ultron.server import voice_modes
+from ultron.server import goal_briefing, voice_modes
 from ultron.server.ultron_safety import log_action, recent_actions, redact
 
 logger = logging.getLogger(__name__)
@@ -452,6 +452,7 @@ def _run_tool(conv: str, name: str, args: dict[str, Any], said: str = "") -> str
             "recall",
             "forget",
             "revise_memory",
+            "local_goals",
         }:
             log_action(
                 conv, name, {}, "Pending approval" if conv in _DRAFTS else "Processed"
@@ -613,7 +614,12 @@ def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
             except Exception as exc:
                 logger.warning("PC action %s failed: %s", draft["action"], exc)
                 result = f"That didn't work: {exc}"
-            if draft["action"] in {"remember", "set_reminder", "revise_memory"}:
+            if draft["action"] in {
+                "remember",
+                "set_reminder",
+                "revise_memory",
+                "local_goals",
+            }:
                 log_action(conv, f"approved:{draft['action']}", {}, "Approved")
             else:
                 log_action(conv, f"approved:{draft['action']}", draft["args"], result)
@@ -791,7 +797,9 @@ _NUMBERS = dict(
 def _personal_command(conv: str, text: str) -> str | None:
     """Handle common requests locally through the existing tool and approval path."""
     args: dict[str, Any] = {}
-    if match := _REMIND.fullmatch(text):
+    if goal_briefing.matches(text):
+        name = "local_goals"
+    elif match := _REMIND.fullmatch(text):
         amount, unit, task = match.groups()
         count = int(amount) if amount.isdigit() else _NUMBERS[amount.lower()]
         minutes = count * (60 if unit.lower().startswith("hour") else 1)
@@ -821,7 +829,7 @@ def _personal_command(conv: str, text: str) -> str | None:
     elif re.fullmatch(r"what can (?:you|kim) do offline|voice commands", text, re.I):
         return (
             "Try: What time is it? Check my laptop health. Remember that I prefer tea. "
-            "Remind me in ten minutes to stretch. List my reminders. "
+            "Remind me in ten minutes to stretch. List my reminders. Add a goal to learn Spanish. Read my morning brief. "
             "I ask before saving a memory or reminder. Say switch to secretary, developer, researcher or companion mode."
         )
     else:
@@ -831,7 +839,7 @@ def _personal_command(conv: str, text: str) -> str | None:
     result = _run_tool(conv, name, args, text)
     if conv in _DRAFTS:
         return _announce(_DRAFTS[conv])
-    if name in {"set_reminder", "remember", "revise_memory"}:
+    if name in {"set_reminder", "remember", "revise_memory", "local_goals"}:
         return result
     try:
         data = json.loads(result)

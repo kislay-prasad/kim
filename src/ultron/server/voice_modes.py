@@ -18,7 +18,9 @@ MODES = {
     "secretary": Mode(
         "Use short, organised sentences with dates and next steps first.",
         "Try listing your reminders.",
-        frozenset({"set_reminder", "list_reminders", "remember", "recall"}),
+        frozenset(
+            {"set_reminder", "list_reminders", "remember", "recall", "local_goals"}
+        ),
     ),
     "developer": Mode(
         "Use precise technical language. Separate observations from hypotheses.",

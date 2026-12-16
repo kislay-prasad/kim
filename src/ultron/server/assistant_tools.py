@@ -171,7 +171,7 @@ TOOLS = [
         ["action"],
     ),
 ]
-NAMES = {t["function"]["name"] for t in TOOLS} | {"revise_memory"}
+NAMES = {t["function"]["name"] for t in TOOLS} | {"revise_memory", "local_goals"}
 
 
 def _asked(said: str, pattern: str) -> bool:
@@ -303,14 +303,8 @@ def _scheduler() -> None:
                 and _kv("brief_sent") != today
             ):
                 _kv("brief_sent", today)
-                from ultron.server import ultron_brain
-
-                text, _ = ultron_brain.reply(
-                    "brief", [{"role": "user", "content": "Give me my morning brief."}]
-                )
-                text = ultron_brain.persona(text)
-                push_event("brief", text)
-                _telegram(f"☀️ {text}")
+                # Private details are read only on request, never forwarded.
+                push_event("brief", "Your morning brief is ready. Ask KIM to read it.")
         except Exception:
             logger.warning("Ultron scheduler error", exc_info=True)
         time.sleep(15)
@@ -567,6 +561,11 @@ def _clipboard() -> str:
 
 
 def run(name: str, args: dict[str, Any], said: str) -> Any:
+    if name == "local_goals":
+        from ultron.server.goal_briefing import prepare
+
+        return prepare(said)
+
     if name == "remember":
         fact = re.sub(r"\s+", " ", str(args.get("fact", ""))).strip()[:300]
         if not _asked(
@@ -819,6 +818,11 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
 
 def execute(action: str, args: dict[str, Any]) -> str:
     """Run an action the user approved."""
+    if action == "local_goals":
+        from ultron.server.goal_briefing import execute as change_goal
+
+        return change_goal(args)
+
     if action == "revise_memory":
         from ultron.server.memory_review import apply_change
 
