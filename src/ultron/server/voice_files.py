@@ -58,10 +58,13 @@ _recent: dict[str, tuple[float, list[File]]] = {}
 def clear(session: str) -> None:
     with _lock:
         _recent.pop(session, None)
+        _history.pop(session, None)
 
 
 def matches(text: str) -> bool:
-    return text.casefold() != "open file explorer" and bool(_GUARD.match(text))
+    return text.casefold() != "open file explorer" and bool(
+        _GUARD.match(text) or _BATCH.match(text)
+    )
 
 
 def _safe(path: Path) -> bool:
@@ -230,11 +233,177 @@ def _compare(first: File, second: File) -> str:
     return " ".join(parts)
 
 
+_BATCH = re.compile(
+    r"(?:(?:move|rename) (?:the )?listed files|undo (?:the )?(?:last )?file batch)\b",
+    re.I,
+)
+_PREFIX = re.compile(
+    r"rename (?:the )?listed files with prefix ([a-z0-9][a-z0-9 -]{0,23})", re.I
+)
+_DEST = re.compile(r"move (?:the )?listed files to (?:my )?(\w+)", re.I)
+_UNDO = re.compile(r"undo (?:the )?(?:last )?file batch", re.I)
+
+
+@dataclass(frozen=True)
+class Change:
+    source: File
+    target: Path
+    parent_id: tuple[int, int]
+
+    def ready(self) -> bool:
+        return (
+            inspect_file(self.source.path) == self.source
+            and _parent_id(self.target) == self.parent_id
+            and not os.path.lexists(self.target)
+        )
+
+
+def _parent_id(path: Path) -> tuple[int, int] | None:
+    if not _safe(path.parent):
+        return None
+    try:
+        info = path.parent.stat()
+        if stat.S_ISDIR(info.st_mode):
+            return info.st_dev, info.st_ino
+    except OSError:
+        return None
+    return None
+
+
+Plan = tuple[Change, ...]
+_history: dict[str, tuple[float, list[Plan]]] = {}
+_batch_lock = threading.Lock()
+
+
+def _preview(session: str, text: str) -> str | dict[str, Any]:
+    undo = bool(_UNDO.fullmatch(text))
+    with _lock:
+        now = time.monotonic()
+        for key in [k for k, (expiry, _) in _history.items() if expiry <= now]:
+            _history.pop(key)
+        history = _history.get(session, (0, []))[1]
+        expires, files = _recent.get(session, (0, []))
+        if undo:
+            if not history:
+                return "No recent file batch to undo."
+            plan = history[-1]
+        elif expires <= now or not files:
+            return "Search again before changing the listed files."
+    if not undo:
+        prefix = _PREFIX.fullmatch(text)
+        move = _DEST.fullmatch(text)
+        folder = _folder(move[1]) if move else None
+        if prefix:
+            if looks_secret(prefix[1]) or _SECRET_FILE.search(prefix[1]):
+                return "Choose a non-sensitive prefix."
+        elif folder is None:
+            return "Choose a local folder or use a short plain prefix."
+        steps = []
+        for entry in files:
+            if prefix:
+                target = entry.path.with_name(prefix[1].strip() + "-" + entry.path.name)
+            else:
+                if folder is None:
+                    return "Choose a local folder."
+                target = folder / entry.path.name
+            parent = _parent_id(target)
+            if (
+                not parent
+                or _SECRET_FILE.search(target.name)
+                or looks_secret(target.name)
+            ):
+                return "Cannot safely change that file."
+            steps.append(Change(entry, target, parent))
+        plan = tuple(steps)
+    if len({str(step.target).casefold() for step in plan}) != len(plan):
+        return "Two files have the same destination. Narrow the search."
+    if not all(step.ready() for step in plan):
+        return "A file changed or a destination is occupied. Nothing moved."
+    summary = ". ".join(
+        f"{step.source.label} to {step.target.relative_to(_HOME)}" for step in plan
+    )
+    if len(summary) > 1200:
+        return "The preview is too long. Narrow the search."
+    verb = "Undo" if undo else "Apply"
+    return {
+        "confirm": f"{verb} {len(plan)} changes? {summary}. Say yes or cancel.",
+        "action": "local_files",
+        "args": {"session": session, "plan": plan, "undo": undo},
+    }
+
+
+def _rename(source: Path, target: Path) -> None:
+    if os.name != "nt":
+        raise OSError("Requires Windows no-overwrite rename")
+    source.rename(target)
+
+
+def _apply(session: str, plan: Plan, undo: bool) -> str:
+    with _batch_lock:
+        with _lock:
+            expiry, history = _history.get(session, (0, []))
+            now = time.monotonic()
+            if undo:
+                if expiry <= now or not history or history[-1] != plan:
+                    return "Undo expired. Nothing moved."
+            else:
+                expires, entries = _recent.get(session, (0, []))
+                if expires <= now or entries != [step.source for step in plan]:
+                    return "Search expired. Nothing moved."
+                if session not in _history and len(_history) >= 128:
+                    return "Undo history full. Nothing moved."
+        if not all(step.ready() for step in plan):
+            return "A file changed or a destination is occupied. Nothing moved."
+        verified = True
+        reverse = []
+        active_store = _history if undo else _recent
+        for step in plan:
+            with _lock:
+                if session not in active_store:
+                    break
+            parent = _parent_id(step.source.path)
+            if parent is None or not step.ready():
+                break
+            try:
+                _rename(step.source.path, step.target)
+            except OSError:
+                break
+            moved = File(step.target, step.source.version)
+            reverse.append(Change(moved, step.source.path, parent))
+            if inspect_file(step.target) != moved:
+                verified = False
+                break
+        if not reverse:
+            return "Windows could not apply the batch. Nothing moved."
+        count = len(reverse)
+        with _lock:
+            if session not in active_store:
+                return f"Session stopped after {count} changes. Check files manually."
+            _recent.pop(session, None)
+            if undo:
+                history.pop()
+                if count < len(plan):
+                    history.append(plan[count:])
+            else:
+                history.append(tuple(reversed(reverse)))
+            _history[session] = (time.monotonic() + _TTL, history[-5:])
+        if not verified:
+            return f"Stopped after {count} changes. Check the last file manually."
+        if count < len(plan):
+            return f"Stopped after {count} of {len(plan)} changes. Say undo file batch."
+        if undo:
+            return f"Undid {count} changes."
+        return f"Applied {count} changes. Say undo file batch within five minutes."
+
+
 def prepare(session: str, text: str) -> str | dict[str, Any]:
+    if _BATCH.match(text):
+        return _preview(session, text)
     if match := _COMPARE.fullmatch(text):
         return _compare_preview(session, match)
     if match := _SEARCH.fullmatch(text):
-        clear(session)
+        with _lock:
+            _recent.pop(session, None)
         kind, name, folder = match.groups()
         if not folder:
             return "Choose Desktop, Documents, Downloads, Pictures, Videos or Music."
@@ -275,6 +444,8 @@ def prepare(session: str, text: str) -> str | dict[str, Any]:
 
 
 def execute(args: dict[str, Any]) -> str:
+    if "plan" in args:
+        return _apply(**args)
     entry = args["entry"]
     if not isinstance(entry, File) or inspect_file(entry.path) != entry:
         return "That file changed. Please search again."

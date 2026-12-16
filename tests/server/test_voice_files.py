@@ -162,3 +162,113 @@ def test_comparison_reports_limits_and_normalization(home):
     second.write_bytes(b"x" * 65537)
     say("find files in documents")
     assert not say("compare files 1 and 2")[1]
+
+
+@pytest.fixture
+def batch(home, monkeypatch):
+    say, file, _ = home
+    monkeypatch.setattr(voice_files, "_history", {})
+    if os.name != "nt":
+
+        def simulate(source, target):
+            assert not target.exists()
+            source.rename(target)
+
+        monkeypatch.setattr(voice_files, "_rename", simulate)
+    second = file.with_name("budget.txt")
+    second.write_text("budget")
+    say("find files in Documents")
+    return say, file, second
+
+
+def test_batch_preview_move_rename_and_reverse_in_order(batch, tmp_path):
+    say, file, second = batch
+    preview, pending = say("rename listed files with prefix May")
+    assert pending and "May-report.txt" in preview and "May-budget.txt" in preview
+    say("cancel")
+    assert file.exists() and second.exists()
+    assert say("rename listed files with prefix May")[1]
+    assert "Applied 2" in say("yes")[0]
+    assert not file.exists() and not second.exists()
+    assert not say("undo file batch", "other")[1]
+    say("find files in Documents")
+    assert say("move listed files to Downloads")[1]
+    assert "Applied 2" in say("yes")[0]
+    moved = tmp_path / "Downloads" / "May-report.txt"
+    assert moved.read_text() == "initial"
+    assert say("undo file batch")[1]
+    say("cancel")
+    assert moved.exists()
+    for _ in range(2):
+        assert say("undo last file batch")[1]
+        assert "Undid 2" in say("yes")[0]
+    assert file.read_text() == "initial" and second.read_text() == "budget"
+    assert not say("undo file batch")[1]
+    assert "budget.txt" not in str(ultron_safety.recent_actions())
+
+
+def test_batch_blocks_collisions_outside_and_changes(batch, tmp_path):
+    say, file, second = batch
+    assert not say("move listed files to Windows")[1]
+    assert not say("rename listed files with prefix ../May")[1]
+    assert say("move listed files to Downloads")[1]
+    conflict = tmp_path / "Downloads" / file.name
+    conflict.write_text("existing")
+    assert "Nothing moved" in say("yes")[0]
+    assert file.exists() and second.exists() and conflict.read_text() == "existing"
+    assert say("rename listed files with prefix May")[1]
+    second.write_text("edited")
+    assert "Nothing moved" in say("yes")[0]
+    assert not say("undo file batch")[1]
+    nested = file.parent / "nested"
+    nested.mkdir()
+    (nested / second.name).write_text("extra")
+    say("find files in Documents")
+    assert "same destination" in say("move listed files to Downloads")[0]
+
+
+def test_batch_keeps_undo_for_partial_progress(batch, monkeypatch):
+    say, file, second = batch
+    rename = voice_files._rename
+    calls = []
+
+    def fail_second(source, target):
+        if calls:
+            raise PermissionError
+        calls.append(source)
+        rename(source, target)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(voice_files, "_rename", fail_second)
+        assert say("move listed files to Downloads")[1]
+        assert "Stopped after 1 of 2" in say("yes")[0]
+    assert say("undo file batch")[1]
+    assert "Undid 1" in say("yes")[0]
+    assert file.exists() and second.exists()
+
+
+def test_undo_refuses_changed_file_and_expiry(batch, tmp_path):
+    say, file, _ = batch
+    assert say("move listed files to Downloads")[1]
+    say("yes")
+    assert say("undo file batch")[1]
+    (tmp_path / "Downloads" / file.name).write_text("changed after approval")
+    assert "Nothing moved" in say("yes")[0]
+    assert not file.exists()
+    voice_files._history["files"] = (0, voice_files._history["files"][1])
+    assert not say("undo file batch")[1]
+
+
+def test_session_stop_halts_batch_and_forgets_paths(batch, monkeypatch):
+    say, file, second = batch
+    rename = voice_files._rename
+
+    def stop_after_first(source, target):
+        rename(source, target)
+        voice_files.clear("files")
+
+    monkeypatch.setattr(voice_files, "_rename", stop_after_first)
+    assert say("move listed files to Downloads")[1]
+    assert "Session stopped after 1" in say("yes")[0]
+    assert file.exists() != second.exists()
+    assert not say("undo file batch")[1]
