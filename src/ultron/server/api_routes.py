@@ -992,11 +992,14 @@ speech_router = APIRouter(prefix="/v1/speech", tags=["speech"])
 
 
 @speech_router.post("/transcribe")
-async def transcribe_speech(request: Request):
+async def transcribe_speech(request: Request, local_only: bool = False):
     """Transcribe uploaded audio to text."""
     backend = getattr(request.app.state, "speech_backend", None)
     if backend is None:
         raise HTTPException(status_code=501, detail="Speech backend not configured")
+
+    if local_only and getattr(backend, "backend_id", None) != "faster-whisper":
+        raise HTTPException(status_code=503, detail="Local Whisper unavailable")
 
     form = await request.form()
     audio_file = form.get("file")
@@ -1008,7 +1011,9 @@ async def transcribe_speech(request: Request):
 
     from ultron import voice_id
 
-    if voice_id.active():  # learned the owner's voice: ignore anyone else
+    if voice_id.PRINT.exists() and not voice_id.active():
+        return {"text": "", "ignored": "Voice verification unavailable"}
+    if voice_id.active():
         from faster_whisper.audio import decode_audio
 
         clip = await asyncio.to_thread(decode_audio, io.BytesIO(audio_bytes))
@@ -1139,7 +1144,9 @@ def _tts_voice_and_speed(request: Request, backend) -> tuple[str, float]:
 
 
 @speech_router.post("/synthesize")
-async def synthesize_speech(request: Request, body: SpeechSynthesizeRequest):
+async def synthesize_speech(
+    request: Request, body: SpeechSynthesizeRequest, local_only: bool = False
+):
     """Synthesize text to speech and return the audio as WAV."""
     text = body.text.strip()
     if not text:
@@ -1150,7 +1157,30 @@ async def synthesize_speech(request: Request, body: SpeechSynthesizeRequest):
             detail=f"Text exceeds {_MAX_TTS_CHARS} characters",
         )
 
-    backend = await _resolve_tts_backend(request)
+    if local_only:
+        state = request.app.state
+        if not hasattr(state, "local_voice_lock"):
+            state.local_voice_lock = asyncio.Lock()
+        async with state.local_voice_lock:
+            backend = getattr(state, "local_voice_backend", None)
+            if backend is None:
+                from ultron.speech._tts_discovery import (
+                    TTS_BACKEND_ORDER,
+                    get_tts_backend,
+                )
+
+                backend = await asyncio.to_thread(
+                    get_tts_backend,
+                    "kokoro",
+                    attempted=set(TTS_BACKEND_ORDER) - {"kokoro"},
+                )
+                if getattr(backend, "backend_id", None) != "kokoro":
+                    raise HTTPException(
+                        status_code=503, detail="Local Kokoro unavailable"
+                    )
+                state.local_voice_backend = backend
+    else:
+        backend = await _resolve_tts_backend(request)
     if backend is None:
         raise HTTPException(
             status_code=501, detail="No text-to-speech backend available"

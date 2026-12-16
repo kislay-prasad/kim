@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type React from 'react';
 import { useNavigate } from 'react-router';
 import { History, Mic, MicOff, Send, Settings2, Square, X } from 'lucide-react';
-import { authHeaders, synthesizeSpeech, transcribeAudio } from '../lib/api';
+import { authHeaders } from '../lib/api';
+import { voiceFetch, synthesizeSpeech, transcribeAudio } from '../lib/localVoice';
 import { drawSphere, fire, makeMesh } from '../lib/neuralSphere';
 import { NeuralOrb } from '../lib/neuralOrb';
 import { UltronTour, VOICE } from '../components/UltronTour';
@@ -47,9 +48,8 @@ const KOKORO_VOICES = [
 
 type Settings = {
   accent: Accent;
-  ears: 'browser' | 'whisper'; // browser = Edge/Chrome cloud recognition, live + fast
   lang: 'en-IN' | 'en-GB' | 'en-US' | 'hi-IN';
-  engine: 'ultron' | 'browser' | 'kokoro';
+  engine: 'browser' | 'kokoro';
   browserVoice: string; // '' = best British voice available
   kokoroVoice: string;
   rate: number;
@@ -66,7 +66,7 @@ type Settings = {
 
 const DEFAULTS: Settings = {
   accent: 'ultron',
-  ears: 'whisper',
+
   lang: 'en-IN',
   engine: 'kokoro',
   browserVoice: '',
@@ -93,32 +93,6 @@ const LEARN_VOICE = /\b(learn|train on|record|set up|remember) my voice\b/i;
 const STOP_WORDS = /^\s*(ok(ay)?\s+)?((kim|ultron)\s+)?(stop|wait|hold on|enough|shut up|quiet|ruko|bas|chup)\b[\s.!,]*(kim|ultron|please)?[\s.!]*$/i;
 const THRESHOLDS = [0.035, 0.026, 0.018, 0.012, 0.008];
 
-type Ring = { buf: Float32Array; pos: number; rate: number; stop: () => void };
-
-/** Ask the server whether samples [from, to) of the ring are the owner talking.
- * Raw 16-bit PCM, no encoding: the check takes ~0.3 s. Fails open. */
-async function isOwnerVoice(ring: Ring, from: number, to: number): Promise<boolean> {
-  const n = Math.min(Math.max(0, Math.floor(to - from)), ring.buf.length);
-  if (n < ring.rate * 0.8) return true; // too short to judge
-  const pcm = new Int16Array(n);
-  for (let i = 0; i < n; i++) {
-    const v = ring.buf[(Math.floor(from) + i) % ring.buf.length];
-    pcm[i] = Math.max(-1, Math.min(1, v)) * 32767;
-  }
-  try {
-    const r = await fetch(`/v1/ultron/voice/check?rate=${ring.rate}`, {
-      method: 'POST',
-      headers: authHeaders({ 'Content-Type': 'application/octet-stream' }),
-      body: pcm,
-    });
-    const d = await r.json();
-    console.info('[ultron] voice check', d.score);
-    return d.owner !== false;
-  } catch {
-    return true;
-  }
-}
-
 function loadSettings(): Settings {
   try {
     const saved = JSON.parse(localStorage.getItem('ultron.settings') || '{}');
@@ -127,6 +101,7 @@ function loadSettings(): Settings {
     // An older build saved the humanoid as an orb style; it is a separate look now.
     if (saved.orb !== 'neural' && saved.orb !== 'classic') delete saved.orb;
     // Old cloud defaults are not explicit consent to use Gemini.
+    if (saved.engine !== 'browser') saved.engine = 'kokoro';
     if (saved.model !== 'gemini') saved.model = 'ollama';
     return { ...DEFAULTS, ...saved };
   } catch {
@@ -165,20 +140,8 @@ function cleanForSpeech(text: string, creator = ''): string {
     .trim();
 }
 
-/** Ultron's voice from the local server (deep neural voice + metallic effect). */
-async function ultronSpeech(text: string, signal?: AbortSignal): Promise<Blob> {
-  const r = await fetch('/v1/ultron/speak', {
-    method: 'POST',
-    headers: authHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify({ text: text.slice(0, 1500) }),
-    signal,
-  });
-  if (!r.ok) throw new Error(`voice ${r.status}`);
-  return r.blob();
-}
-
 function pickBrowserVoice(name: string): SpeechSynthesisVoice | undefined {
-  const voices = speechSynthesis.getVoices();
+  const voices = speechSynthesis.getVoices().filter((v) => v.localService);
   if (name) return voices.find((v) => v.name === name);
   // Edge ships natural neural voices; prefer a British male, then any en-GB.
   return (
@@ -209,7 +172,7 @@ export function UltronPage() {
   const [actions, setActions] = useState<Action[] | null>(null);
   const openActions = useCallback(() => {
     setActions([]);
-    fetch('/v1/ultron/actions?limit=150', { headers: authHeaders() })
+    voiceFetch('/v1/ultron/actions?limit=150', { headers: authHeaders() })
       .then((r) => (r.ok ? r.json() : { actions: [] }))
       .then((d) => setActions(d.actions))
       .catch(() => setActions([]));
@@ -225,7 +188,7 @@ export function UltronPage() {
   // Active bug-bounty session + findings, refreshed often (they grow during recon).
   useEffect(() => {
     const load = () =>
-      fetch('/v1/ultron/bugbounty', { headers: authHeaders() })
+      voiceFetch('/v1/ultron/bugbounty', { headers: authHeaders() })
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => d && setBounty(d))
         .catch(() => undefined);
@@ -251,7 +214,7 @@ export function UltronPage() {
   const ctxRef = useRef<AudioContext | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const micAnalyserRef = useRef<AnalyserNode | null>(null);
-  const pcmRef = useRef<Ring | null>(null); // the last 20 s of mic audio, for the voice check
+
   const outAnalyserRef = useRef<AnalyserNode | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -263,17 +226,10 @@ export function UltronPage() {
   if (conversation.current === null) conversation.current = crypto.randomUUID();
   const historyRef = useRef<Array<{ role: string; content: string }>>([]);
   const runIdRef = useRef(0);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const recogRef = useRef<any>(null);
-  const heardRef = useRef<(said: string) => void>(() => {});
   const awakeRef = useRef(0); // follow-ups skip the wake word until this time
   const spokenRef = useRef(''); // reply currently being spoken (echo filter)
   const spokeAtRef = useRef(0); // when Ultron last finished speaking
-  const netErrRef = useRef(0); // consecutive "network" errors from the recognizer
-  const bargeRef = useRef<() => void>(() => {}); // stop speaking + listen (set below)
   const [awakeUntil, setAwakeUntil] = useState(0);
-  const [heardLive, setHeardLive] = useState('');
-
   const update = (patch: Partial<Settings>) =>
     setSettings((s) => {
       const next = { ...s, ...patch };
@@ -292,7 +248,7 @@ export function UltronPage() {
   lookRef.current = look;
   const setLook = (v: Look) => {
     setLookState(v);
-    fetch(`/v1/ultron/sentinel?on=${v === 'humanoid'}`, { method: 'POST', headers: authHeaders() }).catch(() => undefined);
+    voiceFetch(`/v1/ultron/sentinel?on=${v === 'humanoid'}`, { method: 'POST', headers: authHeaders() }).catch(() => undefined);
   };
 
   // The humanoid follows this window's voice, or the desktop app's wake-word voice when this window is idle.
@@ -315,7 +271,7 @@ export function UltronPage() {
     };
     const fast = setInterval(push, 150);
     const slow = setInterval(() => {
-      fetch('/v1/ultron/presence', { headers: authHeaders() })
+      voiceFetch('/v1/ultron/presence', { headers: authHeaders() })
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => { desktop = DESKTOP[d?.state] ?? 'idle'; push(true); })
         .catch(() => undefined);
@@ -355,8 +311,6 @@ export function UltronPage() {
   const stopRecorder = useCallback(
     () =>
       new Promise<Blob | null>((resolve) => {
-        recogRef.current?.abort();
-        recogRef.current = null;
         const rec = recorderRef.current;
         recorderRef.current = null;
         if (!rec || rec.state === 'inactive') return resolve(null);
@@ -414,126 +368,12 @@ export function UltronPage() {
     return toks.filter((_, n) => !cut[n]).join(' ');
   }, []);
 
-  /**
-   * Always-on browser speech recognition (Edge: Azure, Chrome: Google): one
-   * continuous session for as long as the mic is on, also while Ultron talks.
-   * Words accumulate until you pause for `pauseMs`, so a short breath mid-
-   * sentence doesn't cut you off. Returns false when unsupported (→ Whisper).
-   */
-  const startRecognition = useCallback((): boolean => {
-    if (recogRef.current) return true; // already listening
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const w = window as any;
-    const SR = w.SpeechRecognition || w.webkitSpeechRecognition;
-    if (!SR) return false;
-    const r = new SR();
-    r.lang = settingsRef.current.lang;
-    r.interimResults = true;
-    r.continuous = true;
-    let final = '';
-    let interim = '';
-    let failed = false;
-    let retryMs = 0;
-    let timer: number | undefined;
-    let uttFrom = -1; // where this sentence starts in the mic ring buffer
-    const commit = () => {
-      timer = undefined;
-      const said = stripEcho(`${final} ${interim}`.replace(/\s+/g, ' ').trim());
-      final = '';
-      interim = '';
-      setHeardLive('');
-      const ring = pcmRef.current;
-      const from = uttFrom;
-      uttFrom = -1;
-      if (!said || isEcho(said)) return;
-      if (!ring || from < 0) return heardRef.current(said);
-      // Only the owner's voice gets answered (a no-op until a voice is learned).
-      const to = ring.pos - ring.rate * (settingsRef.current.pauseMs / 1000 - 0.3);
-      void isOwnerVoice(ring, from, to).then((ok) =>
-        ok ? heardRef.current(said) : setLog((l) => [...l, { role: 'system', text: `Ignored “${said}” (not your voice).` }]),
-      );
-    };
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    r.onresult = (e: any) => {
-      const ring = pcmRef.current;
-      // results arrive ~1 s after you start talking: start the clip that much earlier
-      if (uttFrom < 0 && ring) uttFrom = Math.max(0, ring.pos - ring.rate);
-      interim = '';
-      for (let i = e.resultIndex; i < e.results.length; i++) {
-        const t = e.results[i][0].transcript;
-        if (e.results[i].isFinal) final += ` ${t}`;
-        else interim += t;
-      }
-      const live = `${final} ${interim}`.replace(/\s+/g, ' ').trim();
-      if (isEcho(live)) {
-        final = '';
-        interim = '';
-        uttFrom = -1;
-        return;
-      }
-      netErrRef.current = 0;
-      setHeardLive(live);
-      // Barge-in: stop Ultron the moment you start talking over it, not after
-      // your sentence ends. Two words (or "stop"/"wait") so a cough doesn't.
-      const p = phaseRef.current;
-      if ((p === 'speaking' || p === 'thinking') && settingsRef.current.bargeIn) {
-        if (live.split(' ').length >= 2 || STOP_WORDS.test(live)) bargeRef.current();
-      }
-      window.clearTimeout(timer);
-      timer = window.setTimeout(commit, settingsRef.current.pauseMs);
-    };
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    r.onerror = (e: any) => {
-      console.warn('[ultron] speech recognition error:', e.error, e.message);
-      if (!['no-speech', 'aborted'].includes(e.error)) {
-        setLog((l) => [...l, { role: 'system', text: `Speech recognition: ${e.error}${e.message ? ` (${e.message})` : ''}` }]);
-      }
-      if (e.error === 'network' && ++netErrRef.current < 3) {
-        retryMs = 1000; // internet blip: retry the browser recognizer first
-        return;
-      }
-      if (['not-allowed', 'service-not-allowed', 'network', 'language-not-supported'].includes(e.error)) {
-        failed = true;
-        setLog((l) => [...l, { role: 'system', text: `Browser speech recognition unavailable (${e.error}); using local Whisper.` }]);
-        setSettings((s) => ({ ...s, ears: 'whisper' }));
-        settingsRef.current = { ...settingsRef.current, ears: 'whisper' };
-      }
-    };
-    r.onend = () => {
-      if (recogRef.current === r) recogRef.current = null;
-      if (!streamRef.current) {
-        window.clearTimeout(timer);
-        setHeardLive('');
-        return;
-      }
-      if (failed) {
-        if (phaseRef.current === 'listening') startRecorder();
-        return;
-      }
-      // Browsers end even "continuous" sessions now and then: restart right
-      // away. Words already heard stay pending; the pause timer still fires.
-      window.setTimeout(() => startRecognitionRef.current(), retryMs);
-      retryMs = 0;
-    };
-    r.onstart = () => console.info('[ultron] speech recognition listening', r.lang);
-    try {
-      r.start();
-    } catch (e) {
-      console.warn('[ultron] speech recognition failed to start:', e);
-      return false;
-    }
-    recogRef.current = r;
-    return true;
-  }, [isEcho, stripEcho, startRecorder]);
-  const startRecognitionRef = useRef(startRecognition);
-  startRecognitionRef.current = startRecognition;
-
   /** Back to listening if the mic is live, else standby. */
   const resume = useCallback(() => {
     if (!streamRef.current) return go('idle');
     go('listening');
-    if (settingsRef.current.ears === 'whisper' || !startRecognition()) startRecorder();
-  }, [go, startRecognition, startRecorder]);
+    if (!recorderRef.current) startRecorder();
+  }, [go, startRecorder]);
 
   // ----------------------------------------------------------------- speaking
   const playKokoro = useCallback(async (blob: Blob, runId: number) => {
@@ -566,14 +406,18 @@ export function UltronPage() {
         const s = settingsRef.current;
         // Hindi needs a Hindi voice: an English one mangles it
         const hindi = /[\u0900-\u097f]/.test(text);
-        const v = hindi ? speechSynthesis.getVoices().find((x) => x.lang === 'hi-IN') : pickBrowserVoice(s.browserVoice);
-        if (v) u.voice = v;
+        const v = hindi ? speechSynthesis.getVoices().filter((v) => v.localService).find((x) => x.lang === 'hi-IN') : pickBrowserVoice(s.browserVoice);
+        if (!v) {
+          say({ role: 'system', text: 'No compatible local system voice. Select Kokoro or install a system voice.' });
+          return resolve();
+        }
+        u.voice = v;
         if (hindi) u.lang = 'hi-IN';
         u.rate = s.rate;
         u.onend = u.onerror = () => resolve();
         speechSynthesis.speak(u);
       }),
-    [],
+    [say],
   );
 
   const interrupt = useCallback(() => {
@@ -615,20 +459,19 @@ export function UltronPage() {
       let playing: Promise<void> = Promise.resolve();
       const speak = (sentence: string) => {
         const clean = cleanForSpeech(sentence, s.creator);
-        if (!/[a-z0-9]/i.test(clean)) return;
+        if (!/[\p{L}\p{N}]/u.test(clean)) return;
         const audio =
           s.engine === 'kokoro'
             ? synthesizeSpeech(clean, { voiceId: s.kokoroVoice, speed: s.rate, signal: abort.signal }).catch(() => null)
-            : s.engine === 'ultron'
-              ? ultronSpeech(clean, abort.signal).catch(() => null)
-              : null;
+            : null;
         playing = playing.then(async () => {
           if (runId !== runIdRef.current) return;
           const blob = await audio;
           if (runId !== runIdRef.current) return;
           if (phaseRef.current !== 'speaking') go('speaking');
-          if (s.engine !== 'browser' && blob) await playKokoro(blob, runId);
-          else await playBrowser(clean, runId);
+          if (s.engine === 'browser') await playBrowser(clean, runId);
+          else if (blob) await playKokoro(blob, runId);
+          else say({ role: 'system', text: 'Kokoro is unavailable. Your reply is in the transcript.' });
         });
       };
 
@@ -650,7 +493,7 @@ export function UltronPage() {
       };
       // All commands, including local-only requests, use the same approval path.
       try {
-        const r = await fetch('/v1/ultron/reply/stream', {
+        const r = await voiceFetch('/v1/ultron/reply/stream', {
           method: 'POST',
           headers: authHeaders({ 'Content-Type': 'application/json' }),
           // events: status frames (effort, tool use) for the orb, mixed into the text
@@ -718,11 +561,9 @@ export function UltronPage() {
       for (const part of shown.match(/[^.!?…।]+[.!?…।]*\s*/g) || [shown]) {
         if (runId !== runIdRef.current) return;
         if (s.engine !== 'browser') {
-          const blob = await (s.engine === 'ultron'
-            ? ultronSpeech(part)
-            : synthesizeSpeech(part, { voiceId: s.kokoroVoice, speed: s.rate })).catch(() => null);
+          const blob = await synthesizeSpeech(part, { voiceId: s.kokoroVoice, speed: s.rate }).catch(() => null);
           if (blob) await playKokoro(blob, runId);
-          else await playBrowser(part, runId);
+          else say({ role: 'system', text: 'Kokoro is unavailable. Your notification is in the transcript.' });
         } else await playBrowser(part, runId);
       }
       spokeAtRef.current = Date.now();
@@ -737,7 +578,7 @@ export function UltronPage() {
     const tick = () => {
       // While the setup records your voice the desktop app must not answer it either.
       const listening = streamRef.current || tourRef.current !== null ? 1 : 0;
-      fetch(`/v1/ultron/events?client=hud&listening=${listening}`, { headers: authHeaders() })
+      voiceFetch(`/v1/ultron/events?client=hud&listening=${listening}`, { headers: authHeaders() })
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => {
           if (d?.look === 'humanoid' || d?.look === 'orb') setLookState(d.look);
@@ -797,26 +638,30 @@ export function UltronPage() {
     },
     [interrupt, orbBeat, respond, resume],
   );
-  heardRef.current = (said) => void handleHeard(said);
-  bargeRef.current = () => {
-    interrupt();
-    resume();
-  };
-
   const finishUtterance = useCallback(async () => {
+    const run = ++runIdRef.current;
     go('thinking');
     const blob = await stopRecorder();
-    console.info('[ultron] utterance recorded:', blob?.size ?? 0, 'bytes');
+    if (run !== runIdRef.current || !streamRef.current) return;
     if (!blob || blob.size < 2000) return resume();
     try {
-      const { text } = await transcribeAudio(blob, 'utterance.webm');
-      await handleHeard(text || '');
-    } catch (e) {
+      const { text, ignored } = await transcribeAudio(blob, 'utterance.webm');
+      if (run !== runIdRef.current || !streamRef.current) return;
+      if (ignored) {
+        say({ role: 'system', text: 'Could not verify your voice. Repeat a longer phrase or type your command.' });
+        return resume();
+      }
+      go('listening');
+      const said = stripEcho(text || '');
+      if (!said || isEcho(said)) return resume();
+      await handleHeard(said);
+    } catch {
+      if (run !== runIdRef.current || !streamRef.current) return;
       orbBeat('errorAt');
-      say({ role: 'system', text: `Didn't catch that: ${(e as Error).message}` });
+      say({ role: 'system', text: 'Local transcription failed. Check Whisper or type your command.' });
       resume();
     }
-  }, [go, handleHeard, orbBeat, resume, say, stopRecorder]);
+  }, [go, handleHeard, isEcho, orbBeat, resume, say, stopRecorder, stripEcho]);
 
   // ---------------------------------------------------------------- session
   const startMic = useCallback(async () => {
@@ -831,28 +676,6 @@ export function UltronPage() {
       mic.fftSize = 1024;
       const src = ctx.createMediaStreamSource(stream);
       src.connect(mic);
-      // Keep the last 20 s of raw mic audio, so the voice check gets exactly the
-      // sentence the browser ears heard. ponytail: ScriptProcessor is deprecated but
-      // needs no extra worklet file; AudioWorklet if browsers ever drop it.
-      const tap = ctx.createScriptProcessor(4096, 1, 1);
-      const mute = ctx.createGain();
-      mute.gain.value = 0;
-      const ring: Ring = {
-        buf: new Float32Array(ctx.sampleRate * 20),
-        pos: 0,
-        rate: ctx.sampleRate,
-        stop: () => (src.disconnect(), tap.disconnect()),
-      };
-      tap.onaudioprocess = (e) => {
-        const x = e.inputBuffer.getChannelData(0);
-        for (let i = 0; i < x.length; i++) ring.buf[(ring.pos + i) % ring.buf.length] = x[i];
-        ring.pos += x.length;
-      };
-      src.connect(tap);
-      tap.connect(mute);
-      mute.connect(ctx.destination);
-      pcmRef.current?.stop();
-      pcmRef.current = ring;
       streamRef.current = stream;
       micAnalyserRef.current = mic;
       vadRef.current.floor = 0.01;
@@ -867,8 +690,6 @@ export function UltronPage() {
     void stopRecorder();
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
-    pcmRef.current?.stop();
-    pcmRef.current = null;
     micAnalyserRef.current = null;
     if (phaseRef.current === 'listening') go('idle');
   }, [go, stopRecorder]);
@@ -934,7 +755,7 @@ export function UltronPage() {
 
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 1000);
-    const loadVoices = () => setVoices(speechSynthesis.getVoices());
+    const loadVoices = () => setVoices(speechSynthesis.getVoices().filter((v) => v.localService));
     loadVoices();
     speechSynthesis.addEventListener('voiceschanged', loadVoices);
     return () => {
@@ -971,10 +792,23 @@ export function UltronPage() {
       return Math.sqrt(s / buf.length);
     };
 
+    let loudSince = 0;
     const frame = (t: number) => {
       raf = requestAnimationFrame(frame);
       const p = phaseRef.current;
       const micLevel = rms(micAnalyserRef.current);
+
+      // Only interrupt on sustained sound. Never treat the interruption as consent.
+      if (p === 'speaking' && settingsRef.current.bargeIn && micLevel > Math.max(0.06, vadRef.current.floor * 5)) {
+        if (!loudSince) loudSince = t;
+        if (t - loudSince > 250) {
+          conversation.current = crypto.randomUUID();
+          interrupt();
+          resume();
+          loudSince = 0;
+          return;
+        }
+      } else loudSince = 0;
 
       if (p === 'listening' && recorderRef.current) {
         const v = vadRef.current;
@@ -1055,7 +889,7 @@ export function UltronPage() {
       cancelAnimationFrame(raf);
       orb?.dispose();
     };
-  }, [finishUtterance, startRecorder, stopRecorder, settings.orb]);
+  }, [finishUtterance, interrupt, resume, startRecorder, stopRecorder, settings.orb]);
 
   // ------------------------------------------------------------------- view
   const accent = ACCENTS[settings.accent].c;
@@ -1157,7 +991,7 @@ export function UltronPage() {
             <span className="jv-dot" />
             {statusText}
           </div>
-          <p className="jv-live" aria-live="polite">{heardLive && `“${heardLive}”`}</p>
+
         </div>
 
         <aside className={`jv-panel jv-sys ${folded.sys ? 'jv-folded' : ''}`} aria-label="System status">
@@ -1169,9 +1003,9 @@ export function UltronPage() {
             <dt>Brain</dt>
             <dd>{settings.model === 'gemini' ? 'Gemini · cloud' : 'Ollama · local'}</dd>
             <dt>Ears</dt>
-            <dd>{settings.ears === 'browser' ? `Browser · ${settings.lang}` : 'Whisper · local'}</dd>
+            <dd>Whisper · local</dd>
             <dt>Voice</dt>
-            <dd>{settings.engine === 'ultron' ? 'Ultron' : settings.engine === 'browser' ? pickBrowserVoice(settings.browserVoice)?.name.replace(/^Microsoft /, '') || 'Browser' : `Kokoro · ${settings.kokoroVoice}`}</dd>
+            <dd>{settings.engine === 'browser' ? pickBrowserVoice(settings.browserVoice)?.name.replace(/^Microsoft /, '') || 'Browser' : `Kokoro · ${settings.kokoroVoice}`}</dd>
           </dl>
           {bounty.active && (
             <>
@@ -1291,29 +1125,21 @@ export function UltronPage() {
               </select>
             </label>
 
-            <label>
-              Speech recognition
-              <select value={settings.ears} onChange={(e) => update({ ears: e.target.value as Settings['ears'] })}>
-                <option value="browser">Instant (browser, live captions; audio goes to Microsoft/Google)</option>
-                <option value="whisper">Private (local Whisper, ~2–4 s slower)</option>
-              </select>
-            </label>
-
+            <p>Speech recognition runs locally with Whisper.</p>
             <label>
               Language you speak
               <select value={settings.lang} onChange={(e) => update({ lang: e.target.value as Settings['lang'] })}>
                 <option value="en-IN">English (India)</option>
                 <option value="en-GB">English (UK)</option>
                 <option value="en-US">English (US)</option>
-                <option value="hi-IN">Hindi (Ultron replies in Hindi)</option>
+                <option value="hi-IN">Hindi (KIM replies in Hindi)</option>
               </select>
             </label>
 
             <label>
               Voice engine
               <select value={settings.engine} onChange={(e) => update({ engine: e.target.value as Settings['engine'] })}>
-                <option value="ultron">Ultron (deep, metallic)</option>
-                <option value="browser">Instant (browser neural voices)</option>
+                <option value="browser">Local system voice</option>
                 <option value="kokoro">Kokoro (local, ~3 s per sentence)</option>
               </select>
             </label>
@@ -1391,18 +1217,7 @@ export function UltronPage() {
             <fieldset>
               <legend>Your voice</legend>
               <button className="jv-reset" onClick={() => (setShowSettings(false), setTour(VOICE))}>
-                Record my voice
-              </button>
-              <button
-                className="jv-reset"
-                onClick={() => {
-                  // start fresh: delete the voiceprint, then record a new one
-                  void fetch('/v1/ultron/voice', { method: 'DELETE', headers: authHeaders() })
-                    .catch(() => undefined)
-                    .then(() => (setShowSettings(false), setTour(VOICE)));
-                }}
-              >
-                Reset my voice and start fresh
+                Record or reset my voice
               </button>
             </fieldset>
             <button className="jv-reset" onClick={() => (setShowSettings(false), setTour(0))}>
