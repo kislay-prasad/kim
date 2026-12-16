@@ -120,10 +120,6 @@ TOOLS = [
         ["action"],
     ),
     _fn("set_brightness", "Set screen brightness 0-100.", {"level": _I}, ["level"]),
-    _fn(
-        "read_clipboard",
-        "Read the text the user copied (only when they ask about what they copied).",
-    ),
     _fn("lock_pc", "Lock the PC now."),
     _fn(
         "power",
@@ -134,6 +130,7 @@ TOOLS = [
 ]
 NAMES = {t["function"]["name"] for t in TOOLS} | {
     "read_screen",
+    "read_clipboard",
     "revise_memory",
     "local_goals",
     "local_projects",
@@ -317,23 +314,6 @@ def _tap(vk: int, times: int = 1) -> None:
     for _ in range(times):
         ctypes.windll.user32.keybd_event(vk, 0, 0, 0)
         ctypes.windll.user32.keybd_event(vk, 0, 2, 0)
-
-
-def _clipboard() -> str:
-    r = subprocess.run(
-        [
-            "powershell",
-            "-NoProfile",
-            "-Command",
-            "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Clipboard -Raw",
-        ],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=10,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-    )
-    return (r.stdout or "").strip()
 
 
 # -- dispatcher ------------------------------------------------------------------------
@@ -523,10 +503,9 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         )
 
     if name == "read_clipboard":
-        if not _asked(said, r"\b(clipboard|copied|copy|paste)\b"):
-            return "Only read the clipboard when the user asks about what they copied."
-        text = _clipboard()[:4000]
-        return _untrusted("the clipboard", text or "(the clipboard has no text)")
+        from ultron.server import voice_clipboard
+
+        return voice_clipboard.preview(said)
 
     if name == "lock_pc":
         ctypes.windll.user32.LockWorkStation()
@@ -552,6 +531,10 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
 
 def execute(action: str, args: dict[str, Any]) -> str:
     """Run an action the user approved."""
+    if action == "read_clipboard":
+        from ultron.server import voice_clipboard
+
+        return voice_clipboard.execute(args["sequence"])
     if action == "read_screen":
         return private_screen.execute(args)
 

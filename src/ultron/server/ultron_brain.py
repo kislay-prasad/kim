@@ -34,6 +34,7 @@ from ultron.server import (
     goal_briefing,
     private_screen,
     reminder_schedule,
+    voice_clipboard,
     voice_diagnostics,
     voice_files,
     voice_health,
@@ -347,7 +348,7 @@ _GUARD_DESKTOP = (
 _GUARD_CORE_TOOLS = (
     "You also have memory (remember, recall, forget), reminders (set_reminder, list_reminders, cancel_reminder), "
     "Google Calendar (calendar_events, add_calendar_event), morning_brief, "
-    "media_control, set_brightness, read_clipboard, lock_pc and power. "
+    "media_control, set_brightness, lock_pc and power. "
 )
 _GUARD_BUGBOUNTY = (
     "For authorized bug-bounty work you have bugbounty_scope (start/show a session for a program the user is "
@@ -469,6 +470,7 @@ def _run_tool(conv: str, name: str, args: dict[str, Any], said: str = "") -> str
             "reset_voice",
             "open_app",
             "read_screen",
+            "read_clipboard",
         }:
             log_action(
                 conv, name, {}, "Pending approval" if conv in _DRAFTS else "Processed"
@@ -645,6 +647,7 @@ def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
                 "reset_voice",
                 "open_app",
                 "read_screen",
+                "read_clipboard",
             }:
                 log_action(conv, f"approved:{draft['action']}", {}, "Approved")
             else:
@@ -799,7 +802,9 @@ _NUMBERS = dict(
 def _personal_command(conv: str, text: str) -> str | None:
     """Handle common requests locally through the existing tool and approval path."""
     args: dict[str, Any] = {}
-    if voice_files.matches(text):
+    if voice_clipboard.requested(text):
+        name = "read_clipboard"
+    elif voice_files.matches(text):
         name = "local_files"
     elif private_screen.mode(text):
         name = "read_screen"
@@ -864,6 +869,7 @@ def _personal_command(conv: str, text: str) -> str | None:
         "local_files",
         "reset_voice",
         "read_screen",
+        "read_clipboard",
     }:
         return result
     try:

@@ -159,3 +159,81 @@ def test_gpu_sampling_releases_driver_on_read_failure(monkeypatch):
     driver.nvmlDeviceGetMemoryInfo.side_effect = RuntimeError
     assert voice_health.gpu_sample() is None
     assert driver.nvmlShutdown.call_count == 2
+
+
+def test_one_clipboard_read_only_after_current_consent(say, monkeypatch):
+    from unittest.mock import Mock
+
+    from ultron.server import voice_clipboard
+
+    read = Mock(return_value="My private shopping list")
+    monkeypatch.setattr(voice_clipboard, "_sequence", lambda: 481)
+    monkeypatch.setattr(voice_clipboard, "_read", read)
+    assert all(t["function"]["name"] != "read_clipboard" for t in assistant_tools.TOOLS)
+    assert say("Hey Kim, what did I just copy?")[1]
+    say("cancel")
+    read.assert_not_called()
+    assert say("read my clipboard")[1]
+    assert "private shopping list" in say("yes")[0]
+    read.assert_called_once_with(481)
+    assert "shopping list" not in str(ultron_safety.recent_actions())
+
+
+@pytest.mark.parametrize(
+    "value", ["OTP 123456", "password: hunter2", "x" * 501, "4291"]
+)
+def test_sensitive_clipboard_is_not_spoken(value, say, monkeypatch):
+    from ultron.server import voice_clipboard
+
+    monkeypatch.setattr(voice_clipboard, "_sequence", lambda: 481)
+    monkeypatch.setattr(voice_clipboard, "_read", lambda _: value)
+    assert say("what is on my clipboard")[1]
+    assert "cannot safely" in say("yes")[0]
+    assert value not in str(ultron_safety.recent_actions())
+
+
+@pytest.mark.parametrize("changed", [True, False])
+def test_clipboard_blocks_replaced_or_excluded_data(changed, monkeypatch):
+    from unittest.mock import Mock
+
+    from ultron.server import voice_clipboard
+
+    api = Mock()
+    user = api.user32
+    user.GetClipboardSequenceNumber.return_value = 482 if changed else 481
+    user.IsClipboardFormatAvailable.return_value = True
+    monkeypatch.setattr(voice_clipboard.ctypes, "windll", api, raising=False)
+    assert "protected" in voice_clipboard.execute(481)
+    user.GetClipboardData.assert_not_called()
+    user.CloseClipboard.assert_called_once()
+
+
+def test_clipboard_manager_owner_is_denied(monkeypatch):
+    from unittest.mock import Mock
+
+    from ultron.server import voice_clipboard
+
+    process = Mock()
+    process.return_value.name.return_value = "KeePassXC.exe"
+    monkeypatch.setattr(voice_clipboard.psutil, "Process", process)
+    with pytest.raises(ValueError):
+        voice_clipboard._check_owner(Mock())
+
+
+def test_clipboard_unicode_and_release(monkeypatch):
+    from unittest.mock import Mock
+
+    from ultron.server import voice_clipboard
+
+    api = Mock()
+    user, kernel = api.user32, api.kernel32
+    user.GetClipboardSequenceNumber.return_value = 481
+    user.IsClipboardFormatAvailable.return_value = False
+    raw = "காலை வணக்கம்\0".encode("utf-16-le")
+    kernel.GlobalSize.return_value = len(raw)
+    monkeypatch.setattr(voice_clipboard.ctypes, "windll", api, raising=False)
+    monkeypatch.setattr(voice_clipboard, "_check_owner", lambda _: None)
+    monkeypatch.setattr(voice_clipboard.ctypes, "string_at", lambda *_: raw)
+    assert "காலை வணக்கம்" in voice_clipboard.execute(481)
+    kernel.GlobalUnlock.assert_called_once()
+    user.CloseClipboard.assert_called_once()
