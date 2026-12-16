@@ -103,6 +103,7 @@ server = [
     "python-multipart>=0.0.9",
 ]
 desktop = [
+    "pillow>=10.0",
     "comtypes>=1.4; sys_platform == 'win32'",
     "fastapi>=0.110",
     "uvicorn>=0.30",

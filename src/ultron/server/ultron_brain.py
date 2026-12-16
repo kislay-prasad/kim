@@ -32,6 +32,7 @@ from pydantic import BaseModel, Field
 
 from ultron.server import (
     goal_briefing,
+    private_screen,
     reminder_schedule,
     voice_diagnostics,
     voice_modes,
@@ -341,7 +342,7 @@ _GUARD_DESKTOP = (
 )
 _GUARD_CORE_TOOLS = (
     "You also have memory (remember, recall, forget), reminders (set_reminder, list_reminders, cancel_reminder), "
-    "Google Calendar (calendar_events, add_calendar_event), morning_brief, read_screen (private, local), "
+    "Google Calendar (calendar_events, add_calendar_event), morning_brief, "
     "media_control, set_brightness, files (find_files, open_file, move_file), read_clipboard, lock_pc and power. "
 )
 _GUARD_BUGBOUNTY = (
@@ -463,6 +464,7 @@ def _run_tool(conv: str, name: str, args: dict[str, Any], said: str = "") -> str
             "local_goals",
             "reset_voice",
             "open_app",
+            "read_screen",
         }:
             log_action(
                 conv, name, {}, "Pending approval" if conv in _DRAFTS else "Processed"
@@ -622,8 +624,10 @@ def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
             try:
                 result = mod.execute(draft["action"], draft["args"])
             except Exception as exc:
-                logger.warning("PC action %s failed: %s", draft["action"], exc)
-                result = f"That didn't work: {exc}"
+                logger.warning(
+                    "PC action %s failed: %s", draft["action"], type(exc).__name__
+                )
+                result = "I could not complete that action. Check its status before retrying."
             if draft["action"] in {
                 "remember",
                 "set_reminder",
@@ -632,6 +636,7 @@ def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
                 "local_goals",
                 "reset_voice",
                 "open_app",
+                "read_screen",
             }:
                 log_action(conv, f"approved:{draft['action']}", {}, "Approved")
             else:
@@ -748,14 +753,6 @@ _INSTANT: list[tuple[re.Pattern[str], Any]] = [
         lambda m: ("lock_pc", {}),
     ),
     (
-        re.compile(
-            r"(what('?s| is) on|describe|read|look at|check) (my |the )?screen( right now| now)?"
-            r"|what am i (looking at|seeing)( right now)?",
-            re.I,
-        ),
-        lambda m: ("read_screen", {"question": "What is on this screen?"}),
-    ),
-    (
         # Any short request naming the humanoid look ("change to humanoid", "humanoid version please",
         # "turn off sentinel", "back to the orb"); questions about it go to the model.
         re.compile(
@@ -794,7 +791,9 @@ _NUMBERS = dict(
 def _personal_command(conv: str, text: str) -> str | None:
     """Handle common requests locally through the existing tool and approval path."""
     args: dict[str, Any] = {}
-    if re.fullmatch(r"(?:forget|reset|delete) my voice", text, re.I):
+    if private_screen.mode(text):
+        name = "read_screen"
+    elif re.fullmatch(r"(?:forget|reset|delete) my voice", text, re.I):
         name = "reset_voice"
     elif goal_briefing.matches(text):
         name = "local_goals"
@@ -849,6 +848,7 @@ def _personal_command(conv: str, text: str) -> str | None:
         "revise_memory",
         "local_goals",
         "reset_voice",
+        "read_screen",
     }:
         return result
     try:
