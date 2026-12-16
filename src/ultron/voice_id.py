@@ -14,7 +14,10 @@ from __future__ import annotations
 
 import logging
 import os
+import tempfile
+import threading
 from functools import lru_cache
+from pathlib import Path
 
 import numpy as np
 
@@ -111,36 +114,62 @@ def embed(audio: np.ndarray) -> np.ndarray:
     return out / np.linalg.norm(out)
 
 
+_voice_lock = threading.RLock()
+
+
+def revision() -> tuple[int, int, int] | None:
+    """Detect replacement by the server even when the tray runs separately."""
+    try:
+        info = PRINT.stat()
+    except FileNotFoundError:
+        return None
+    return info.st_ino, info.st_mtime_ns, info.st_size
+
+
 def enroll(clips: list[np.ndarray]) -> None:
-    """Save the owner's voiceprint: the average of a few clips of them talking."""
+    """Publish a complete voiceprint atomically, keeping the old one on failure."""
     mean = np.mean([embed(c) for c in clips], axis=0)
-    DIR.mkdir(parents=True, exist_ok=True)
-    np.save(PRINT, mean / np.linalg.norm(mean))
-    _owner.cache_clear()
+    norm = np.linalg.norm(mean)
+    if not np.isfinite(norm) or not norm:
+        raise ValueError("Could not identify a speaker")
+    PRINT.parent.mkdir(parents=True, exist_ok=True)
+    with _voice_lock:
+        temp = tempfile.NamedTemporaryFile(dir=PRINT.parent, delete=False)
+        path = Path(temp.name)
+        try:
+            with temp:
+                np.save(temp, mean / norm)
+            path.replace(PRINT)
+            _owner.cache_clear()
+        finally:
+            path.unlink(missing_ok=True)
 
 
-def forget() -> bool:
-    """Delete the voiceprint (everyone is heard again). True if there was one."""
-    had = PRINT.exists()
-    PRINT.unlink(missing_ok=True)
-    _owner.cache_clear()
-    return had
+def forget(expected: tuple[int, int, int]) -> bool:
+    """Apply the approved reset only to the reviewed enrollment."""
+    with _voice_lock:
+        if expected is None or revision() != expected:
+            return False
+        PRINT.unlink()
+        _owner.cache_clear()
+        return True
 
 
 @lru_cache(maxsize=1)
-def _owner() -> np.ndarray | None:
-    return np.load(PRINT) if PRINT.exists() else None
+def _owner(version: tuple[int, int, int] | None) -> np.ndarray | None:
+    return np.load(PRINT, allow_pickle=False) if version is not None else None
 
 
 def active() -> bool:
-    return MODEL.exists() and _owner() is not None
+    return MODEL.exists() and _owner(revision()) is not None
 
 
 def score(audio: np.ndarray) -> float | None:
     """Similarity to the owner (about -1..1), or None when it can't be judged."""
     if not active() or len(audio) < MIN_SECONDS * SR:
         return None
-    return float(embed(audio) @ _owner())
+    owner = _owner(revision())
+    return None if owner is None else float(embed(audio) @ owner)
 
 
 def is_owner(audio: np.ndarray) -> bool:

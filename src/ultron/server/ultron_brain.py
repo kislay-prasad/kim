@@ -453,6 +453,7 @@ def _run_tool(conv: str, name: str, args: dict[str, Any], said: str = "") -> str
             "forget",
             "revise_memory",
             "local_goals",
+            "reset_voice",
         }:
             log_action(
                 conv, name, {}, "Pending approval" if conv in _DRAFTS else "Processed"
@@ -619,6 +620,7 @@ def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
                 "set_reminder",
                 "revise_memory",
                 "local_goals",
+                "reset_voice",
             }:
                 log_action(conv, f"approved:{draft['action']}", {}, "Approved")
             else:
@@ -664,19 +666,7 @@ def _voice_setup() -> str:
     return "Opening the voice setup. Read each sentence on screen when you're ready."
 
 
-def _forget_voice() -> str:
-    from ultron import voice_id
-
-    if voice_id.forget():
-        return "Done. I'll answer any voice again."
-    return "I haven't learned your voice yet, so there's nothing to forget."
-
-
 _INSTANT: list[tuple[re.Pattern[str], Any]] = [
-    (
-        re.compile(r"(please )?(forget|delete|reset) my voice( please)?[.!]?", re.I),
-        lambda m: _forget_voice(),
-    ),
     (
         re.compile(
             r"(please )?(learn|train on|record|set up|remember) my voice( please)?[.!]?",
@@ -797,7 +787,9 @@ _NUMBERS = dict(
 def _personal_command(conv: str, text: str) -> str | None:
     """Handle common requests locally through the existing tool and approval path."""
     args: dict[str, Any] = {}
-    if goal_briefing.matches(text):
+    if re.fullmatch(r"(?:forget|reset|delete) my voice", text, re.I):
+        name = "reset_voice"
+    elif goal_briefing.matches(text):
         name = "local_goals"
     elif match := _REMIND.fullmatch(text):
         amount, unit, task = match.groups()
@@ -839,7 +831,13 @@ def _personal_command(conv: str, text: str) -> str | None:
     result = _run_tool(conv, name, args, text)
     if conv in _DRAFTS:
         return _announce(_DRAFTS[conv])
-    if name in {"set_reminder", "remember", "revise_memory", "local_goals"}:
+    if name in {
+        "set_reminder",
+        "remember",
+        "revise_memory",
+        "local_goals",
+        "reset_voice",
+    }:
         return result
     try:
         data = json.loads(result)
@@ -1415,9 +1413,10 @@ async def ultron_voice_check(request: Request, rate: int = 16000) -> dict[str, A
 @ultron_router.delete("/v1/ultron/voice")
 def ultron_voice_forget(request: Request) -> dict[str, Any]:
     _check(request)
-    from ultron import voice_id
 
-    return {"forgot": voice_id.forget()}
+    raise HTTPException(
+        status_code=410, detail="Request a voice reset through the assistant."
+    )
 
 
 @ultron_router.get("/v1/ultron/presence")

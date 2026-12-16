@@ -171,7 +171,11 @@ TOOLS = [
         ["action"],
     ),
 ]
-NAMES = {t["function"]["name"] for t in TOOLS} | {"revise_memory", "local_goals"}
+NAMES = {t["function"]["name"] for t in TOOLS} | {
+    "revise_memory",
+    "local_goals",
+    "reset_voice",
+}
 
 
 def _asked(said: str, pattern: str) -> bool:
@@ -561,6 +565,19 @@ def _clipboard() -> str:
 
 
 def run(name: str, args: dict[str, Any], said: str) -> Any:
+    if name == "reset_voice":
+        from ultron import voice_id
+
+        if not re.fullmatch(r"(?:forget|delete|reset) my voice", said, re.I):
+            return "Ask directly to reset your voice."
+        version = voice_id.revision()
+        if version is None:
+            return "There is nothing to forget."
+        return {
+            "confirm": "Delete your saved voiceprint? KIM will answer any voice. Say yes or cancel.",
+            "action": "reset_voice",
+            "args": {"version": version},
+        }
     if name == "local_goals":
         from ultron.server.goal_briefing import prepare
 
@@ -818,6 +835,12 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
 
 def execute(action: str, args: dict[str, Any]) -> str:
     """Run an action the user approved."""
+    if action == "reset_voice":
+        from ultron import voice_id
+
+        if voice_id.forget(args["version"]):
+            return "Voiceprint deleted. KIM will answer any voice."
+        return "The saved voiceprint changed. Please review it again."
     if action == "local_goals":
         from ultron.server.goal_briefing import execute as change_goal
 
