@@ -6,6 +6,7 @@ import os
 import shutil
 import struct
 import subprocess
+import sys
 import zipfile
 from pathlib import Path
 
@@ -86,6 +87,46 @@ def test_stages_arm64_runtime_even_from_emulated_git_bash(
     assert (runtime / "LICENSE").read_bytes() == b"license notice"
     assert (runtime / "lib/ollama/ggml-cpu.dll").read_bytes() == b"CPU runtime"
     assert not (runtime / "ollama.exe").exists()
+
+
+@pytest.fixture
+def without_unzip(sidecar_download):
+    script, archive, env = sidecar_download
+    stubs = archive.parent / "stubs"
+    for tool in (
+        "bash",
+        "dirname",
+        "mkdir",
+        "mktemp",
+        "rm",
+        "basename",
+        "cp",
+        "chmod",
+        "ls",
+    ):
+        (stubs / tool).symlink_to(shutil.which(tool))
+    (stubs / "python").symlink_to(sys.executable)
+    env["PATH"] = str(stubs)
+    return script, archive, env
+
+
+def test_stages_arm64_runtime_without_unzip(without_unzip):
+    script, _, env = without_unzip
+    result = download(script, env, ARM_TARGET)
+    assert result.returncode == 0, result.stderr
+    binaries = script.parent.parent / "binaries"
+    assert (binaries / f"ollama-{ARM_TARGET}.exe").read_bytes() == pe_executable(0xAA64)
+    runtime = binaries / f"ollama-runtime-{ARM_TARGET}"
+    assert (runtime / "lib/ollama/ggml-cpu.dll").read_bytes() == b"CPU runtime"
+    assert (runtime / "root.dll").read_bytes() == b"root runtime"
+
+
+def test_corrupt_zip_fails_without_staging(without_unzip):
+    script, archive, env = without_unzip
+    archive.write_bytes(b"invalid zip")
+    result = download(script, env, ARM_TARGET)
+    assert result.returncode != 0
+    assert not (script.parent.parent / "binaries" / f"ollama-{ARM_TARGET}.exe").exists()
 
 
 def test_rejects_arm64_archive_without_inference_runtime(sidecar_download):
