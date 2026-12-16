@@ -124,7 +124,15 @@ case "$ARCHIVE_TYPE" in
         fi
         ;;
     zip)
-        unzip -q "$ARCHIVE_FILE" -d "$OLLAMA_TMP_DIR"
+        if command -v unzip >/dev/null; then
+            unzip -q "$ARCHIVE_FILE" -d "$OLLAMA_TMP_DIR"
+        elif command -v python >/dev/null; then
+            # Windows ARM64 Git Bash may ship without unzip.
+            python -I -m zipfile -e "$ARCHIVE_FILE" "$OLLAMA_TMP_DIR"
+        else
+            echo "Extracting the Ollama ZIP requires unzip or Python 3" >&2
+            exit 1
+        fi
         ;;
 esac
 
