@@ -24,6 +24,7 @@ from rich.console import Console
 
 from ultron.core.config import DEFAULT_CONFIG_DIR
 from ultron.security.file_utils import secure_write_json
+from ultron.security.http_open import urlopen_http
 
 # Records the frontend this command started, so a later run can tell its own
 # leftover dev server apart from an unrelated application holding the port.
@@ -383,7 +384,7 @@ def _check_frontend_port(port: int) -> None:
 def _api_healthy(port: int, timeout: float = 3.0) -> bool:
     """Return whether an API server is answering on *port*."""
     try:
-        with urllib.request.urlopen(
+        with urlopen_http(
             f"http://127.0.0.1:{port}/health", timeout=timeout
         ) as response:
             return response.status == 200

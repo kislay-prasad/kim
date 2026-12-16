@@ -33,6 +33,8 @@ dependencies = [
     "croniter>=2.0",
     "datasets>=5.0.1",
     "ddgs>=9.11.4",
+    # Safe XML parsing for untrusted feeds, archives and exports (XXE, entity bombs).
+    "defusedxml>=0.7.1",
     "httpx>=0.27",
     "filelock>=4.2.1",
     "fsspec>=2026.6.0",

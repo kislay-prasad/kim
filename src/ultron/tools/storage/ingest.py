@@ -7,7 +7,8 @@ import zlib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Optional, Tuple
-from xml.etree import ElementTree
+
+from defusedxml import DefusedXmlException, ElementTree
 
 from ultron.tools.storage.chunking import Chunk, ChunkConfig, chunk_text
 
@@ -151,7 +152,7 @@ _DOCX_MAX_XML_BYTES = 64 * 1024 * 1024
 def _read_docx(path: Path) -> str:
     """Extract the text of a .docx, one block per paragraph.
 
-    Uses only the standard library: the body lives in ``word/document.xml``
+    Parses with defusedxml: the body lives in ``word/document.xml``
     and every paragraph, including those inside table cells, is a ``w:p``.
     Raises ``OSError`` when the file is not a readable .docx so that callers
     can skip it like any other unreadable file.
@@ -166,6 +167,7 @@ def _read_docx(path: Path) -> str:
         zipfile.BadZipFile,
         KeyError,
         ElementTree.ParseError,
+        DefusedXmlException,  # DTD entity tricks in a hostile document
         RuntimeError,  # encrypted files or unsupported compression
         zlib.error,
     ) as exc:

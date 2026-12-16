@@ -400,6 +400,8 @@ class SlackConnector(BaseConnector):
             _validate_user_token(token)
         except SlackTokenError as exc:
             self._last_error = str(exc)
+            # Reviewed in P0-3: SlackTokenError text never includes the token (tested).
+            # nosemgrep: python-logger-credential-disclosure
             logger.warning("Slack sync rejected token: %s", exc)
             return
 

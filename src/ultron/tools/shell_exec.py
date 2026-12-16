@@ -179,6 +179,9 @@ class ShellExecTool(BaseTool):
             result = subprocess.run(
                 command,
                 # This tool executes shell commands after its confirmation gate.
+                # Reviewed in P0-3: shell tool runs commands by design;
+                # requires_confirmation gates each run.
+                # nosemgrep: subprocess-shell-true
                 shell=True,  # nosec B602
                 capture_output=True,
                 text=True,

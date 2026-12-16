@@ -1907,6 +1907,9 @@ def validate_config_key(dotted_key: str) -> type:
             # Evaluate forward references in the config module namespace
             import ultron.core.config as _cfg_mod
 
+            # Reviewed in P0-3: evaluates a dataclass annotation from this module
+            # source, never user input.
+            # nosemgrep: eval-detected
             fld_type = eval(fld_type, vars(_cfg_mod))  # noqa: S307
 
         if i == len(parts) - 1:

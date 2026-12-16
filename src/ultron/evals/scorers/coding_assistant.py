@@ -90,6 +90,9 @@ def _run_single_test(code: str, test_code: str) -> bool:
 
     mod = types.ModuleType("solution")
     try:
+        # Reviewed in P0-3: eval harness only: runs benchmark code when a developer runs
+        # evals.
+        # nosemgrep: exec-detected
         exec(code, mod.__dict__)  # noqa: S102
     except Exception:
         return False
@@ -98,6 +101,9 @@ def _run_single_test(code: str, test_code: str) -> bool:
 
     sys.modules["solution"] = mod
     try:
+        # Reviewed in P0-3: eval harness only: runs benchmark code when a developer runs
+        # evals.
+        # nosemgrep: exec-detected
         exec(test_code, {"__name__": "__main__"})  # noqa: S102
         return True
     except Exception:

@@ -258,6 +258,9 @@ class OllamaEngine(AsyncHTTPEngineMixin, InferenceEngine):
                 fn = tc.get("function", {})
                 raw_args = fn.get("arguments", "{}")
                 if _is_control_token_only_args(raw_args):
+                    # Reviewed in P0-3: "token" means a model control token; args hold
+                    # only those tokens.
+                    # nosemgrep: python-logger-credential-disclosure
                     logger.warning(
                         "Dropping Qwen3 control-token tool call %s(%r)",
                         fn.get("name", ""),
@@ -472,6 +475,9 @@ class OllamaEngine(AsyncHTTPEngineMixin, InferenceEngine):
                             fn = tc.get("function", {}) or {}
                             raw_args = fn.get("arguments", "{}")
                             if _is_control_token_only_args(raw_args):
+                                # Reviewed in P0-3: "token" means a model control token;
+                                # args hold only those tokens.
+                                # nosemgrep: python-logger-credential-disclosure
                                 logger.warning(
                                     "Dropping Qwen3 control-token tool call %s(%r)",
                                     fn.get("name", ""),

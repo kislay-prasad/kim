@@ -394,6 +394,9 @@ class WebChoreArenaTaskEnv:
             func_expr = target_url.split("func:")[1]
             func_expr = func_expr.replace("__last_url__", self._page.url)
             try:
+                # Reviewed in P0-3: eval harness only: evaluates benchmark task-file
+                # expressions.
+                # nosemgrep: eval-detected
                 target_url = eval(func_expr)  # noqa: S307
             except Exception as exc:
                 LOGGER.warning("Failed to eval URL func: %s", exc)
@@ -429,6 +432,9 @@ class WebChoreArenaTaskEnv:
             func_expr = locator.split("func:")[1]
             func_expr = func_expr.replace("__page__", "self._page")
             try:
+                # Reviewed in P0-3: eval harness only: evaluates benchmark task-file
+                # expressions.
+                # nosemgrep: eval-detected
                 selected_element = str(eval(func_expr))  # noqa: S307
             except Exception as exc:
                 LOGGER.warning("Failed to eval locator func: %s", exc)

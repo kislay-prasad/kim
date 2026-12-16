@@ -13,12 +13,12 @@ from __future__ import annotations
 
 import os
 import time
-import urllib.request
 from pathlib import Path
 
 from ultron.core.config import HardwareInfo
 from ultron.core.paths import get_config_dir
 from ultron.core.registry import MinerRegistry
+from ultron.security.http_open import urlopen_http
 
 from . import _install
 from ._constants import (
@@ -166,7 +166,7 @@ class CpuPearlProvider(MiningProvider):
         host = extra.get("gateway_host", "127.0.0.1")
         metrics_port = int(extra.get("metrics_port", DEFAULT_GATEWAY_METRICS_PORT))
         try:
-            with urllib.request.urlopen(
+            with urlopen_http(
                 f"http://{host}:{metrics_port}/metrics", timeout=2.0
             ) as resp:
                 text = resp.read().decode()
