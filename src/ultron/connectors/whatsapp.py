@@ -277,6 +277,9 @@ class WhatsAppConnector(BaseConnector):
             return None
 
         content = "\n".join(lines)
+        # Reviewed in P0-3: non-security document id (usedforsecurity=False); changing
+        # it would re-key stored docs.
+        # nosemgrep: insecure-hash-algorithm-sha1
         path_hash = hashlib.sha1(path.name.encode(), usedforsecurity=False)
         doc_id = f"whatsapp:{path_hash.hexdigest()[:16]}"
 

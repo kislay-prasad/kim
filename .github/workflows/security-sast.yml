@@ -104,7 +104,25 @@ jobs:
           if-no-files-found: error
 
   semgrep:
-    name: Semgrep (rules)
+    name: ${{ matrix.check }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: differential
+            check: Semgrep (rules)
+            report: semgrep.json
+            artifact: semgrep-security
+          - mode: full
+            check: Semgrep (full)
+            report: semgrep-full.json
+            artifact: semgrep-security-full
+          - mode: control
+            check: Semgrep (blocking control)
+            report: semgrep-control.json
+            artifact: semgrep-security-control
+    env:
+      REPORT: ${{ matrix.report }}
     runs-on: ubuntu-latest
     container:
       image: semgrep/semgrep:1.185.0@sha256:67518c174185a2043fdbed16c70631b79209499b3671178e7194379b48295a0d
@@ -113,26 +131,37 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Reject new static security findings
+      - name: Run Semgrep policy
         env:
           BASELINE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          MODE: ${{ matrix.mode }}
         shell: bash
         run: |
-          # checkout uses a temporary HOME; trust only this ephemeral checkout
-          # in the scanner container's actual Git configuration as well.
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          args=()
-          if [ -n "$BASELINE" ] && [ "$BASELINE" != 0000000000000000000000000000000000000000 ]; then
-            git cat-file -e "$BASELINE^{commit}"
-            args+=(--baseline-commit "$BASELINE")
-          fi
-          semgrep scan --config=p/python --config=p/security-audit --error --strict \
-            --metrics=off --disable-version-check --skip-unknown-extensions \
-            --json --output semgrep.json "${args[@]}" src/ultron scripts/security
+          bash .github/security/semgrep.sh "$MODE"
+      - name: List static security findings in the job log
+        if: always()
+        shell: bash
+        run: |
+          # Print every finding so reviewers can read them without
+          # downloading the artifact. This only reports; it never changes
+          # the scan's result.
+          python3 - <<'PY'
+          import json, os, pathlib
+          path = pathlib.Path(os.environ["REPORT"])
+          if not path.exists():
+              raise SystemExit(f"{path} was not written")
+          results = json.loads(path.read_text())["results"]
+          print(f"{len(results)} finding(s)")
+          for r in results:
+              extra = r.get("extra", {})
+              msg = " ".join(str(extra.get("message", "")).split())[:300]
+              print(f"{r['path']}:{r['start']['line']}: [{extra.get('severity')}] {r['check_id']}: {msg}")
+          PY
       - name: Upload static security report
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: semgrep-security
-          path: semgrep.json
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.report }}
           if-no-files-found: error

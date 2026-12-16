@@ -120,11 +120,15 @@ def load_credentials(path: Path | None = None) -> dict[str, dict[str, str]]:
                 os.replace(p, backup)
                 os.chmod(backup, 0o600)
             except OSError:
+                # Reviewed in P0-3: logs a file path, not credential contents.
+                # nosemgrep: python-logger-credential-disclosure
                 logger.exception(
                     "Could not preserve malformed credential file %s",
                     p,
                 )
                 raise
+            # Reviewed in P0-3: logs a file path, not credential contents.
+            # nosemgrep: python-logger-credential-disclosure
             logger.warning(
                 "Malformed credential file moved to %s; starting with an empty store",
                 backup,

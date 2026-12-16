@@ -35,7 +35,6 @@ import os
 import re
 import shutil
 import tempfile
-import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -60,6 +59,7 @@ from ultron.agents.hybrid.mini_swe_agent import (
     run_swe_agent_loop,
 )
 from ultron.core.registry import AgentRegistry
+from ultron.security.http_open import urlopen_http
 
 CONDUCTOR_SYS = """\
 Your role as an assistant involves obtaining answers to questions by an iterative \
@@ -176,7 +176,7 @@ def _parse_plan(text: str, n_workers: int):
 
 def _vllm_alive(base_url: str) -> bool:
     try:
-        with urllib.request.urlopen(base_url.rstrip("/") + "/models", timeout=3) as r:
+        with urlopen_http(base_url.rstrip("/") + "/models", timeout=3) as r:
             return r.status == 200
     except Exception:
         return False

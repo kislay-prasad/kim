@@ -11,6 +11,18 @@ from ultron.core.registry import AgentRegistry
 from ultron.core.types import ToolResult
 from ultron.tools._stubs import BaseTool, ToolSpec
 
+
+def _approved_rlm(*args, **kwargs) -> RLMAgent:
+    """RLM agent whose code runs are approved, as a person at a terminal would.
+
+    REPL execution is confirmation-gated (P0-3); these tests exercise the
+    loop itself, so they supply an approving callback explicitly.
+    """
+    kwargs.setdefault("interactive", True)
+    kwargs.setdefault("confirm_callback", lambda _prompt: True)
+    return RLMAgent(*args, **kwargs)
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -131,7 +143,7 @@ class TestRLMAgentRegistration:
 
     def test_agent_id(self):
         engine = _make_engine()
-        agent = RLMAgent(engine, "test-model")
+        agent = _approved_rlm(engine, "test-model")
         assert agent.agent_id == "rlm"
 
 
@@ -173,7 +185,7 @@ class TestRLMDirectAnswer:
     def test_no_code_block_returns_content(self):
         """When model returns no code block, treat content as final answer."""
         engine = _make_engine("The answer is 42.")
-        agent = RLMAgent(engine, "test-model")
+        agent = _approved_rlm(engine, "test-model")
         result = agent.run("What is the answer?")
         assert result.content == "The answer is 42."
         assert result.turns == 1
@@ -192,7 +204,7 @@ class TestRLMDirectAnswer:
 
         engine = _make_engine_with_code("sentinel = 42")
         limiter = _RecordingLimiter()
-        agent = RLMAgent(
+        agent = _approved_rlm(
             engine,
             "test-model",
             capability_policy=CapabilityPolicy(default_deny=True),
@@ -219,7 +231,7 @@ class TestRLMFinalTermination:
             "model": "test-model",
             "finish_reason": "stop",
         }
-        agent = RLMAgent(engine, "test-model")
+        agent = _approved_rlm(engine, "test-model")
         result = agent.run("Test")
         assert result.content == "hello world"
         assert len(result.tool_results) == 1
@@ -234,7 +246,7 @@ class TestRLMFinalTermination:
             "model": "test-model",
             "finish_reason": "stop",
         }
-        agent = RLMAgent(engine, "test-model")
+        agent = _approved_rlm(engine, "test-model")
         result = agent.run("Test")
         assert result.content == "42"
 
@@ -242,14 +254,14 @@ class TestRLMFinalTermination:
 class TestRLMContextInjection:
     def test_context_from_metadata(self):
         engine = _make_engine("The answer is 42.")
-        agent = RLMAgent(engine, "test-model")
+        agent = _approved_rlm(engine, "test-model")
         ctx = AgentContext(metadata={"context": "Some long document text."})
         result = agent.run("Summarize", context=ctx)
         assert result.content == "The answer is 42."
 
     def test_context_from_memory_results(self):
         engine = _make_engine("Summary.")
-        agent = RLMAgent(engine, "test-model")
+        agent = _approved_rlm(engine, "test-model")
         ctx = AgentContext(memory_results=["chunk1", "chunk2"])
         result = agent.run("Summarize", context=ctx)
         assert result.content == "Summary."
@@ -288,7 +300,7 @@ class TestRLMSubLMCalls:
                 "finish_reason": "stop",
             },
         ]
-        agent = RLMAgent(engine, "test-model")
+        agent = _approved_rlm(engine, "test-model")
         result = agent.run("Calculate")
         assert result.content == "4"
         # engine.generate should be called at least twice (root + sub)
@@ -324,7 +336,7 @@ class TestRLMMultiTurn:
                 "finish_reason": "stop",
             },
         ]
-        agent = RLMAgent(engine, "test-model")
+        agent = _approved_rlm(engine, "test-model")
         result = agent.run("Calculate")
         assert result.content == "20"
         assert result.turns == 2
@@ -340,7 +352,7 @@ class TestRLMMultiTurn:
             "model": "test-model",
             "finish_reason": "stop",
         }
-        agent = RLMAgent(engine, "test-model", max_turns=3)
+        agent = _approved_rlm(engine, "test-model", max_turns=3)
         result = agent.run("Loop")
         assert result.turns == 3
         assert result.metadata.get("max_turns_exceeded") is True
@@ -355,7 +367,7 @@ class TestRLMMultiTurn:
             "model": "test-model",
             "finish_reason": "stop",
         }
-        agent = RLMAgent(engine, "test-model", max_turns=2)
+        agent = _approved_rlm(engine, "test-model", max_turns=2)
         result = agent.run("Work")
         assert result.content == "partial"
         assert result.metadata.get("max_turns_exceeded") is True
@@ -365,7 +377,7 @@ class TestRLMEventBus:
     def test_agent_events(self):
         bus = EventBus(record_history=True)
         engine = _make_engine("Direct answer.")
-        agent = RLMAgent(engine, "test-model", bus=bus)
+        agent = _approved_rlm(engine, "test-model", bus=bus)
         agent.run("Hello")
         event_types = [e.event_type for e in bus.history]
         assert EventType.AGENT_TURN_START in event_types
@@ -381,7 +393,7 @@ class TestRLMEventBus:
             "model": "test-model",
             "finish_reason": "stop",
         }
-        agent = RLMAgent(engine, "test-model", bus=bus)
+        agent = _approved_rlm(engine, "test-model", bus=bus)
         agent.run("Test")
         event_types = [e.event_type for e in bus.history]
         assert EventType.AGENT_TURN_START in event_types
@@ -437,7 +449,7 @@ class TestRLMSubLMWithTools:
                 "finish_reason": "stop",
             },
         ]
-        agent = RLMAgent(engine, "test-model", tools=[_CalcStub()])
+        agent = _approved_rlm(engine, "test-model", tools=[_CalcStub()])
         result = agent.run("Calculate")
         assert result.content == "The answer is 4."
 
@@ -464,7 +476,7 @@ class TestRLMDirectToolBridge:
                 "finish_reason": "stop",
             }
         ]
-        agent = RLMAgent(engine, "test-model", tools=[_FileReadStub()])
+        agent = _approved_rlm(engine, "test-model", tools=[_FileReadStub()])
         result = agent.run("Read Cargo")
         assert result.content == "read ok"
         assert any(tr.tool_name == "file_read" for tr in result.tool_results)
@@ -493,7 +505,7 @@ class TestRLMDirectToolBridge:
                 "finish_reason": "stop",
             }
         ]
-        agent = RLMAgent(engine, "test-model", tools=[_FileReadStub()])
+        agent = _approved_rlm(engine, "test-model", tools=[_FileReadStub()])
         result = agent.run("Read file head")
         assert result.content == "line1\nline2\n"
         assert any(tr.tool_name == "file_read" for tr in result.tool_results)
@@ -518,7 +530,7 @@ class TestRLMDirectToolBridge:
                 "finish_reason": "stop",
             }
         ]
-        agent = RLMAgent(engine, "test-model", tools=[_FileReadStub()])
+        agent = _approved_rlm(engine, "test-model", tools=[_FileReadStub()])
         result = agent.run("Read file chunk")
         assert result.content == "line2\nline3\nline4\n"
         assert any(tr.tool_name == "file_read" for tr in result.tool_results)
@@ -552,7 +564,7 @@ class TestRLMBlockedCode:
                 "finish_reason": "stop",
             },
         ]
-        agent = RLMAgent(engine, "test-model")
+        agent = _approved_rlm(engine, "test-model")
         result = agent.run("Test")
         assert result.content == "I apologize, let me answer directly."
         # The blocked code should produce a failed tool result
@@ -567,7 +579,7 @@ class TestRLMToolSectionInjection:
     def test_system_prompt_includes_tool_section(self):
         """Tools provided -> system prompt includes descriptions."""
         engine = _make_engine("Direct answer.")
-        agent = RLMAgent(engine, "test-model", tools=[_CalcStub()])
+        agent = _approved_rlm(engine, "test-model", tools=[_CalcStub()])
         agent.run("Hello")
         call_args = engine.generate.call_args
         messages = call_args[0][0]
@@ -579,7 +591,7 @@ class TestRLMToolSectionInjection:
     def test_system_prompt_no_tool_section_without_tools(self):
         """No tools -> system prompt has no tool section."""
         engine = _make_engine("Direct answer.")
-        agent = RLMAgent(engine, "test-model")
+        agent = _approved_rlm(engine, "test-model")
         agent.run("Hello")
         call_args = engine.generate.call_args
         messages = call_args[0][0]
@@ -597,8 +609,56 @@ class TestRLMReplResults:
             "model": "test-model",
             "finish_reason": "stop",
         }
-        agent = RLMAgent(engine, "test-model")
+        agent = _approved_rlm(engine, "test-model")
         result = agent.run("Test")
         assert len(result.tool_results) == 1
         assert result.tool_results[0].tool_name == "rlm_repl"
         assert "hello" in result.tool_results[0].content
+
+
+class TestRLMReplNeedsApproval:
+    """P0-3: generated code must not run without a person's approval."""
+
+    def _engine(self) -> MagicMock:
+        engine = MagicMock()
+        engine.engine_id = "mock"
+        engine.generate.return_value = {
+            "content": "```python\nanswer = 6 * 7\nFINAL_VAR('answer')\n```",
+            "usage": {"prompt_tokens": 5, "completion_tokens": 10, "total_tokens": 15},
+            "model": "test-model",
+            "finish_reason": "stop",
+        }
+        return engine
+
+    def test_code_refused_without_approval(self):
+        agent = RLMAgent(self._engine(), "test-model", max_turns=1)
+        result = agent.run("compute")
+        repl_results = [r for r in result.tool_results if r.tool_name == "rlm_repl"]
+        assert repl_results
+        assert all(not r.success for r in repl_results)
+        assert "requires confirmation" in repl_results[0].content
+        assert result.content != "42"
+
+    def test_code_refused_when_person_declines(self):
+        prompts = []
+
+        def _decline(prompt):
+            prompts.append(prompt)
+            return False
+
+        agent = RLMAgent(
+            self._engine(),
+            "test-model",
+            max_turns=1,
+            interactive=True,
+            confirm_callback=_decline,
+        )
+        result = agent.run("compute")
+        repl_results = [r for r in result.tool_results if r.tool_name == "rlm_repl"]
+        assert prompts and "rlm_repl" in prompts[0]
+        assert "denied by user" in repl_results[0].content
+
+    def test_code_runs_when_person_approves(self):
+        agent = _approved_rlm(self._engine(), "test-model", max_turns=1)
+        result = agent.run("compute")
+        assert result.content == "42"

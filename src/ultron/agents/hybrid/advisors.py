@@ -24,7 +24,6 @@ Ported from ``hybrid-local-cloud-compute/adapters/advisors_adapter.py``.
 from __future__ import annotations
 
 import json
-import urllib.request
 from typing import Any, Dict, Optional, Tuple
 
 from ultron.agents._stubs import AgentContext
@@ -41,6 +40,7 @@ from ultron.agents.hybrid.mini_swe_agent import (
     run_swe_agent_loop,
 )
 from ultron.core.registry import AgentRegistry
+from ultron.security.http_open import urlopen_http
 
 # Prompts paraphrased from advisor-models/{math,template}/config.py.
 
@@ -80,7 +80,7 @@ def _resolve_local_model(endpoint: str, registry_model: str) -> str:
     a model id (e.g. ``Qwen3.5-9B``) that's different from what's loaded.
     """
     try:
-        with urllib.request.urlopen(endpoint.rstrip("/") + "/models", timeout=5) as r:
+        with urlopen_http(endpoint.rstrip("/") + "/models", timeout=5) as r:
             data = json.loads(r.read())
         served = [m["id"] for m in data.get("data", [])]
     except Exception:

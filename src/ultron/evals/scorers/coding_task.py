@@ -50,6 +50,9 @@ def _run_tests(code: str, test_cases: str) -> Tuple[int, int, str]:
     namespace: Dict[str, Any] = {}
 
     try:
+        # Reviewed in P0-3: eval harness only: runs benchmark code when a developer runs
+        # evals.
+        # nosemgrep: exec-detected
         exec(code, namespace)  # noqa: S102
     except Exception as exc:
         return 0, 0, f"Code execution error: {exc}"
@@ -65,6 +68,9 @@ def _run_tests(code: str, test_cases: str) -> Tuple[int, int, str]:
     # Some tests span multiple lines (setup + assert), so we run
     # the whole block together but count assertions
     try:
+        # Reviewed in P0-3: eval harness only: runs benchmark code when a developer runs
+        # evals.
+        # nosemgrep: exec-detected
         exec(test_cases, namespace)  # noqa: S102
         # Count assertions in the test code
         total = sum(1 for line in test_lines if "assert " in line)
@@ -78,11 +84,17 @@ def _run_tests(code: str, test_cases: str) -> Tuple[int, int, str]:
         for line in test_lines:
             if "assert " not in line:
                 try:
+                    # Reviewed in P0-3: eval harness only: runs benchmark code when a
+                    # developer runs evals.
+                    # nosemgrep: exec-detected
                     exec(line, namespace)  # noqa: S102
                 except Exception:
                     pass
                 continue
             try:
+                # Reviewed in P0-3: eval harness only: runs benchmark code when a
+                # developer runs evals.
+                # nosemgrep: exec-detected
                 exec(line, namespace)  # noqa: S102
                 passed += 1
             except (AssertionError, Exception):

@@ -96,6 +96,9 @@ def run_sandboxed(
         proc = subprocess.Popen(
             command,
             # This API explicitly runs caller-provided shell commands.
+            # Reviewed in P0-3: this API runs a caller-supplied shell command by design;
+            # it has no callers in src.
+            # nosemgrep: subprocess-shell-true
             shell=True,  # nosec B602
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

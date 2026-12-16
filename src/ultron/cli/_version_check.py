@@ -189,9 +189,9 @@ def _get_latest_version(current: str) -> str | None:
 def _fetch_latest_stable() -> str | None:
     """Query PyPI and return the highest non-prerelease version, or ``None``."""
     try:
-        import urllib.request
+        from ultron.security.http_open import urlopen_http
 
-        with urllib.request.urlopen(_PYPI_API, timeout=3) as resp:
+        with urlopen_http(_PYPI_API, timeout=3) as resp:
             data = json.loads(resp.read())
     except Exception as exc:
         logger.debug("PyPI poll failed: %s", exc)

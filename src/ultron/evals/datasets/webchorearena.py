@@ -24,6 +24,7 @@ from typing import Any, Dict, Iterable, List, Optional
 from ultron.core.paths import get_cache_dir
 from ultron.evals.core.dataset import DatasetProvider
 from ultron.evals.core.types import EvalRecord
+from ultron.security.http_open import urlopen_http
 
 logger = logging.getLogger(__name__)
 
@@ -96,7 +97,6 @@ class WebChoreArenaDataset(DatasetProvider):
         return len(self._records)
 
     def verify_requirements(self) -> List[str]:
-        import urllib.request
 
         issues: List[str] = []
         try:
@@ -125,7 +125,7 @@ class WebChoreArenaDataset(DatasetProvider):
         for env_var, default_url in _REQUIRED.items():
             url = os.environ.get(env_var, default_url)
             try:
-                urllib.request.urlopen(url, timeout=5)
+                urlopen_http(url, timeout=5)
             except Exception:
                 unreachable.append(f"  {env_var}={url}")
 
@@ -139,7 +139,7 @@ class WebChoreArenaDataset(DatasetProvider):
         for env_var, default_url in _OPTIONAL.items():
             url = os.environ.get(env_var, default_url)
             try:
-                urllib.request.urlopen(url, timeout=5)
+                urlopen_http(url, timeout=5)
             except Exception:
                 logger.warning(
                     "Optional WebArena service %s (%s) is not reachable — "
