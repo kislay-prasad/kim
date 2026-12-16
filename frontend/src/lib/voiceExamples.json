@@ -1,0 +1,32 @@
+[
+  {
+    "title": "Plan your day",
+    "hint": "Use the number KIM gives you for each goal or project.",
+    "examples": ["Give me my morning briefing", "What did I miss?", "List my reminders", "Remind me every weekday at 9 AM to review plans", "Add a goal to learn Spanish", "Set goal 1 next step to read a novel", "What should I work on next?", "Create project Atlas", "Set project 1 task to finish design", "List projects"]
+  },
+  {
+    "title": "Memory and preferences",
+    "hint": "KIM asks before saving changes. Review the numbers in Saved memories.",
+    "examples": ["What do you remember about me?", "Remember that I prefer working on Spanish", "Remember that I prefer 25 minute focus sessions", "Edit memory 1 to I prefer working on drawing", "Delete memory 1"]
+  },
+  {
+    "title": "Windows files",
+    "hint": "Search first. Numbers refer to your latest results for five minutes. Check every destination before confirming a batch.",
+    "examples": ["Find files named report in Documents", "Find txt files in Downloads", "Open file one", "Compare file one with file two", "Move file one to Downloads", "Rename listed files with prefix May", "Move listed files to Downloads", "Undo file batch"]
+  },
+  {
+    "title": "Apps and device",
+    "hint": "Use an installed app name. Some controls depend on your hardware.",
+    "examples": ["Open Claude Desktop", "Why is my laptop slow?", "Check my laptop health", "Run diagnostics", "Set volume to 40%", "Brightness 70", "Lock my PC"]
+  },
+  {
+    "title": "Screen and clipboard",
+    "hint": "Hide sensitive details before approving. Screen commands need a local Ollama vision model.",
+    "examples": ["Describe my screen", "Translate my screen into Tamil", "Translate my screen into English", "What did I just copy?"]
+  },
+  {
+    "title": "Conversation",
+    "hint": "Special modes restrict tools. Return to standard mode to use all available commands.",
+    "examples": ["What mode am I in?", "Switch to secretary mode", "Switch to developer mode", "Switch to researcher mode", "Switch to companion mode", "Standard mode"]
+  }
+]

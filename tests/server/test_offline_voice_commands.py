@@ -272,3 +272,33 @@ def test_invalid_device_levels_do_not_create_approvals(say):
         assert "percentage" in assistant_tools.run(
             "set_brightness", {"level": value}, ""
         )
+
+
+def test_every_guide_example_routes_without_a_model(monkeypatch):
+    import json
+    from pathlib import Path
+
+    from ultron.server import voice_diagnostics, voice_modes
+
+    path = Path(__file__).resolve().parents[2] / "frontend/src/lib/voiceExamples.json"
+    groups = json.loads(path.read_text(encoding="utf-8"))
+
+    def fail(*args, **kwargs):
+        pytest.fail("Guide example reached a provider")
+
+    for name in ("_local", "_chat_stream", "_prefetch"):
+        monkeypatch.setattr(ultron_brain, name, fail)
+    monkeypatch.setattr(voice_diagnostics, "report", lambda *_: {"status": "ok"})
+    seen = set()
+    for group in groups:
+        for example in group["examples"]:
+            assert example not in seen
+            seen.add(example)
+            voice_modes.clear("guide")
+            with monkeypatch.context() as patch:
+                patch.setattr(ultron_brain, "_run_tool", lambda *_: "stub")
+                answer, _ = ultron_brain.reply(
+                    "guide", [{"role": "user", "content": example}]
+                )
+                assert answer and answer != voice_modes.DENIED, example
+    assert len(seen) >= 40

@@ -1,3 +1,4 @@
+import { VoiceGuide } from '../components/VoiceGuide';
 import { VoiceProjects } from '../components/VoiceProjects';
 import { SavedMemories } from '../components/SavedMemories';
 import { rememberTurn, voiceCommand } from '../lib/voiceSession';
@@ -183,6 +184,7 @@ export function UltronPage() {
   const [log, setLog] = useState<Line[]>([]);
   const [draft, setDraft] = useState('');
   const [diagnostics, setDiagnostics] = useState<string[]>([]);
+  const [showGuide, setShowGuide] = useState(false);
   const [showProjects, setShowProjects] = useState(false);
   const [checking, setChecking] = useState(false);
   const checkServices = async () => {
@@ -746,6 +748,7 @@ export function UltronPage() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (showGuide) return;
       const typing = (e.target as HTMLElement)?.closest('input, textarea, select, button, [role=dialog]');
       if (e.code === 'Space' && !typing) {
         e.preventDefault();
@@ -762,7 +765,7 @@ export function UltronPage() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [actions, navigate, onCore, showProjects, showSettings, shutdown]);
+  }, [actions, navigate, onCore, showGuide, showProjects, showSettings, shutdown]);
 
   useEffect(() => () => shutdown(), [shutdown]);
   // The setup's sentences start with "Ultron": don't answer them.
@@ -1046,6 +1049,7 @@ export function UltronPage() {
         </button>
         <label className="sr-only" htmlFor="jv-input">Message KIM</label>
         <input id="jv-input" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Type a command…" autoComplete="off" />
+        <button type="button" className="jv-guide-open" aria-haspopup="dialog" onClick={() => setShowGuide(true)}>Commands</button>
         <button type="submit" className="jv-icon" aria-label="Send" disabled={!draft.trim()}>
           <Send size={18} />
         </button>
@@ -1081,6 +1085,13 @@ export function UltronPage() {
       )}
 
       {tour !== null && <UltronTour key={tour} start={tour} onClose={closeTour} />}
+      {showGuide && (
+        <VoiceGuide hasDraft={!!draft} close={() => setShowGuide(false)} prepare={(command) => {
+          setDraft(command);
+          setShowGuide(false);
+          requestAnimationFrame(() => document.getElementById('jv-input')?.focus());
+        }} />
+      )}
       {showProjects && (
         <VoiceProjects close={() => setShowProjects(false)} prepare={(command) => {
           setDraft(command);
@@ -1338,6 +1349,11 @@ const CSS = `
 .jv-mic.on{background:var(--acc);color:#001018;border-color:var(--acc);box-shadow:0 0 18px color-mix(in srgb,var(--acc) 60%,transparent)}
 .jv-scrim{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;justify-content:flex-end;z-index:10;animation:jv-fade .2s ease-out}
 .jv-drawer{width:min(380px,100%);height:100%;overflow-y:auto;display:flex;flex-direction:column;gap:18px;padding:20px 22px;background:#061118;border-left:1px solid var(--line);animation:jv-slide .25s ease-out}
+.jv-guide-open{color:var(--acc);background:transparent;border:0;cursor:pointer;padding:8px 4px;font-size:13px}
+.jv-guide{margin:0 0 0 auto;max-height:100%;max-width:100%;color:var(--text);border:0;border-left:1px solid var(--line)}
+.jv-guide::backdrop{background:rgba(0,0,0,.6)}
+.jv-guide input{color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px;font-size:16px}
+.jv-guide button:disabled{opacity:.55;cursor:default}
 .jv-project{display:grid;gap:6px;overflow-wrap:anywhere}
 .jv-project h3{margin:0 0 4px;font-size:17px}
 .jv-project button{padding:10px 12px;background:#0a1a22;color:var(--text);border:1px solid var(--line);border-radius:10px;text-align:left;cursor:pointer;white-space:normal;overflow-wrap:anywhere}
