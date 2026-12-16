@@ -39,6 +39,7 @@ from ultron.server import (
     voice_files,
     voice_health,
     voice_modes,
+    voice_notifications,
     voice_ollama,
     voice_projects,
     windows_apps,
@@ -467,6 +468,7 @@ def _run_tool(conv: str, name: str, args: dict[str, Any], said: str = "") -> str
             "local_goals",
             "local_projects",
             "local_files",
+            "local_notifications",
             "reset_voice",
             "open_app",
             "read_screen",
@@ -644,6 +646,7 @@ def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
                 "local_goals",
                 "local_projects",
                 "local_files",
+                "local_notifications",
                 "reset_voice",
                 "open_app",
                 "read_screen",
@@ -802,7 +805,9 @@ _NUMBERS = dict(
 def _personal_command(conv: str, text: str) -> str | None:
     """Handle common requests locally through the existing tool and approval path."""
     args: dict[str, Any] = {}
-    if voice_clipboard.requested(text):
+    if voice_notifications.requested(text):
+        name = "local_notifications"
+    elif voice_clipboard.requested(text):
         name = "read_clipboard"
     elif voice_files.matches(text):
         name = "local_files"
@@ -867,6 +872,7 @@ def _personal_command(conv: str, text: str) -> str | None:
         "local_goals",
         "local_projects",
         "local_files",
+        "local_notifications",
         "reset_voice",
         "read_screen",
         "read_clipboard",

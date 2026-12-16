@@ -1,0 +1,136 @@
+"""Rank recent notices in memory after a single explicit voice confirmation."""
+
+from __future__ import annotations
+
+import asyncio
+import re
+import time
+from dataclasses import dataclass
+from typing import Any
+
+from ultron.server.ultron_safety import _lock, db, looks_secret
+
+_REQUEST = re.compile(
+    r"what did i miss|(?:summari[sz]e|read|review) (?:my )?(?:recent )?notifications",
+    re.I,
+)
+_PRIVATE = re.compile(
+    r"\b(?:otp|passcode|password|verification|pin|sign.in|authentication|token)\b"
+    r"|\b\d{4,8}\b|\S{28,}",
+    re.I,
+)
+_URGENT = re.compile(r"\b(?:urgent|overdue|emergency|critical|due now)\b", re.I)
+_TIMED = re.compile(r"\b(?:missed call|meeting|deadline|appointment|reminder)\b", re.I)
+
+
+@dataclass(frozen=True)
+class Notice:
+    title: str
+    timestamp: float
+    reminder: bool = False
+
+
+def requested(text: str) -> bool:
+    return bool(_REQUEST.fullmatch(text))
+
+
+def preview(text: str) -> str | dict[str, Any]:
+    if not requested(text):
+        return "Ask directly for a notification summary."
+    return {
+        "confirm": (
+            "Read recent Windows notification titles and pending KIM reminders "
+            "aloud once? Others may hear them. Say yes or cancel."
+        ),
+        "action": "local_notifications",
+        "args": {},
+    }
+
+
+async def _windows() -> list[Notice] | None:
+    from winrt.windows.ui.notifications import NotificationKinds
+    from winrt.windows.ui.notifications.management import (
+        UserNotificationListener,
+        UserNotificationListenerAccessStatus,
+    )
+
+    listener = UserNotificationListener.current
+    if listener.get_access_status() != UserNotificationListenerAccessStatus.ALLOWED:
+        return None
+    notifications = await asyncio.wait_for(
+        listener.get_notifications_async(NotificationKinds.TOAST), timeout=4
+    )
+    items = []
+    for notice in notifications:
+        for binding in notice.notification.visual.bindings:
+            elements = binding.get_text_elements()
+            if elements:
+                items.append(Notice(elements[0].text, notice.creation_time.timestamp()))
+                break
+    return items
+
+
+def _read_windows() -> list[Notice] | None:
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        try:
+            return asyncio.run(_windows())
+        except (
+            ImportError,
+            OSError,
+            RuntimeError,
+            AttributeError,
+            TypeError,
+            ValueError,
+        ):
+            return None
+    return None
+
+
+def _pending() -> list[Notice]:
+    with _lock, db() as con:
+        rows = con.execute(
+            "SELECT r.text, n.ts FROM reminder_notices n "
+            "JOIN reminders r ON n.reminder=r.id ORDER BY n.ts DESC"
+        ).fetchall()
+    return [Notice(text, stamp, True) for text, stamp in rows]
+
+
+def summary() -> str:
+    windows = _read_windows()
+    now = time.time()
+    source = (
+        "Recent Windows titles and queued KIM reminders."
+        if windows is not None
+        else "Windows notifications unavailable. Only queued KIM reminders checked."
+    )
+    ranked = []
+    hidden = 0
+    for item in [*(windows or []), *_pending()]:
+        if not now - 86400 <= item.timestamp <= now:
+            continue
+        title = " ".join(item.title.split())
+        if (
+            not title
+            or len(title) > 120
+            or not title.isprintable()
+            or _PRIVATE.search(title)
+            or looks_secret(title)
+        ):
+            hidden += 1
+            continue
+        if _URGENT.search(title):
+            priority = 0
+        elif item.reminder or _TIMED.search(title):
+            priority = 1
+        else:
+            priority = 2
+        label = "Reminder" if item.reminder else "Windows title"
+        ranked.append((priority, -item.timestamp, f"{label}: {title}"))
+    ranked.sort()
+    parts = [source, f"Last 24 hours: {len(ranked)} available, {hidden} hidden."]
+    parts.extend(text for _, _, text in ranked[:5])
+    if len(ranked) > 5:
+        parts.append(f"{len(ranked) - 5} more omitted.")
+    return " ".join(parts)

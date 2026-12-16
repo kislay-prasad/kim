@@ -101,3 +101,68 @@ def test_dst_gap_and_fold():
     assert reminder_schedule.next_time(fold, "day", 1, 30) == datetime(
         2026, 11, 2, 1, 30, tzinfo=zone
     )
+
+
+def test_summary_requires_approval_and_keeps_reminders(say, monkeypatch):
+    from unittest.mock import Mock
+
+    from ultron.server import voice_notifications as notices
+
+    now = datetime.now()
+    with ultron_safety.db() as con:
+        con.execute(
+            "INSERT INTO reminders(due, text) VALUES (?,?)",
+            (now.timestamp(), "check supplies"),
+        )
+    reminder_schedule.collect_due(now)
+    read = Mock(return_value=None)
+    monkeypatch.setattr(notices, "_read_windows", read)
+    assert say("Hey Kim, what did I miss?")[1]
+    say("cancel")
+    read.assert_not_called()
+    assert say("summarise my notifications")[1]
+    response = say("confirm")[0]
+    assert "unavailable" in response and "check supplies" in response
+    read.assert_called_once()
+    assert "check supplies" not in str(ultron_safety.recent_actions())
+    assert len(reminder_schedule.take_notices()) == 1
+
+
+def test_voice_summary_ranks_filters_and_limits(say, monkeypatch):
+    from ultron.server import voice_notifications as notices
+
+    now = datetime.now().timestamp()
+    items = [
+        notices.Notice("Meeting today", now - 40),
+        notices.Notice("Urgent review", now - 70),
+        notices.Notice("Verification code 123456", now - 1),
+        notices.Notice("Expired", now - 86401),
+        notices.Notice("Future", now + 100),
+        notices.Notice("Private token", now - 5),
+        *[notices.Notice(f"Update {n}", now - n) for n in range(5)],
+    ]
+    monkeypatch.setattr(notices, "_read_windows", lambda: items)
+    assert say("read my recent notifications")[1]
+    answer = say("yes")[0]
+    assert "7 available, 2 hidden" in answer and "2 more omitted" in answer
+    assert answer.index("Urgent") < answer.index("Meeting") < answer.index("Update 0")
+    assert "Update 2" in answer and "Update 3" not in answer
+    for text in ("123456", "Private token", "Expired", "Future"):
+        assert text not in answer
+    assert "Urgent review" not in str(ultron_safety.recent_actions())
+
+
+def test_windows_notification_projection_imports():
+    import sys
+
+    if sys.platform != "win32":
+        pytest.skip("Requires the Windows desktop extra")
+    from winrt.windows.ui.notifications import NotificationKinds
+    from winrt.windows.ui.notifications.management import (
+        UserNotificationListener,
+        UserNotificationListenerAccessStatus,
+    )
+
+    assert NotificationKinds.TOAST
+    assert UserNotificationListenerAccessStatus.ALLOWED
+    assert callable(UserNotificationListener.get_notifications_async)
