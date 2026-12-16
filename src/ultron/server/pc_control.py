@@ -21,6 +21,8 @@ from urllib.parse import quote_plus, urlparse
 
 import psutil
 
+from ultron.server import windows_apps
+
 TOOLS = [
     {
         "type": "function",
@@ -162,20 +164,6 @@ _ALIASES = {
 # -- helpers -------------------------------------------------------------------
 
 
-def _start_menu_shortcuts() -> dict[str, Path]:
-    roots = [
-        Path(os.environ.get("ProgramData", r"C:\ProgramData"))
-        / r"Microsoft\Windows\Start Menu\Programs",
-        Path(os.environ.get("APPDATA", "")) / r"Microsoft\Windows\Start Menu\Programs",
-    ]
-    found: dict[str, Path] = {}
-    for root in roots:
-        if root.exists():
-            for lnk in root.rglob("*.lnk"):
-                found.setdefault(lnk.stem.lower(), lnk)
-    return found
-
-
 def _match_processes(name: str) -> list[psutil.Process]:
     """Running user apps whose exe or friendly name matches *name*."""
     from ultron.server.app_tracker import _NAMES
@@ -256,17 +244,7 @@ def _startup_entries() -> list[dict[str, Any]]:
 def run(name: str, args: dict[str, Any], said: str) -> Any:
     """Run a tool. Returns a result, or {"confirm": text, "action": ..., "args": ...}."""
     if name == "open_app":
-        target = str(args.get("name", "")).strip()
-        key = target.lower()
-        if key in _ALIASES:
-            os.startfile(_ALIASES[key])  # noqa: S606 -- fixed allow-list target
-            return f"Opened {target}."
-        lnks = _start_menu_shortcuts()
-        hit = lnks.get(key) or next((p for n, p in lnks.items() if key in n), None)
-        if hit:
-            os.startfile(str(hit))  # noqa: S606 -- a Start Menu shortcut
-            return f"Opened {hit.stem}."
-        return f"I couldn't find an app called {target} in the Start Menu."
+        return windows_apps.preview(said, str(args.get("name", "")), _ALIASES)
 
     if name == "open_website":
         raw = str(args.get("url_or_search", "")).strip()[:300]
@@ -367,6 +345,9 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
 
 def execute(action: str, args: dict[str, Any]) -> str:
     """Run a user-approved action prepared by run()."""
+    if action == "open_app":
+        return windows_apps.launch(args, _ALIASES)
+
     if action == "open_url":
         webbrowser.open(args["url"])
         return f"Opened {urlparse(args['url']).hostname}."

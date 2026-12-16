@@ -143,6 +143,15 @@ jobs:
       - name: Install dependencies
         run: uv sync --extra dev --extra server
 
+      - name: Verify KIM voice commands and Windows AppsFolder without launching apps
+        run: >-
+          uv run --locked --extra dev --extra server --extra desktop pytest -q
+          tests/server/test_windows_app_voice.py tests/server/test_voice_sessions.py
+          tests/server/test_offline_voice_commands.py tests/server/test_voice_modes.py
+          tests/server/test_voice_providers.py tests/server/test_speech_routes.py
+          tests/server/test_memory_review.py tests/server/test_goal_briefing.py
+          tests/server/test_recurring_reminders.py tests/test_voice_id.py
+
       # Pure-Python check — runs before the Rust build so a flaky toolchain
       # install can never mask the actual RAM-detection verification.
       - name: Verify Windows RAM detection (#373)

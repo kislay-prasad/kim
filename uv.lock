@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.11, <3.14"
 resolution-markers = [
     "python_full_version >= '3.13' and platform_machine == 's390x' and sys_platform == 'darwin'",
@@ -4756,6 +4756,7 @@ dashboard = [
 ]
 desktop = [
     { name = "av" },
+    { name = "comtypes", marker = "sys_platform == 'win32'" },
     { name = "fastapi" },
     { name = "faster-whisper" },
     { name = "numpy" },
@@ -4931,6 +4932,7 @@ requires-dist = [
     { name = "av", marker = "extra == 'speech'", specifier = ">=11,<19" },
     { name = "click", specifier = ">=8" },
     { name = "colbert-ai", marker = "extra == 'memory-colbert'", specifier = ">=0.2" },
+    { name = "comtypes", marker = "sys_platform == 'win32' and extra == 'desktop'", specifier = ">=1.4" },
     { name = "croniter", specifier = ">=2.0" },
     { name = "croniter", marker = "extra == 'scheduler'", specifier = ">=2.0" },
     { name = "cryptography", marker = "extra == 'security-signing'", specifier = ">=43" },

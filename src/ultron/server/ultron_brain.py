@@ -29,7 +29,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from ultron.server import goal_briefing, reminder_schedule, voice_modes
+from ultron.server import goal_briefing, reminder_schedule, voice_modes, windows_apps
 from ultron.server.ultron_safety import log_action, recent_actions, redact
 
 logger = logging.getLogger(__name__)
@@ -455,6 +455,7 @@ def _run_tool(conv: str, name: str, args: dict[str, Any], said: str = "") -> str
             "revise_memory",
             "local_goals",
             "reset_voice",
+            "open_app",
         }:
             log_action(
                 conv, name, {}, "Pending approval" if conv in _DRAFTS else "Processed"
@@ -623,6 +624,7 @@ def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
                 "revise_memory",
                 "local_goals",
                 "reset_voice",
+                "open_app",
             }:
                 log_action(conv, f"approved:{draft['action']}", {}, "Approved")
             else:
@@ -765,10 +767,6 @@ _INSTANT: list[tuple[re.Pattern[str], Any]] = [
             },
         ),
     ),
-    (
-        re.compile(r"(open|launch|start) ([a-z][a-z ]{1,30})", re.I),
-        lambda m: ("open_app", {"name": m.group(2).strip()}),
-    ),
 ]
 
 
@@ -880,6 +878,9 @@ def _instant(conv: str, said: str) -> str | None:
     personal = _personal_command(conv, command.rstrip("?.!"))
     if personal is not None:
         return personal
+    if target := windows_apps.requested(said):
+        result = _run_tool(conv, "open_app", {"name": target}, said)
+        return _announce(_DRAFTS[conv]) if conv in _DRAFTS else result
     text = _FILLER.sub("", said.strip())
     for pat, act in _INSTANT:
         m = pat.fullmatch(text)
@@ -891,16 +892,6 @@ def _instant(conv: str, said: str) -> str | None:
         if isinstance(out, str):
             return out
         name, args = out
-        if name == "open_app":
-            from ultron.server import pc_control
-
-            key = args["name"].lower()
-            # Only well-known apps; anything else ("open wikipedia and press F12") needs the model.
-            if (
-                key not in pc_control._ALIASES
-                and key not in pc_control._start_menu_shortcuts()
-            ):
-                return None
         result = _run_tool(conv, name, args, said)
         return _FINAL.pop(conv, result)  # read_screen's private answer
     return None
