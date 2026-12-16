@@ -817,6 +817,10 @@ def _personal_command(conv: str, text: str) -> str | None:
         name = "reset_voice"
     elif voice_projects.matches(text):
         name = "local_projects"
+    elif goal_briefing.focus_request(text):
+        if not voice_modes.allows(conv, "recall"):
+            return voice_modes.DENIED
+        name = "local_goals"
     elif goal_briefing.matches(text):
         name = "local_goals"
     elif reminder_schedule.matches(text):
