@@ -466,50 +466,41 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
     if name == "read_screen":
         return private_screen.preview(said)
 
-    if name == "media_control":
+    if name in {"media_control", "set_brightness", "lock_pc"}:
         action = str(args.get("action", "")).lower().replace(" ", "_").replace("-", "_")
-        if action == "set_volume":
-            level = max(0, min(int(args.get("level") or 0), 100))
-            _tap(_VK["volume_down"], 50)  # to 0, then up in 2% steps
-            _tap(_VK["volume_up"], round(level / 2))
-            return f"Volume set to about {level}%."
-        if action in ("volume_up", "volume_down"):
-            _tap(_VK[action], 5)
-            return f"Volume {'up' if action.endswith('up') else 'down'} 10%."
-        if action in _VK:
-            _tap(_VK[action])
-            return f"Done: {action.replace('_', ' ')}."
-        return f"Unknown media action {action}."
-
-    if name == "set_brightness":
-        level = max(0, min(int(args.get("level") or 0), 100))
-        r = subprocess.run(
-            [
-                "powershell",
-                "-NoProfile",
-                "-Command",
-                f"(Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods | "
-                f"Invoke-CimMethod -MethodName WmiSetBrightness -Arguments @{{Timeout=1;Brightness={level}}}) | Out-Null",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=15,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-        return (
-            f"Brightness set to {level}%."
-            if r.returncode == 0
-            else "This screen doesn't allow brightness control."
-        )
+        approved = {}
+        if name == "lock_pc":
+            prompt = "Lock this computer"
+        elif name == "set_brightness" or action == "set_volume":
+            level = args.get("level")
+            if type(level) is not int or not 0 <= level <= 100:
+                return "Choose a whole percentage between 0 and 100."
+            approved["level"] = level
+            if name == "set_brightness":
+                prompt = f"Request screen brightness of {level}%"
+            else:
+                approved["action"] = action
+                prompt = f"Lower volume to zero then raise it to about {level}%"
+        elif action in _VK:
+            approved["action"] = action
+            prompt = {
+                "mute": "Toggle mute, which may turn sound on",
+                "play_pause": "Toggle playback, which may start media",
+                "volume_up": "Raise volume by about 10%",
+                "volume_down": "Lower volume by about 10%",
+            }.get(action, f"Send the {action} media key")
+        else:
+            return "Unknown media action."
+        return {
+            "confirm": f"{prompt}? Say yes or cancel.",
+            "action": name,
+            "args": approved,
+        }
 
     if name == "read_clipboard":
         from ultron.server import voice_clipboard
 
         return voice_clipboard.preview(said)
-
-    if name == "lock_pc":
-        ctypes.windll.user32.LockWorkStation()
-        return "PC locked."
 
     if name == "power":
         action = str(args.get("action", "")).lower().strip()
@@ -529,8 +520,55 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
     return f"Unknown assistant tool {name}"
 
 
+def _device(name: str, args: dict[str, Any]) -> str:
+    if name == "lock_pc":
+        if ctypes.windll.user32.LockWorkStation():
+            return "Asked Windows to lock the computer."
+        return "Windows refused the lock request."
+
+    if name == "media_control":
+        action = str(args.get("action", "")).lower().replace(" ", "_").replace("-", "_")
+        if action == "set_volume":
+            level = max(0, min(int(args.get("level") or 0), 100))
+            _tap(_VK["volume_down"], 50)  # to 0, then up in 2% steps
+            _tap(_VK["volume_up"], round(level / 2))
+            return f"Sent volume keys targeting about {level}%."
+        if action in ("volume_up", "volume_down"):
+            _tap(_VK[action], 5)
+            return f"Requested volume {'up' if action.endswith('up') else 'down'} 10%."
+        if action in _VK:
+            _tap(_VK[action])
+            return f"Sent media key: {action.replace('_', ' ')}."
+        return f"Unknown media action {action}."
+
+    if name == "set_brightness":
+        level = max(0, min(int(args.get("level") or 0), 100))
+        r = subprocess.run(
+            [
+                "powershell",
+                "-NoProfile",
+                "-Command",
+                f"(Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods | "
+                f"Invoke-CimMethod -MethodName WmiSetBrightness -Arguments @{{Timeout=1;Brightness={level}}}) | Out-Null",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        return (
+            f"Requested brightness of {level}%."
+            if r.returncode == 0
+            else "This screen doesn't allow brightness control."
+        )
+
+    return "Unknown device action."
+
+
 def execute(action: str, args: dict[str, Any]) -> str:
     """Run an action the user approved."""
+    if action in {"media_control", "set_brightness", "lock_pc"}:
+        return _device(action, args)
     if action == "read_clipboard":
         from ultron.server import voice_clipboard
 
