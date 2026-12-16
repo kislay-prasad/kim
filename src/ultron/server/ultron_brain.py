@@ -36,6 +36,7 @@ from ultron.server import (
     reminder_schedule,
     voice_diagnostics,
     voice_files,
+    voice_health,
     voice_modes,
     voice_ollama,
     voice_projects,
@@ -454,6 +455,7 @@ def _run_tool(conv: str, name: str, args: dict[str, Any], said: str = "") -> str
     result = redact(result)
     try:
         if name in {
+            "system_status",
             "remember",
             "set_reminder",
             "cancel_reminder",
@@ -833,7 +835,8 @@ def _personal_command(conv: str, text: str) -> str | None:
     elif re.fullmatch(r"what do you remember(?: about me)?", text, re.I):
         name = "recall"
     elif re.fullmatch(
-        r"(?:check |show )?(?:my )?(?:system status|(?:computer|laptop|pc) health)",
+        r"(?:check |show )?(?:my )?(?:system status|(?:computer|laptop|pc) health)"
+        r"|why is (?:my |the )?(?:computer|laptop|pc) (?:running )?(?:so )?slow",
         text,
         re.I,
     ):
@@ -875,11 +878,7 @@ def _personal_command(conv: str, text: str) -> str | None:
             )
         if name == "recall":
             return ". ".join(data["remembered"][:5]) or "You have no saved memories."
-        return (
-            f"CPU usage is {data['cpu_pct']} percent. "
-            f"Memory usage is {data['ram_used_pct']} percent. "
-            f"Drive C has {data['disk_c_free_gb']} gigabytes free."
-        )
+        return voice_health.report(data, diagnose=text.casefold().startswith("why"))
     except (KeyError, TypeError, ValueError):
         return "I couldn't read that information locally."
 
