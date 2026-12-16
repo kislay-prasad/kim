@@ -1,3 +1,4 @@
+import { readPreferences, savePreferences } from './preferences';
 import { create } from 'zustand';
 import type {
   Conversation,
@@ -35,7 +36,6 @@ export interface AgentEvent {
 // ── localStorage persistence ──────────────────────────────────────────
 
 const CONVERSATIONS_KEY = 'openjarvis-conversations';
-const SETTINGS_KEY = 'openjarvis-settings';
 const OPTIN_KEY = 'openjarvis-optin';
 const OPTIN_NAME_KEY = 'openjarvis-display-name';
 const OPTIN_EMAIL_KEY = 'openjarvis-email';
@@ -96,10 +96,6 @@ export type ThemeMode = 'light' | 'dark' | 'system';
 interface Settings {
   theme: ThemeMode;
   apiUrl: string;
-  // Local server API key (OPENJARVIS_API_KEY). Sent as a Bearer token on
-  // /v1 + /api requests so a key-protected `ultron serve` doesn't 401 the
-  // frontend (#266). Empty = no auth header (keyless local default).
-  apiKey: string;
   fontSize: 'small' | 'default' | 'large';
   defaultModel: string;
   defaultAgent: string;
@@ -116,7 +112,6 @@ function loadSettings(): Settings {
   const defaults: Settings = {
     theme: 'system',
     apiUrl: '',
-    apiKey: '',
     fontSize: 'default',
     defaultModel: '',
     defaultAgent: '',
@@ -128,16 +123,14 @@ function loadSettings(): Settings {
     timeZone: '',
   };
   try {
-    const raw = localStorage.getItem(SETTINGS_KEY);
-    if (!raw) return defaults;
-    return { ...defaults, ...JSON.parse(raw) };
+    return { ...defaults, ...readPreferences() };
   } catch {
     return defaults;
   }
 }
 
 function saveSettings(settings: Settings): void {
-  localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  savePreferences(settings);
 }
 
 // ── Store ─────────────────────────────────────────────────────────────

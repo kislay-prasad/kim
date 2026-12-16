@@ -52,13 +52,33 @@ describe('getApiKey', () => {
     expect(getApiKey()).toBe('');
   });
 
-  it('reads apiKey from the openjarvis-settings localStorage blob', async () => {
-    localStorage.setItem(
-      SETTINGS_KEY,
-      JSON.stringify({ apiUrl: 'http://x', apiKey: 'sk-local-123' }),
-    );
-    const { getApiKey } = await freshApi();
-    expect(getApiKey()).toBe('sk-local-123');
+  it('ignores browser and build-time keys and clears the session on server changes', async () => {
+    vi.stubEnv('VITE_OPENJARVIS_API_KEY', 'build-fixture');
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ apiUrl: 'http://x', apiKey: 'legacy' }));
+    const { getApiKey, setSessionApiKey } = await freshApi();
+    expect(getApiKey()).toBe('');
+    setSessionApiKey('session-fixture');
+    expect(getApiKey()).toBe('session-fixture');
+    expect(localStorage.getItem(SETTINGS_KEY)).not.toContain('session-fixture');
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ apiUrl: 'http://y' }));
+    expect(getApiKey()).toBe('');
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ apiUrl: 'http://x' }));
+    expect(getApiKey()).toBe('');
+  });
+
+  it('scrubs legacy credentials while retaining unrelated preferences', async () => {
+    const { readPreferences, savePreferences } = await import('./preferences');
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ theme: 'dark', apiKey: 'legacy' }));
+    expect(readPreferences()).toEqual({ theme: 'dark' });
+    expect(JSON.parse(localStorage.getItem(SETTINGS_KEY)!)).toEqual({ theme: 'dark' });
+    savePreferences({ theme: 'light', apiKey: 'legacy' });
+    expect(JSON.parse(localStorage.getItem(SETTINGS_KEY)!)).toEqual({ theme: 'light' });
+  });
+
+  it('forgets the token after reload', async () => {
+    (await freshApi()).setSessionApiKey('fixture');
+    vi.resetModules();
+    expect((await freshApi()).getApiKey()).toBe('');
   });
 
   it('returns empty string when the blob has no apiKey field', async () => {
@@ -75,13 +95,13 @@ describe('authHeaders', () => {
   });
 
   it('adds a Bearer Authorization header when a key is set', async () => {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ apiKey: 'sk-local-123' }));
+    (await freshApi()).setSessionApiKey('sk-local-123');
     const { authHeaders } = await freshApi();
     expect(authHeaders()).toEqual({ Authorization: 'Bearer sk-local-123' });
   });
 
   it('merges extra headers alongside Authorization', async () => {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ apiKey: 'sk-local-123' }));
+    (await freshApi()).setSessionApiKey('sk-local-123');
     const { authHeaders } = await freshApi();
     expect(authHeaders({ 'Content-Type': 'application/json' })).toEqual({
       'Content-Type': 'application/json',
@@ -91,11 +111,12 @@ describe('authHeaders', () => {
 });
 
 describe('managed agent channels', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     localStorage.setItem(
       SETTINGS_KEY,
-      JSON.stringify({ apiUrl: 'https://ultron.example', apiKey: 'test-key' }),
+      JSON.stringify({ apiUrl: 'https://ultron.example' }),
     );
+    (await freshApi()).setSessionApiKey('test-key');
   });
 
   it('authenticates channel binding against the configured server', async () => {
