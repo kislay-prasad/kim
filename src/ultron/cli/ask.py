@@ -31,6 +31,7 @@ from ultron.intelligence import (
 )
 from ultron.telemetry.instrumented_engine import InstrumentedEngine
 from ultron.telemetry.store import TelemetryStore
+from ultron.tools.confirmation_policy import terminal_confirm
 
 logger = logging.getLogger(__name__)
 
@@ -442,7 +443,7 @@ def _run_agent(
                 capability_policy=capability_policy,
                 agent_id=getattr(agent_cls, "agent_id", agent_name),
                 interactive=True,
-                confirm_callback=lambda prompt: True,
+                confirm_callback=terminal_confirm,
             )
             skill_manager = SkillManager(
                 bus,
@@ -480,7 +481,7 @@ def _run_agent(
         agent_kwargs["tools"] = tools
         agent_kwargs["max_turns"] = config.agent.max_turns
         agent_kwargs["interactive"] = True
-        agent_kwargs["confirm_callback"] = lambda prompt: True
+        agent_kwargs["confirm_callback"] = terminal_confirm
         agent_kwargs["agent_id"] = agent_name
         if capability_policy is not None:
             agent_kwargs["capability_policy"] = capability_policy

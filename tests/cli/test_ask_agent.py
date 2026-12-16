@@ -281,14 +281,41 @@ class TestAskAgentOption:
         agent_setup.config.tools.enabled = tools_enabled
         agent_setup.config.agent.tools = agent_tools
 
+        # The configured tool is wired in, and runs once the person approves.
+        prompts: list[str] = []
+
+        def _approve(prompt: str) -> bool:
+            prompts.append(prompt)
+            return True
+
+        with patch.object(_ask_mod, "terminal_confirm", _approve):
+            result = runner.invoke(
+                cli,
+                ["ask", "--agent", "confirming_agent", "Hello"],
+            )
+
+        assert result.exit_code == 0
+        assert "executed!" in result.output
+        assert prompts and "dangerous" in prompts[0]
+        agent_setup.engine.generate.assert_not_called()
+
+    def test_gated_tool_not_auto_approved_without_terminal(
+        self,
+        runner,
+        agent_setup,
+    ):
+        """P0-4: a piped/non-interactive ``ask`` must not auto-approve."""
+        agent_setup.config.tools.enabled = ["dangerous"]
+        agent_setup.config.agent.tools = ""
+
         result = runner.invoke(
             cli,
             ["ask", "--agent", "confirming_agent", "Hello"],
         )
 
         assert result.exit_code == 0
-        assert "executed!" in result.output
-        agent_setup.engine.generate.assert_not_called()
+        assert "executed!" not in result.output
+        assert "denied by user" in result.output
 
 
 class TestAskSkillsAndTraces:
