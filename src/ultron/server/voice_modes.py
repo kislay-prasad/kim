@@ -26,6 +26,7 @@ MODES = {
                 "remember",
                 "recall",
                 "local_goals",
+                "local_projects",
             }
         ),
     ),

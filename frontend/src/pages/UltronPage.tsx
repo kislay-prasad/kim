@@ -1,9 +1,10 @@
+import { VoiceProjects } from '../components/VoiceProjects';
 import { SavedMemories } from '../components/SavedMemories';
 import { rememberTurn, voiceCommand } from '../lib/voiceSession';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type React from 'react';
 import { useNavigate } from 'react-router';
-import { History, Mic, MicOff, Send, Settings2, Square, X } from 'lucide-react';
+import { FolderKanban, History, Mic, MicOff, Send, Settings2, Square, X } from 'lucide-react';
 import { authHeaders } from '../lib/api';
 import { voiceFetch, synthesizeSpeech, transcribeAudio } from '../lib/localVoice';
 import { drawSphere, fire, makeMesh } from '../lib/neuralSphere';
@@ -182,6 +183,7 @@ export function UltronPage() {
   const [log, setLog] = useState<Line[]>([]);
   const [draft, setDraft] = useState('');
   const [diagnostics, setDiagnostics] = useState<string[]>([]);
+  const [showProjects, setShowProjects] = useState(false);
   const [checking, setChecking] = useState(false);
   const checkServices = async () => {
     setChecking(true);
@@ -744,12 +746,13 @@ export function UltronPage() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const typing = (e.target as HTMLElement)?.closest('input, textarea, select');
+      const typing = (e.target as HTMLElement)?.closest('input, textarea, select, button, [role=dialog]');
       if (e.code === 'Space' && !typing) {
         e.preventDefault();
         onCore();
       } else if (e.key === 'Escape') {
-        if (showSettings) setShowSettings(false);
+        if (showProjects) setShowProjects(false);
+        else if (showSettings) setShowSettings(false);
         else if (actions) setActions(null);
         else {
           shutdown();
@@ -759,7 +762,7 @@ export function UltronPage() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [actions, navigate, onCore, showSettings, shutdown]);
+  }, [actions, navigate, onCore, showProjects, showSettings, shutdown]);
 
   useEffect(() => () => shutdown(), [shutdown]);
   // The setup's sentences start with "Ultron": don't answer them.
@@ -954,6 +957,9 @@ export function UltronPage() {
             <span>{now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
             <small>{now.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}</small>
           </div>
+          <button className="jv-icon" aria-label="Projects" title="Projects" onClick={() => setShowProjects(true)}>
+            <FolderKanban size={18} />
+          </button>
           <button className="jv-icon" onClick={openActions} aria-label="Activity log" title="Everything Ultron did">
             <History size={18} />
           </button>
@@ -1075,6 +1081,13 @@ export function UltronPage() {
       )}
 
       {tour !== null && <UltronTour key={tour} start={tour} onClose={closeTour} />}
+      {showProjects && (
+        <VoiceProjects close={() => setShowProjects(false)} prepare={(command) => {
+          setDraft(command);
+          setShowProjects(false);
+          requestAnimationFrame(() => document.getElementById('jv-input')?.focus());
+        }} />
+      )}
       {showSettings && (
         <div className="jv-scrim" onClick={() => setShowSettings(false)}>
           <aside className="jv-drawer" role="dialog" aria-label="Ultron settings" onClick={(e) => e.stopPropagation()}>
@@ -1325,6 +1338,11 @@ const CSS = `
 .jv-mic.on{background:var(--acc);color:#001018;border-color:var(--acc);box-shadow:0 0 18px color-mix(in srgb,var(--acc) 60%,transparent)}
 .jv-scrim{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;justify-content:flex-end;z-index:10;animation:jv-fade .2s ease-out}
 .jv-drawer{width:min(380px,100%);height:100%;overflow-y:auto;display:flex;flex-direction:column;gap:18px;padding:20px 22px;background:#061118;border-left:1px solid var(--line);animation:jv-slide .25s ease-out}
+.jv-project{display:grid;gap:6px;overflow-wrap:anywhere}
+.jv-project h3{margin:0 0 4px;font-size:17px}
+.jv-project button{padding:10px 12px;background:#0a1a22;color:var(--text);border:1px solid var(--line);border-radius:10px;text-align:left;cursor:pointer;white-space:normal;overflow-wrap:anywhere}
+.jv-project button:hover,.jv-project button:focus-visible{border-color:var(--acc)}
+.jv-project small{display:block;color:var(--muted);text-transform:uppercase;letter-spacing:.1em;margin-bottom:4px}
 .jv-drawer-head{display:flex;justify-content:space-between;align-items:center}
 .jv-actions{width:min(520px,100%)}
 .jv-actions ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}

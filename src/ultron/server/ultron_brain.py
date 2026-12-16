@@ -37,6 +37,7 @@ from ultron.server import (
     voice_diagnostics,
     voice_modes,
     voice_ollama,
+    voice_projects,
     windows_apps,
 )
 from ultron.server.ultron_safety import log_action, recent_actions, redact
@@ -460,6 +461,7 @@ def _run_tool(conv: str, name: str, args: dict[str, Any], said: str = "") -> str
             "forget",
             "revise_memory",
             "local_goals",
+            "local_projects",
             "reset_voice",
             "open_app",
             "read_screen",
@@ -632,6 +634,7 @@ def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
                 "cancel_reminder",
                 "revise_memory",
                 "local_goals",
+                "local_projects",
                 "reset_voice",
                 "open_app",
                 "read_screen",
@@ -793,6 +796,8 @@ def _personal_command(conv: str, text: str) -> str | None:
         name = "read_screen"
     elif re.fullmatch(r"(?:forget|reset|delete) my voice", text, re.I):
         name = "reset_voice"
+    elif voice_projects.matches(text):
+        name = "local_projects"
     elif goal_briefing.matches(text):
         name = "local_goals"
     elif reminder_schedule.matches(text):
@@ -845,6 +850,7 @@ def _personal_command(conv: str, text: str) -> str | None:
         "remember",
         "revise_memory",
         "local_goals",
+        "local_projects",
         "reset_voice",
         "read_screen",
     }:
@@ -1326,6 +1332,13 @@ def diagnostics(request: Request, response: Response) -> dict[str, str]:
     _check(request)
     response.headers["Cache-Control"] = "no-store"
     return voice_diagnostics.report(LOCAL_URL, _server_model(request))
+
+
+@ultron_router.get("/v1/ultron/projects")
+def projects(request: Request, response: Response) -> dict[str, Any]:
+    _check(request)
+    response.headers["Cache-Control"] = "no-store"
+    return {"projects": voice_projects.snapshots()}
 
 
 @ultron_router.get("/v1/ultron/memories")

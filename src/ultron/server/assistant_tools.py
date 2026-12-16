@@ -34,7 +34,7 @@ from urllib.parse import quote
 
 import httpx
 
-from ultron.server import private_screen, reminder_schedule
+from ultron.server import private_screen, reminder_schedule, voice_projects
 from ultron.server.ultron_safety import _lock, db, looks_secret
 
 logger = logging.getLogger(__name__)
@@ -157,6 +157,7 @@ NAMES = {t["function"]["name"] for t in TOOLS} | {
     "read_screen",
     "revise_memory",
     "local_goals",
+    "local_projects",
     "reset_voice",
 }
 
@@ -468,6 +469,9 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             "action": "reset_voice",
             "args": {"version": version},
         }
+    if name == "local_projects":
+        return voice_projects.prepare(said)
+
     if name == "local_goals":
         from ultron.server.goal_briefing import prepare
 
@@ -722,6 +726,9 @@ def execute(action: str, args: dict[str, Any]) -> str:
         if voice_id.forget(args["version"]):
             return "Voiceprint deleted. KIM will answer any voice."
         return "The saved voiceprint changed. Please review it again."
+    if action == "local_projects":
+        return voice_projects.execute(args)
+
     if action == "local_goals":
         from ultron.server.goal_briefing import execute as change_goal
 
