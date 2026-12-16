@@ -129,6 +129,25 @@ jobs:
           semgrep scan --config=p/python --config=p/security-audit --error --strict \
             --metrics=off --disable-version-check --skip-unknown-extensions \
             --json --output semgrep.json "${args[@]}" src/ultron scripts/security
+      - name: List static security findings in the job log
+        if: always()
+        shell: bash
+        run: |
+          # Print every finding so reviewers can read them without
+          # downloading the artifact. This only reports; it never changes
+          # the scan's result.
+          python3 - <<'PY'
+          import json, pathlib
+          path = pathlib.Path("semgrep.json")
+          if not path.exists():
+              raise SystemExit("semgrep.json was not written")
+          results = json.loads(path.read_text()).get("results", [])
+          print(f"{len(results)} finding(s)")
+          for r in results:
+              extra = r.get("extra", {})
+              msg = " ".join(str(extra.get("message", "")).split())[:300]
+              print(f"{r['path']}:{r['start']['line']}: [{extra.get('severity')}] {r['check_id']}: {msg}")
+          PY
       - name: Upload static security report
         if: always()
         uses: actions/upload-artifact@v7
