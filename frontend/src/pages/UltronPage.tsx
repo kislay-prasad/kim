@@ -181,21 +181,21 @@ export function UltronPage() {
   const [phase, setPhase] = useState<Phase>('idle');
   const [log, setLog] = useState<Line[]>([]);
   const [draft, setDraft] = useState('');
-  type Finding = { severity: string; title: string; target: string; detail: string };
-  type Bounty = { active: string | null; in_scope?: string[]; counts?: Record<string, number>; findings?: Finding[] };
-  const [bounty, setBounty] = useState<Bounty>({ active: null });
-
-  // Active bug-bounty session + findings, refreshed often (they grow during recon).
-  useEffect(() => {
-    const load = () =>
-      voiceFetch('/v1/ultron/bugbounty', { headers: authHeaders() })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d) => d && setBounty(d))
-        .catch(() => undefined);
-    load();
-    const id = setInterval(load, 15000);
-    return () => clearInterval(id);
-  }, []);
+  const [diagnostics, setDiagnostics] = useState<string[]>([]);
+  const [checking, setChecking] = useState(false);
+  const checkServices = async () => {
+    setChecking(true);
+    try {
+      const response = await voiceFetch('/v1/ultron/diagnostics', { headers: authHeaders() });
+      if (!response.ok) throw new Error();
+      const result = await response.json();
+      setDiagnostics([result.chat, result.input, result.output, result.cloud]);
+    } catch {
+      setDiagnostics(['Cannot reach KIM. Check that the local service is running.']);
+    } finally {
+      setChecking(false);
+    }
+  };
 
   const [now, setNow] = useState(() => new Date());
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
@@ -471,6 +471,7 @@ export function UltronPage() {
       // Sentences are voiced as soon as they complete, in order, so speech
       // starts long before the whole reply has been generated.
       let playing: Promise<void> = Promise.resolve();
+      let audioMissing = false;
       const speak = (sentence: string) => {
         const clean = cleanForSpeech(sentence, s.creator);
         if (!/[\p{L}\p{N}]/u.test(clean)) return;
@@ -485,7 +486,7 @@ export function UltronPage() {
           if (phaseRef.current !== 'speaking') go('speaking');
           if (s.engine === 'browser') await playBrowser(clean, runId);
           else if (blob) await playKokoro(blob, runId);
-          else say({ role: 'system', text: 'Kokoro is unavailable. Your reply is in the transcript.' });
+          else audioMissing = true;
         });
       };
 
@@ -550,7 +551,8 @@ export function UltronPage() {
       await playing;
 
       if (runId !== runIdRef.current) return;
-      if (full) orbBeat('doneAt');
+      if (audioMissing) say({ role: 'system', text: 'Kokoro is unavailable. Your reply is in the transcript.' });
+      if (full && !failed) orbBeat('doneAt');
       orbRef.current.effort = 'easy';
       // History goes back to the cloud, so store it without the creator's name.
       historyRef.current = rememberTurn(historyRef.current, text, cleanForSpeech(full), modelTurn && !failed);
@@ -629,7 +631,7 @@ export function UltronPage() {
       };
       if (STOP_WORDS.test(said)) return stop();
       const ignore = (why: string) => {
-        if (said) setLog((l) => [...l, { role: 'system', text: `Ignored “${said}” (${why}).` }]);
+        if (said) say({ role: 'system', text: `Ignored input (${why}).` });
         resume();
       };
       // Whisper hallucinates short filler on near-silence; ignore it.
@@ -649,7 +651,7 @@ export function UltronPage() {
       }
       await respond(said);
     },
-    [interrupt, orbBeat, respond, resume, stopSession],
+    [interrupt, orbBeat, respond, resume, say, stopSession],
   );
   const finishUtterance = useCallback(async () => {
     const run = ++runIdRef.current;
@@ -934,15 +936,15 @@ export function UltronPage() {
       <div className="jv-grid" aria-hidden />
       {/* Credit on every launch and in every screen recording */}
       <div className="jv-splash" aria-hidden>
-        <div className="jv-brand">U·L·T·R·O·N</div>
+        <div className="jv-brand">K·I·M</div>
         <div className="jv-sub">Open Ultron · by Nitish</div>
         <div className="jv-sub jv-url">{REPO}</div>
       </div>
 
       <header className="jv-top">
         <div>
-          <div className="jv-brand">U·L·T·R·O·N</div>
-          <div className="jv-sub">Neural interface · online</div>
+          <div className="jv-brand">K·I·M</div>
+          <div className="jv-sub">{settings.model === 'gemini' ? 'Gemini selected' : 'Local voice'}</div>
           <a className="jv-credit" href={`https://${REPO}`} target="_blank" rel="noopener noreferrer">
             Open Ultron · {REPO}
           </a>
@@ -978,9 +980,9 @@ export function UltronPage() {
           </button>
           <div ref={logRef} className="jv-log-body" aria-live="polite" hidden={folded.log}>
             {!log.some((l) => l.role !== 'system') && <p className="jv-hint">Press Space or tap the core, then speak. You can also type below.</p>}
-            {log.map((l, i) => l.role !== 'system' && (
+            {log.map((l, i) => (
               <p key={i} className={`jv-line jv-${l.role}`}>
-                <b>{l.role === 'user' ? 'You' : l.role === 'ultron' ? 'Ultron' : 'System'}</b>
+                <b>{l.role === 'user' ? 'You' : l.role === 'ultron' ? 'KIM' : 'System'}</b>
                 {l.text || <span className="jv-dots" aria-label="thinking">···</span>}
               </p>
             ))}
@@ -1022,28 +1024,12 @@ export function UltronPage() {
             <dt>Voice</dt>
             <dd>{settings.engine === 'browser' ? pickBrowserVoice(settings.browserVoice)?.name.replace(/^Microsoft /, '') || 'Browser' : `Kokoro · ${settings.kokoroVoice}`}</dd>
           </dl>
-          {bounty.active && (
-            <>
-              <h2 className="jv-sub-h">Bug bounty · {bounty.active}</h2>
-              <div className="jv-sev-row">
-                {(['critical', 'high', 'medium', 'low', 'info'] as const)
-                  .filter((s) => bounty.counts?.[s])
-                  .map((s) => (
-                    <span key={s} className={`jv-sev jv-sev-${s}`}>{bounty.counts![s]} {s}</span>
-                  ))}
-                {!bounty.findings?.length && <span className="jv-hint">No findings yet</span>}
-              </div>
-              <ul className="jv-finds">
-                {(bounty.findings ?? []).slice(0, 8).map((f, i) => (
-                  <li key={i} className="jv-find">
-                    <span className={`jv-sev-dot jv-sev-${f.severity}`} aria-label={f.severity} />
-                    <span className="jv-find-title">{f.title}</span>
-                    <span className="jv-find-target">{f.target}</span>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
+          <button className="jv-reset jv-check-services" onClick={() => void checkServices()} disabled={checking}>
+            {checking ? 'Checking…' : 'Check local services'}
+          </button>
+          <div role="status" className="jv-diagnostics">
+            {diagnostics.map((message) => <p key={message}>{message}</p>)}
+          </div>
           </div>
         </aside>
       </main>
@@ -1052,7 +1038,7 @@ export function UltronPage() {
         <button type="button" className={`jv-mic ${listening ? 'on' : ''}`} onClick={onCore} aria-label={listening ? 'Stop listening' : 'Start listening'}>
           {phase === 'speaking' || phase === 'thinking' ? <Square size={18} /> : listening ? <Mic size={20} /> : <MicOff size={20} />}
         </button>
-        <label className="sr-only" htmlFor="jv-input">Message Ultron</label>
+        <label className="sr-only" htmlFor="jv-input">Message KIM</label>
         <input id="jv-input" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Type a command…" autoComplete="off" />
         <button type="submit" className="jv-icon" aria-label="Send" disabled={!draft.trim()}>
           <Send size={18} />
@@ -1295,18 +1281,9 @@ const CSS = `
 .jv-sys dl{display:grid;grid-template-columns:auto 1fr;gap:10px 14px;margin:0;font-size:14px}
 .jv-sys dt{color:var(--muted);font:12px/1.6 "Cascadia Mono",Consolas,monospace;letter-spacing:.12em;text-transform:uppercase}
 .jv-sys dd{margin:0;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.jv-sev-row{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 10px}
-.jv-sev{font:600 10px/1 "Cascadia Mono",Consolas,monospace;letter-spacing:.08em;text-transform:uppercase;padding:4px 7px;border-radius:6px;border:1px solid currentColor;white-space:nowrap}
-.jv-finds{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:7px;max-height:200px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
-.jv-find{display:grid;grid-template-columns:10px 1fr auto;align-items:center;gap:8px;font-size:12px}
-.jv-find-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.jv-find-target{color:var(--muted);font:11px/1.4 "Cascadia Mono",Consolas,monospace;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.jv-sev-dot{width:9px;height:9px;border-radius:50%;background:currentColor;box-shadow:0 0 8px currentColor}
-.jv-sev-critical{color:#ff3b3b}
-.jv-sev-high{color:#ff6b3d}
-.jv-sev-medium{color:#ffb13d}
-.jv-sev-low{color:#ffe14d}
-.jv-sev-info{color:#8fb9c9}
+.jv-check-services{margin-top:16px;width:100%}
+.jv-diagnostics{max-height:24vh;overflow:auto;font-size:13px;line-height:1.45;color:var(--muted)}
+.jv-diagnostics p{margin:10px 0 0}
 .jv-core-wrap{display:flex;flex-direction:column;align-items:center;gap:14px}
 .jv-core{position:relative;width:min(56vh,46vw,520px);aspect-ratio:1;padding:0;border:0;border-radius:50%;background:none;cursor:pointer}
 .jv-rings{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:var(--acc);overflow:visible;filter:drop-shadow(0 0 6px color-mix(in srgb,var(--acc) 55%,transparent))}

@@ -30,7 +30,13 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from ultron.server import goal_briefing, reminder_schedule, voice_modes, windows_apps
+from ultron.server import (
+    goal_briefing,
+    reminder_schedule,
+    voice_diagnostics,
+    voice_modes,
+    windows_apps,
+)
 from ultron.server.ultron_safety import log_action, recent_actions, redact
 
 logger = logging.getLogger(__name__)
@@ -874,6 +880,12 @@ def _instant(conv: str, said: str) -> str | None:
         said.strip(),
         flags=re.I,
     )
+    if re.fullmatch(
+        r"(?:run |check )?(?:kim |your |local |voice )?diagnostics",
+        command.rstrip("?.!"),
+        re.I,
+    ):
+        return " ".join(voice_diagnostics.report(LOCAL_URL, LOCAL_MODEL).values())
     if response := voice_modes.command(conv, command.rstrip("?.!")):
         return response
     personal = _personal_command(conv, command.rstrip("?.!"))
@@ -1070,7 +1082,7 @@ def _turn(
         ]
     if local_only:
         # No web prefetch, external model or autonomous tool use in this path.
-        if httpx.URL(LOCAL_URL).host not in {"localhost", "127.0.0.1", "::1"}:
+        if not voice_diagnostics.local_endpoint(LOCAL_URL):
             yield "Local chat requires Ollama on this computer."
             return
         try:
@@ -1272,6 +1284,13 @@ def _check(request: Request, json_body: bool = False) -> None:
         "application/json"
     ):
         raise HTTPException(status_code=415, detail="JSON required")
+
+
+@ultron_router.get("/v1/ultron/diagnostics")
+def diagnostics(request: Request, response: Response) -> dict[str, str]:
+    _check(request)
+    response.headers["Cache-Control"] = "no-store"
+    return voice_diagnostics.report(LOCAL_URL, LOCAL_MODEL)
 
 
 @ultron_router.get("/v1/ultron/memories")
