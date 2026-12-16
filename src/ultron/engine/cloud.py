@@ -408,6 +408,24 @@ def _convert_tools_to_google(
     return declarations
 
 
+def _join_system(current: str, new: str | None) -> str:
+    """Combine system messages in order; Gemini takes one system instruction."""
+    if not new:
+        return current
+    return f"{current}\n\n{new}" if current else new
+
+
+def _google_tool_names(messages: Sequence[Message]) -> Dict[str, str]:
+    """Map tool-call id to tool name, so a tool result without ``name`` can
+    still be returned to Gemini as a function_response for the right function."""
+    names: Dict[str, str] = {}
+    for m in messages:
+        for tc in getattr(m, "tool_calls", None) or []:
+            if getattr(tc, "id", None) and getattr(tc, "name", None):
+                names[tc.id] = tc.name
+    return names
+
+
 @EngineRegistry.register("cloud")
 class CloudEngine(InferenceEngine):
     """Cloud inference via OpenAI, Anthropic, Google, MiniMax, DeepSeek, and
@@ -889,16 +907,18 @@ class CloudEngine(InferenceEngine):
             )
         # Build contents from messages, converting tool roles for Gemini
         system_text = ""
+        tool_names = _google_tool_names(messages)
         contents: List[Dict[str, Any]] = []
         for m in messages:
             if m.role.value == "system":
-                system_text = m.content
+                system_text = _join_system(system_text, m.content)
             elif m.role.value == "tool":
                 # Gemini expects function responses as role="user" with
                 # function_response parts
                 fn_resp_part = {
                     "function_response": {
-                        "name": m.name or "unknown",
+                        "name": m.name
+                        or tool_names.get(m.tool_call_id or "", "unknown"),
                         "response": {"result": m.content},
                     }
                 }
@@ -977,6 +997,9 @@ class CloudEngine(InferenceEngine):
         # Extract text and function_call parts from response
         text_parts: list[str] = []
         tool_calls: list[Dict[str, Any]] = []
+        # Per-response nonce: the engine is shared, and thought signatures are
+        # keyed by tool-call id, so ids must not repeat across calls or requests.
+        call_nonce = uuid.uuid4().hex
         candidates = getattr(resp, "candidates", None)
         if candidates:
             parts = getattr(candidates[0].content, "parts", [])
@@ -985,7 +1008,7 @@ class CloudEngine(InferenceEngine):
                     fc = part.function_call
                     fc_args = dict(fc.args) if hasattr(fc.args, "items") else {}
                     tc_dict: Dict[str, Any] = {
-                        "id": f"google_{fc.name}",
+                        "id": f"google_{call_nonce}_{len(tool_calls)}",
                         "name": fc.name,
                         "arguments": json.dumps(fc_args),
                     }
@@ -1472,7 +1495,7 @@ class CloudEngine(InferenceEngine):
         contents: List[Dict[str, Any]] = []
         for m in messages:
             if m.role.value == "system":
-                system_text = m.content
+                system_text = _join_system(system_text, m.content)
             elif m.role.value == "assistant":
                 contents.append({"role": "model", "parts": [{"text": m.content}]})
             else:
@@ -1509,14 +1532,16 @@ class CloudEngine(InferenceEngine):
             raise EngineConnectionError("Google client not available")
 
         system_text = ""
+        tool_names = _google_tool_names(messages)
         contents: List[Dict[str, Any]] = []
         for message in messages:
             if message.role.value == "system":
-                system_text = message.content
+                system_text = _join_system(system_text, message.content)
             elif message.role.value == "tool":
                 function_response = {
                     "function_response": {
-                        "name": message.name or "unknown",
+                        "name": message.name
+                        or tool_names.get(message.tool_call_id or "", "unknown"),
                         "response": {"result": message.content},
                     }
                 }
