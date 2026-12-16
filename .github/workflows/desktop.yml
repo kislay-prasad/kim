@@ -6,7 +6,7 @@ on:
       - 'v*'
       - 'desktop-v*'
   pull_request:
-    branches: [main]
+    branches: [main, kim/base]
     paths:
       - 'frontend/**'
       - 'rust/**'
@@ -86,7 +86,8 @@ jobs:
       - name: Download ARM64 Ollama and stage test bundle
         shell: bash
         run: |
-          frontend/src-tauri/scripts/download-ollama.sh aarch64-pc-windows-msvc
+          # Reuse the Python environment verified above for ZIP extraction.
+          PATH="$PWD/.venv/Scripts:$PATH" frontend/src-tauri/scripts/download-ollama.sh aarch64-pc-windows-msvc
           node <<'NODE'
           const { writeFileSync } = require('node:fs');
           writeFileSync('frontend/src-tauri/tauri.arm64-test.conf.json', JSON.stringify({
