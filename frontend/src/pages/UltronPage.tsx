@@ -420,6 +420,20 @@ export function UltronPage() {
     [say],
   );
 
+  const stopSession = useCallback(() => {
+    const previous = conversation.current;
+    conversation.current = crypto.randomUUID();
+    historyRef.current = [];
+    awakeRef.current = 0;
+    setAwakeUntil(0);
+    void voiceFetch('/v1/ultron/stop', {
+      method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ conversation_id: previous }), keepalive: true,
+    }).then((response) => {
+      if (!response.ok) throw new Error();
+    }).catch(() => say({ role: 'system', text: 'Local audio stopped. Could not verify server cancellation.' }));
+  }, [say]);
+
   const interrupt = useCallback(() => {
     runIdRef.current++;
     orbRef.current.tools = 0;
@@ -610,8 +624,7 @@ export function UltronPage() {
       }
       // "stop" / "wait" just silences Ultron (already done above); no reply.
       const stop = () => {
-        conversation.current = crypto.randomUUID();
-        historyRef.current = [];
+        stopSession();
         return resume();
       };
       if (STOP_WORDS.test(said)) return stop();
@@ -636,7 +649,7 @@ export function UltronPage() {
       }
       await respond(said);
     },
-    [interrupt, orbBeat, respond, resume],
+    [interrupt, orbBeat, respond, resume, stopSession],
   );
   const finishUtterance = useCallback(async () => {
     const run = ++runIdRef.current;
@@ -695,33 +708,35 @@ export function UltronPage() {
   }, [go, stopRecorder]);
 
   const shutdown = useCallback(() => {
-    conversation.current = crypto.randomUUID();
-    historyRef.current = [];
+    stopSession();
     interrupt();
     stopMic();
     void ctxRef.current?.close();
     ctxRef.current = null;
     outAnalyserRef.current = null;
     go('idle');
-  }, [go, interrupt, stopMic]);
+  }, [go, interrupt, stopMic, stopSession]);
 
   /** Core / Space: start listening, stop listening, or interrupt a reply. */
   const onCore = useCallback(() => {
     const p = phaseRef.current;
     if (p === 'thinking' || p === 'speaking') {
+      stopSession();
       interrupt();
       resume();
-    } else if (streamRef.current) stopMic();
+    } else if (streamRef.current) { stopSession(); stopMic(); }
     else void startMic();
-  }, [interrupt, resume, startMic, stopMic]);
+  }, [interrupt, resume, startMic, stopMic, stopSession]);
 
   const sendTyped = (e: React.FormEvent) => {
     e.preventDefault();
     const t = draft.trim();
     if (!t) return;
     setDraft('');
+    if (abortRef.current || STOP_WORDS.test(t)) stopSession();
     interrupt();
     void stopRecorder();
+    if (STOP_WORDS.test(t)) return resume();
     void respond(t);
   };
 
@@ -802,7 +817,7 @@ export function UltronPage() {
       if (p === 'speaking' && settingsRef.current.bargeIn && micLevel > Math.max(0.06, vadRef.current.floor * 5)) {
         if (!loudSince) loudSince = t;
         if (t - loudSince > 250) {
-          conversation.current = crypto.randomUUID();
+          stopSession();
           interrupt();
           resume();
           loudSince = 0;
@@ -889,7 +904,7 @@ export function UltronPage() {
       cancelAnimationFrame(raf);
       orb?.dispose();
     };
-  }, [finishUtterance, interrupt, resume, startRecorder, stopRecorder, settings.orb]);
+  }, [finishUtterance, interrupt, resume, startRecorder, stopRecorder, stopSession, settings.orb]);
 
   // ------------------------------------------------------------------- view
   const accent = ACCENTS[settings.accent].c;

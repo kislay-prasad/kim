@@ -86,3 +86,8 @@ def current(session: str) -> Mode | None:
 def allows(session: str, name: str) -> bool:
     mode = current(session)
     return mode is None or name in mode.tools
+
+
+def clear(session: str) -> None:
+    with _lock:
+        _sessions.pop(session, None)
