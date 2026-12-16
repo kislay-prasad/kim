@@ -66,13 +66,13 @@ type Settings = {
 
 const DEFAULTS: Settings = {
   accent: 'ultron',
-  ears: 'browser',
+  ears: 'whisper',
   lang: 'en-IN',
-  engine: 'ultron',
+  engine: 'kokoro',
   browserVoice: '',
   kokoroVoice: 'bm_george',
   rate: 1.05,
-  model: 'ultron-free',
+  model: 'qwen3.5:2b',
   replyStyle: 'short',
   callMe: 'sir',
   creator: '',
@@ -124,7 +124,7 @@ function loadSettings(): Settings {
   try {
     const saved = JSON.parse(localStorage.getItem('ultron.settings') || '{}');
     // Ultron -> Ultron: move old saved settings onto Ultron's voice and colour once.
-    if (saved.ultron !== 2) Object.assign(saved, { ultron: 2, engine: 'ultron', accent: 'ultron' });
+    if (saved.ultron !== 2) Object.assign(saved, { ultron: 2, engine: 'kokoro', accent: 'ultron' });
     // An older build saved the humanoid as an orb style; it is a separate look now.
     if (saved.orb !== 'neural' && saved.orb !== 'classic') delete saved.orb;
     return { ...DEFAULTS, ...saved };
@@ -170,41 +170,6 @@ function cleanForSpeech(text: string, creator = ''): string {
     .replace(/\[(.*?)\]\(.*?\)/g, '$1')
     .replace(/\s+/g, ' ')
     .trim();
-}
-
-/** Yields content deltas (and the serving model) from an OpenAI-style SSE stream. */
-async function* streamTokens(url: string, body: object, signal: AbortSignal, headers: HeadersInit = {}) {
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...headers },
-    body: JSON.stringify({ ...body, stream: true }),
-    signal,
-  });
-  if (!res.ok || !res.body) throw new Error(`${url} → ${res.status}`);
-  const reader = res.body.getReader();
-  const dec = new TextDecoder();
-  let buf = '';
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) return;
-    buf += dec.decode(value, { stream: true });
-    const lines = buf.split('\n');
-    buf = lines.pop() || '';
-    for (const line of lines) {
-      if (!line.startsWith('data: ')) continue;
-      const data = line.slice(6).trim();
-      if (data === '[DONE]') return;
-      try {
-        const j = JSON.parse(data);
-        if (j.error) throw new Error(j.error.message || 'stream error');
-        const delta = j.choices?.[0]?.delta?.content;
-        if (delta) yield { delta: delta as string };
-      } catch (e) {
-        if (e instanceof SyntaxError) continue;
-        throw e;
-      }
-    }
-  }
 }
 
 /** Ultron's voice from the local server (deep neural voice + metallic effect). */
@@ -678,18 +643,6 @@ export function UltronPage() {
         });
       };
 
-      const body = { model: s.model, messages, temperature: 0.6, max_tokens: s.replyStyle === 'short' ? 300 : 900 };
-      const routes: Array<[string, object, HeadersInit]> =
-        s.model === LOCAL_MODEL
-          ? [['/v1/chat/completions', body, authHeaders()]]
-          : [
-              // reasoning_effort none: Nemotron otherwise "thinks" silently first
-              // (~1.7s vs 0.6s to first word); every combo model accepts it.
-              ['/omni/v1/chat/completions', { ...body, reasoning_effort: 'none' }, {}],
-              // ponytail: local fallback only if the cloud fails before the first token.
-              ['/v1/chat/completions', { ...body, model: LOCAL_MODEL }, authHeaders()],
-            ];
-
       let full = '';
       let pending = '';
       say({ role: 'ultron', text: '' });
@@ -706,58 +659,42 @@ export function UltronPage() {
           pending = pending.slice(m[0].length);
         }
       };
-      // The brain adds live data, Gmail, PC control, memory and reminders,
-      // streamed so speech starts on the first sentence. If it fails before
-      // answering, we fall back to plain streaming chat below.
-      if (s.model !== LOCAL_MODEL) {
-        try {
-          const r = await fetch('/v1/ultron/reply/stream', {
-            method: 'POST',
-            headers: authHeaders({ 'Content-Type': 'application/json' }),
-            // events: status frames (effort, tool use) for the orb, mixed into the text
-            body: JSON.stringify({ conversation_id: conversation.current, messages, events: true }),
-            signal: abort.signal,
-          });
-          if (!r.ok || !r.body) throw new Error(`brain ${r.status}`);
-          const reader = r.body.getReader();
-          const dec = new TextDecoder();
-          let partial = '';
-          const onEvent = (ev: OrbEvent) => {
-            if (runId !== runIdRef.current) return;
-            const o = orbRef.current;
-            if (ev.type === 'effort') o.effort = ev.level;
-            else if (ev.type === 'tool') o.tools = Math.max(0, o.tools + (ev.phase === 'start' ? 1 : -1));
-            else if (ev.type === 'error') orbBeat('errorAt');
-          };
-          for (;;) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            const { text: chunk, events, rest } = splitStatusFrames(partial + dec.decode(value, { stream: true }));
-            partial = rest;
-            events.forEach(onEvent);
-            if (chunk) feed(chunk);
-          }
-        } catch {
+      // All commands, including local-only requests, use the same approval path.
+      try {
+        const r = await fetch('/v1/ultron/reply/stream', {
+          method: 'POST',
+          headers: authHeaders({ 'Content-Type': 'application/json' }),
+          // events: status frames (effort, tool use) for the orb, mixed into the text
+          body: JSON.stringify({ conversation_id: conversation.current, messages, events: true, local_only: s.model === LOCAL_MODEL }),
+          signal: abort.signal,
+        });
+        if (!r.ok || !r.body) throw new Error(`brain ${r.status}`);
+        const reader = r.body.getReader();
+        const dec = new TextDecoder();
+        let partial = '';
+        const onEvent = (ev: OrbEvent) => {
           if (runId !== runIdRef.current) return;
-        } finally {
-          orbRef.current.tools = 0;
+          const o = orbRef.current;
+          if (ev.type === 'effort') o.effort = ev.level;
+          else if (ev.type === 'tool') o.tools = Math.max(0, o.tools + (ev.phase === 'start' ? 1 : -1));
+          else if (ev.type === 'error') orbBeat('errorAt');
+        };
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          const { text: chunk, events, rest } = splitStatusFrames(partial + dec.decode(value, { stream: true }));
+          partial = rest;
+          events.forEach(onEvent);
+          if (chunk) feed(chunk);
         }
-      }
-      for (const [url, req, headers] of full ? [] : routes) {
-        try {
-          for await (const { delta } of streamTokens(url, req, abort.signal, headers)) feed(delta);
-          break;
-        } catch (e) {
-          if (runId !== runIdRef.current) return;
-          if (full) break; // never splice a reply from two models
-          // Insert the notice above the (still empty) reply line that deltas fill.
-          const note: Line = { role: 'system', text: `Cloud unavailable, using local model (${(e as Error).message}).` };
-          setLog((l) => [...l.slice(0, -1), note, l[l.length - 1]]);
-        }
+      } catch {
+        if (runId !== runIdRef.current) return;
+      } finally {
+        orbRef.current.tools = 0;
       }
       if (!full && runId === runIdRef.current) {
         orbBeat('errorAt');
-        setLog((l) => [...l.slice(0, -1), { role: 'system', text: 'No model answered. Check OmniRoute and Ollama.' }]);
+        setLog((l) => [...l.slice(0, -1), { role: 'system', text: 'KIM could not finish the request. Check the local assistant service.' }]);
       }
       speak(pending);
       await playing;
@@ -1354,9 +1291,9 @@ export function UltronPage() {
 
             <label>
               Brain
-              <select value={settings.model} onChange={(e) => update({ model: e.target.value as Settings['model'] })}>
-                <option value="ultron-free">Cloud first (fast, free, auto-fallback)</option>
-                <option value="qwen3.5:2b">Local only (private, slower)</option>
+              <select value={settings.model} onChange={(e) => { shutdown(); update({ model: e.target.value as Settings['model'] }); }}>
+                <option value="ultron-free">Legacy cloud mode</option>
+                <option value="qwen3.5:2b">Local commands and Ollama</option>
               </select>
             </label>
 

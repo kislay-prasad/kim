@@ -578,15 +578,11 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             return "Nothing to remember."
         if looks_secret(fact):
             return "I don't store passwords, codes or keys. Keep those in a password manager."
-        with _lock, db() as con:
-            con.execute(
-                "INSERT OR IGNORE INTO memory (fact, ts) VALUES (?,?)",
-                (fact, time.time()),
-            )
-            con.execute(
-                "DELETE FROM memory WHERE id <= (SELECT MAX(id) - 200 FROM memory)"
-            )
-        return f"Remembered: {fact}"
+        return {
+            "confirm": f"Remember this on your device: {fact}? Say yes or cancel.",
+            "action": "remember",
+            "args": {"fact": fact},
+        }
 
     if name == "forget":
         words = str(args.get("fact", "")).strip()
@@ -612,12 +608,13 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             return "I need what to remind about and when (local 'YYYY-MM-DD HH:MM' or in_minutes)."
         if when < datetime.now() - timedelta(minutes=1):
             return f"{when:%Y-%m-%d %H:%M} is in the past. Ask the user for the right time."
-        with _lock, db() as con:
-            con.execute(
-                "INSERT INTO reminders (due, text) VALUES (?,?)",
-                (when.timestamp(), text),
-            )
-        return f"Reminder set for {_nice(when)}: {text}"
+        if looks_secret(text):
+            return "I can't store passwords, codes or keys in reminders."
+        return {
+            "confirm": f"Set a reminder for {_nice(when)}: {text}? Say yes or cancel.",
+            "action": "set_reminder",
+            "args": {"text": text, "due": when.timestamp()},
+        }
 
     if name == "list_reminders":
         with _lock, db() as con:
@@ -827,6 +824,30 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
 
 def execute(action: str, args: dict[str, Any]) -> str:
     """Run an action the user approved."""
+    if action == "remember":
+        fact = args["fact"]
+        with _lock, db() as con:
+            con.execute(
+                "INSERT OR IGNORE INTO memory (fact, ts) VALUES (?,?)",
+                (fact, time.time()),
+            )
+            con.execute(
+                "DELETE FROM memory WHERE id <= (SELECT MAX(id) - 200 FROM memory)"
+            )
+        return f"Remembered: {fact}"
+
+    if action == "set_reminder":
+        when = datetime.fromtimestamp(args["due"])
+        if when <= datetime.now():
+            return "That time has passed. Please choose a new time."
+        text = args["text"]
+        with _lock, db() as con:
+            con.execute(
+                "INSERT INTO reminders (due, text) VALUES (?,?)",
+                (when.timestamp(), text),
+            )
+        return f"Reminder set for {_nice(when)}: {text}"
+
     if action == "open_file":
         os.startfile(args["path"])  # noqa: S606 -- approved by the user
         return f"Opened {Path(args['path']).name}."

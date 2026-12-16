@@ -439,7 +439,11 @@ class Brain:
                 "POST",
                 f"{API}/v1/ultron/reply/stream",
                 timeout=180,
-                json={"conversation_id": session, "messages": messages},
+                json={
+                    "conversation_id": session,
+                    "messages": messages,
+                    "local_only": True,
+                },
             ) as r:
                 r.raise_for_status()
                 for delta in r.iter_text():
