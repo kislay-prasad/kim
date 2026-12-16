@@ -5,3 +5,10 @@ export function voiceCommand(text: string, awake: boolean): string | null {
   if (!awake && !wake.test(text)) return null;
   return text.replace(wake, '').trim();
 }
+
+type Message = { role: string; content: string };
+
+export function rememberTurn(history: Message[], user: string, answer: string, allowed: boolean): Message[] {
+  if (!allowed || !answer) return history;
+  return [...history.slice(-18), { role: 'user', content: user }, { role: 'assistant', content: answer }];
+}
