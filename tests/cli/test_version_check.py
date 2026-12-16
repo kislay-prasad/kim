@@ -132,7 +132,8 @@ class TestFetchLatestStable:
             info_version="1.0.2.dev500",  # PyPI's "latest upload" may be a dev
         )
         with patch(
-            "ultron.security.http_open.urlopen_http", return_value=_FakeResponse(body.getvalue())
+            "ultron.security.http_open.urlopen_http",
+            return_value=_FakeResponse(body.getvalue()),
         ):
             assert _fetch_latest_stable() == "1.0.1"
 
@@ -142,7 +143,8 @@ class TestFetchLatestStable:
             info_version="1.0.0.dev1",
         )
         with patch(
-            "ultron.security.http_open.urlopen_http", return_value=_FakeResponse(body.getvalue())
+            "ultron.security.http_open.urlopen_http",
+            return_value=_FakeResponse(body.getvalue()),
         ):
             # No stable release yet — fall back to info.version so we still
             # report *something* rather than silently returning None.
@@ -158,12 +160,15 @@ class TestFetchLatestStable:
             info_version="1.1.0",
         )
         with patch(
-            "ultron.security.http_open.urlopen_http", return_value=_FakeResponse(body.getvalue())
+            "ultron.security.http_open.urlopen_http",
+            return_value=_FakeResponse(body.getvalue()),
         ):
             assert _fetch_latest_stable() == "1.1.0"
 
     def test_network_error_returns_none(self):
-        with patch("ultron.security.http_open.urlopen_http", side_effect=OSError("offline")):
+        with patch(
+            "ultron.security.http_open.urlopen_http", side_effect=OSError("offline")
+        ):
             assert _fetch_latest_stable() is None
 
     def test_filters_prereleases(self):
@@ -172,7 +177,8 @@ class TestFetchLatestStable:
             info_version="1.1.0rc1",
         )
         with patch(
-            "ultron.security.http_open.urlopen_http", return_value=_FakeResponse(body.getvalue())
+            "ultron.security.http_open.urlopen_http",
+            return_value=_FakeResponse(body.getvalue()),
         ):
             assert _fetch_latest_stable() == "1.0.0"
 
@@ -196,7 +202,8 @@ class TestGetLatestVersion:
         )
         body = _pypi_response(versions={"1.2.3": [{}]}, info_version="1.2.3")
         with patch(
-            "ultron.security.http_open.urlopen_http", return_value=_FakeResponse(body.getvalue())
+            "ultron.security.http_open.urlopen_http",
+            return_value=_FakeResponse(body.getvalue()),
         ):
             assert _get_latest_version("1.0.0") == "1.2.3"
 
@@ -205,7 +212,8 @@ class TestGetLatestVersion:
         cache = _version_check._CACHE_PATH
         body = _pypi_response(versions={}, info_version="")
         with patch(
-            "ultron.security.http_open.urlopen_http", return_value=_FakeResponse(body.getvalue())
+            "ultron.security.http_open.urlopen_http",
+            return_value=_FakeResponse(body.getvalue()),
         ):
             assert _get_latest_version("1.0.0") is None
         assert not cache.exists(), "empty version must not be written to cache"
