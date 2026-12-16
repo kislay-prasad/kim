@@ -17,7 +17,7 @@ def say(tmp_path, monkeypatch):
 
     for method in ("_local", "_chat_stream", "_prefetch"):
         monkeypatch.setattr(ultron_brain, method, fail)
-    monkeypatch.setattr(assistant_tools, "_telegram", fail)
+    monkeypatch.setattr(assistant_tools.httpx, "post", fail)
 
     def send(text, session="goals"):
         return ultron_brain.reply(
