@@ -73,9 +73,9 @@ def test_local_only_uses_command_then_loopback_ollama(say, monkeypatch):
 
     calls = []
 
-    def local(messages):
+    def local(messages, *args):
         calls.append(messages[-1]["content"])
-        return {"content": "Local reply"}
+        yield "Local reply"
 
     monkeypatch.setattr(ultron_brain, "_local", local)
     monkeypatch.setattr(ultron_brain, "LOCAL_URL", "http://localhost:11434")

@@ -26,7 +26,7 @@ def say(monkeypatch, tmp_path):
 
 @pytest.mark.parametrize("name", voice_modes.MODES)
 def test_session_style(say, monkeypatch, name):
-    local = Mock(return_value={"content": "Hi"})
+    local = Mock(return_value=iter(["Hi"]))
     monkeypatch.setattr(brain, "_local", local)
     assert (
         voice_modes.MODES[name].suggestion in say(f"Hey Kim, switch to {name} mode.")[0]

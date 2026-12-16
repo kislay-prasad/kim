@@ -1,0 +1,97 @@
+"""Drive native Ollama streaming using a fake HTTP transport."""
+
+import json
+import threading
+
+import httpx
+import pytest
+
+pytest.importorskip("fastapi")
+from fastapi import FastAPI  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+from ultron.server import ultron_brain, voice_ollama  # noqa: E402
+
+MESSAGES = [{"role": "user", "content": "private story"}]
+URL = "http://127.0.0.1:11434"
+
+
+@pytest.fixture
+def ollama(monkeypatch):
+    requests = []
+    metadata = {"capabilities": ["completion", "thinking"]}
+    packets = [
+        {"message": {"content": "Part one. "}},
+        {"message": {"content": "Part two."}, "done": True},
+    ]
+
+    def respond(request):
+        assert request.url.host == "127.0.0.1"
+        requests.append(json.loads(request.content))
+        if request.url.path == "/api/show":
+            return httpx.Response(200, json=metadata)
+        assert request.url.path == "/api/chat"
+        return httpx.Response(200, text="\n".join(map(json.dumps, packets)))
+
+    client = httpx.Client
+
+    def factory(**kwargs):
+        assert kwargs == {"trust_env": False, "follow_redirects": False}
+        return client(transport=httpx.MockTransport(respond), **kwargs)
+
+    monkeypatch.setattr(voice_ollama.httpx, "Client", factory)
+    monkeypatch.setattr(ultron_brain, "LOCAL_URL", URL)
+    monkeypatch.setattr(
+        ultron_brain, "_chat_stream", lambda *_: pytest.fail("unexpected fallback")
+    )
+    return requests, metadata, packets
+
+
+def test_server_choice_overrides_request(ollama):
+    requests, _, _ = ollama
+    app = FastAPI()
+    app.state.engine_name = "ollama"
+    app.state.model = "installed:4b"
+    app.include_router(ultron_brain.ultron_router)
+    with TestClient(app, base_url="http://localhost") as client:
+        response = client.post(
+            "/v1/ultron/reply/stream",
+            json={"messages": MESSAGES, "local_model": "other"},
+        )
+    assert response.text == "Part one. Part two."
+    assert requests[0] == {"model": "installed:4b"}
+    assert requests[1]["model"] == "installed:4b"
+    assert requests[1]["think"] is False
+
+
+def test_midstream_stop_drops_remaining_tokens(ollama):
+    cancel = threading.Event()
+    stream = voice_ollama.stream(MESSAGES, URL, "demo", cancel)
+    assert next(stream) == "Part one. "
+    cancel.set()
+    assert list(stream) == []
+
+
+@pytest.mark.parametrize(
+    "details",
+    [
+        {},
+        {"remote_model": "remote", "capabilities": ["completion"]},
+        {"remote_host": "host", "capabilities": ["completion"]},
+    ],
+)
+def test_unverified_model_receives_no_transcript(ollama, details):
+    requests, metadata, _ = ollama
+    metadata.clear()
+    metadata.update(details)
+    text, _ = ultron_brain.reply("local", MESSAGES, local_model="demo")
+    assert "couldn't verify" in text
+    assert requests == [{"model": "demo"}]
+
+
+def test_incomplete_stream_reports_failure_without_retry(ollama):
+    requests, _, packets = ollama
+    packets.pop()
+    text, _ = ultron_brain.reply("local", MESSAGES, local_model="demo")
+    assert "Part one" in text and "could not finish" in text
+    assert len(requests) == 2

@@ -36,6 +36,7 @@ from ultron.server import (
     reminder_schedule,
     voice_diagnostics,
     voice_modes,
+    voice_ollama,
     windows_apps,
 )
 from ultron.server.ultron_safety import log_action, recent_actions, redact
@@ -422,19 +423,16 @@ def persona(text: str) -> str:
     return text
 
 
-def _local(messages: list[dict[str, Any]]) -> dict[str, Any]:
-    r = httpx.post(
-        f"{LOCAL_URL}/v1/chat/completions",
-        json={
-            "model": LOCAL_MODEL,
-            "messages": [m for m in messages if m.get("role") != "tool"],
-            "max_tokens": 700,
-        },
-        timeout=120,
-        trust_env=False,
-    )
-    r.raise_for_status()
-    return r.json()["choices"][0]["message"]
+def _server_model(request: Request) -> str:
+    state = request.app.state
+    if getattr(state, "engine_name", "") == "ollama":
+        model = getattr(state, "model", None)
+        if isinstance(model, str) and model.strip():
+            return model.strip()
+    return LOCAL_MODEL
+
+
+_local = voice_ollama.stream
 
 
 def _chat_stream(messages: list[dict[str, Any]], mode: voice_modes.Mode | None = None):
@@ -880,12 +878,6 @@ def _instant(conv: str, said: str) -> str | None:
         said.strip(),
         flags=re.I,
     )
-    if re.fullmatch(
-        r"(?:run |check )?(?:kim |your |local |voice )?diagnostics",
-        command.rstrip("?.!"),
-        re.I,
-    ):
-        return " ".join(voice_diagnostics.report(LOCAL_URL, LOCAL_MODEL).values())
     if response := voice_modes.command(conv, command.rstrip("?.!")):
         return response
     personal = _personal_command(conv, command.rstrip("?.!"))
@@ -979,9 +971,17 @@ def _prefetch(conv: str, said: str) -> str | None:
     return None
 
 
-def reply_stream(conv: str, messages: list[dict[str, Any]], *, local_only: bool = True):
+def reply_stream(
+    conv: str,
+    messages: list[dict[str, Any]],
+    *,
+    local_only: bool = True,
+    local_model: str | None = None,
+):
     """Answer the conversation, yielding text as it is generated."""
-    for item in reply_events(conv, messages, local_only=local_only):
+    for item in reply_events(
+        conv, messages, local_only=local_only, local_model=local_model
+    ):
         if isinstance(item, str):
             yield item
 
@@ -1006,7 +1006,13 @@ def stop_session(conv: str) -> None:
         _discard(conv)
 
 
-def reply_events(conv: str, messages: list[dict[str, Any]], *, local_only: bool = True):
+def reply_events(
+    conv: str,
+    messages: list[dict[str, Any]],
+    *,
+    local_only: bool = True,
+    local_model: str | None = None,
+):
     with _TURN_LOCK:
         now = time.monotonic()
         for key in [k for k, expiry in _STOPPED.items() if expiry <= now]:
@@ -1018,7 +1024,13 @@ def reply_events(conv: str, messages: list[dict[str, Any]], *, local_only: bool 
         yield "That conversation is busy or stopped. No new request was started."
         return
     try:
-        for item in _turn(conv, messages, local_only=local_only, cancelled=cancelled):
+        for item in _turn(
+            conv,
+            messages,
+            local_only=local_only,
+            cancelled=cancelled,
+            local_model=local_model or LOCAL_MODEL,
+        ):
             if cancelled.is_set():
                 return
             yield item
@@ -1035,6 +1047,7 @@ def _turn(
     *,
     local_only: bool,
     cancelled: threading.Event,
+    local_model: str,
 ):
     """Like reply_stream, but also yields small status dicts for the HUD orb.
 
@@ -1069,6 +1082,14 @@ def _turn(
 
     if cancelled.is_set():
         return
+    if re.fullmatch(
+        r"(?:(?:hey |hi )?(?:kim|ultron)[, ]+)?(?:run |check )?"
+        r"(?:kim |your |local |voice )?diagnostics",
+        last.strip().rstrip("?.!"),
+        re.I,
+    ):
+        yield " ".join(voice_diagnostics.report(LOCAL_URL, local_model).values())
+        return
     quick = _instant(conv, last)
     if quick is not None:
         yield quick
@@ -1086,11 +1107,19 @@ def _turn(
             yield "Local chat requires Ollama on this computer."
             return
         try:
-            message = _local(messages)
-        except httpx.HTTPError:
-            yield "Ollama is unavailable. You can still ask what I can do offline."
-            return
-        yield message.get("content") or "Ollama returned no text."
+            received = False
+            for delta in _local(messages, LOCAL_URL, local_model, cancelled):
+                received = True
+                yield delta
+            if not received:
+                yield {"type": "error"}
+                yield "Ollama returned no text."
+        except voice_ollama.LocalModelRequired:
+            yield {"type": "error"}
+            yield "I couldn't verify an on-device Ollama chat model. Check local services."
+        except (httpx.HTTPError, ValueError):
+            yield {"type": "error"}
+            yield " Ollama could not finish the reply. Local commands are still available."
         return
 
     guard = {
@@ -1210,10 +1239,16 @@ def _turn(
 
 
 def reply(
-    conv: str, messages: list[dict[str, Any]], *, local_only: bool = True
+    conv: str,
+    messages: list[dict[str, Any]],
+    *,
+    local_only: bool = True,
+    local_model: str | None = None,
 ) -> tuple[str, bool]:
     """Answer the conversation. Returns (text, draft_pending)."""
-    text = "".join(reply_stream(conv, messages, local_only=local_only)).strip()
+    text = "".join(
+        reply_stream(conv, messages, local_only=local_only, local_model=local_model)
+    ).strip()
     return text, conv in _DRAFTS
 
 
@@ -1290,7 +1325,7 @@ def _check(request: Request, json_body: bool = False) -> None:
 def diagnostics(request: Request, response: Response) -> dict[str, str]:
     _check(request)
     response.headers["Cache-Control"] = "no-store"
-    return voice_diagnostics.report(LOCAL_URL, LOCAL_MODEL)
+    return voice_diagnostics.report(LOCAL_URL, _server_model(request))
 
 
 @ultron_router.get("/v1/ultron/memories")
@@ -1324,7 +1359,12 @@ def ultron_stop(req: _StopRequest, request: Request) -> dict[str, bool]:
 @ultron_router.post("/v1/ultron/reply")
 def ultron_reply(req: _ReplyRequest, request: Request) -> dict[str, Any]:
     _check(request, json_body=True)
-    text, pending = reply(req.conversation_id, req.messages, local_only=req.local_only)
+    text, pending = reply(
+        req.conversation_id,
+        req.messages,
+        local_only=req.local_only,
+        local_model=_server_model(request),
+    )
     return {"text": text, "draft_pending": pending}
 
 
@@ -1340,7 +1380,10 @@ def ultron_reply_stream(req: _ReplyRequest, request: Request) -> StreamingRespon
     def body():
         try:
             for item in reply_events(
-                req.conversation_id, req.messages, local_only=req.local_only
+                req.conversation_id,
+                req.messages,
+                local_only=req.local_only,
+                local_model=_server_model(request),
             ):
                 if isinstance(item, str):
                     yield item

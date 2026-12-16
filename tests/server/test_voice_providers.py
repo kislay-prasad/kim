@@ -81,7 +81,7 @@ def test_gemini_failure_never_switches_models(gemini, partial):
 
 def test_default_voice_stays_local(gemini, monkeypatch):
     monkeypatch.setattr(brain, "LOCAL_URL", "http://127.0.0.1:11434")
-    monkeypatch.setattr(brain, "_local", lambda messages: {"content": "Local answer"})
+    monkeypatch.setattr(brain, "_local", lambda *_: iter(["Local answer"]))
     assert brain.reply("t", [{"role": "user", "content": "hello"}]) == (
         "Local answer",
         False,
