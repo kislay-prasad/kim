@@ -445,7 +445,14 @@ def _run_tool(conv: str, name: str, args: dict[str, Any], said: str = "") -> str
     result = _run_tool_raw(conv, name, args, said)
     result = redact(result)
     try:
-        if name in {"remember", "set_reminder", "list_reminders", "recall"}:
+        if name in {
+            "remember",
+            "set_reminder",
+            "list_reminders",
+            "recall",
+            "forget",
+            "revise_memory",
+        }:
             log_action(
                 conv, name, {}, "Pending approval" if conv in _DRAFTS else "Processed"
             )
@@ -606,7 +613,7 @@ def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
             except Exception as exc:
                 logger.warning("PC action %s failed: %s", draft["action"], exc)
                 result = f"That didn't work: {exc}"
-            if draft["action"] in {"remember", "set_reminder"}:
+            if draft["action"] in {"remember", "set_reminder", "revise_memory"}:
                 log_action(conv, f"approved:{draft['action']}", {}, "Approved")
             else:
                 log_action(conv, f"approved:{draft['action']}", draft["args"], result)
@@ -797,6 +804,8 @@ def _personal_command(conv: str, text: str) -> str | None:
         r"(?:list|show|read)(?: me)? (?:my )?(?:upcoming )?reminders", text, re.I
     ):
         name = "list_reminders"
+    elif re.match(r"(?:edit|change|update|forget|remove|delete) memory\b", text, re.I):
+        name = "revise_memory"
     elif match := re.fullmatch(r"remember that (.+)", text, re.I):
         if len(match[1]) > 300:
             return "Please shorten that memory to 300 characters."
@@ -822,7 +831,7 @@ def _personal_command(conv: str, text: str) -> str | None:
     result = _run_tool(conv, name, args, text)
     if conv in _DRAFTS:
         return _announce(_DRAFTS[conv])
-    if name in {"set_reminder", "remember"}:
+    if name in {"set_reminder", "remember", "revise_memory"}:
         return result
     try:
         data = json.loads(result)
@@ -1209,6 +1218,15 @@ def _check(request: Request, json_body: bool = False) -> None:
         "application/json"
     ):
         raise HTTPException(status_code=415, detail="JSON required")
+
+
+@ultron_router.get("/v1/ultron/memories")
+def review_memories(request: Request, response: Response) -> dict[str, Any]:
+    _check(request)
+    from ultron.server.memory_review import entries
+
+    response.headers["Cache-Control"] = "no-store"
+    return {"memories": entries()}
 
 
 @ultron_router.get("/v1/ultron/apps")

@@ -1,3 +1,4 @@
+import { SavedMemories } from '../components/SavedMemories';
 import { rememberTurn, voiceCommand } from '../lib/voiceSession';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type React from 'react';
@@ -1248,6 +1249,7 @@ export function UltronPage() {
                 <X size={18} />
               </button>
             </div>
+            <SavedMemories prepare={(text) => { setDraft(text); setShowSettings(false); }} />
 
             <fieldset>
               <legend>Theme</legend>
