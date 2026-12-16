@@ -21,20 +21,18 @@ import ctypes
 import logging
 import os
 import re
-import shutil
 import subprocess
 import threading
 import time
 import webbrowser
 from collections import deque
 from datetime import date, datetime, timedelta
-from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
 import httpx
 
-from ultron.server import private_screen, reminder_schedule, voice_projects
+from ultron.server import private_screen, reminder_schedule, voice_files, voice_projects
 from ultron.server.ultron_safety import _lock, db, looks_secret
 
 logger = logging.getLogger(__name__)
@@ -123,25 +121,6 @@ TOOLS = [
     ),
     _fn("set_brightness", "Set screen brightness 0-100.", {"level": _I}, ["level"]),
     _fn(
-        "find_files",
-        "Find files in the user's Desktop/Documents/Downloads/Pictures/Videos/Music, newest first. "
-        "name = words in the file name (may be empty), kind = extension like pdf/jpg/docx, folder = e.g. Downloads.",
-        {"name": _S, "kind": _S, "folder": _S},
-    ),
-    _fn(
-        "open_file",
-        "Open a file from the last find_files result by its number.",
-        {"number": _I},
-        ["number"],
-    ),
-    _fn(
-        "move_file",
-        "Move a file from the last find_files result into Desktop/Documents/Downloads/Pictures/Videos/Music "
-        "(asks the user first).",
-        {"number": _I, "to_folder": _S},
-        ["number", "to_folder"],
-    ),
-    _fn(
         "read_clipboard",
         "Read the text the user copied (only when they ask about what they copied).",
     ),
@@ -158,6 +137,7 @@ NAMES = {t["function"]["name"] for t in TOOLS} | {
     "revise_memory",
     "local_goals",
     "local_projects",
+    "local_files",
     "reset_voice",
 }
 
@@ -339,102 +319,6 @@ def _tap(vk: int, times: int = 1) -> None:
         ctypes.windll.user32.keybd_event(vk, 0, 2, 0)
 
 
-# -- files ---------------------------------------------------------------------------
-_HOME = Path.home()
-_FOLDERS = ["Desktop", "Documents", "Downloads", "Pictures", "Videos", "Music"]
-_SKIP_DIRS = {
-    "node_modules",
-    ".git",
-    "__pycache__",
-    ".venv",
-    "venv",
-    "AppData",
-    "$RECYCLE.BIN",
-}
-_SECRET_FILE = re.compile(
-    r"(\.env$|\.pem$|\.key$|\.pfx$|\.p12$|\.kdbx$|id_rsa|id_ed25519|password|passwd|secret|"
-    r"credential|wallet|seed|recovery|cloud-keys|token)",
-    re.I,
-)
-_RISKY_EXT = {
-    ".exe",
-    ".msi",
-    ".bat",
-    ".cmd",
-    ".ps1",
-    ".vbs",
-    ".vbe",
-    ".js",
-    ".jse",
-    ".wsf",
-    ".hta",
-    ".scr",
-    ".lnk",
-    ".jar",
-    ".py",
-    ".pyw",
-    ".reg",
-    ".com",
-    ".cpl",
-    ".msc",
-    ".url",
-    ".iso",
-    ".img",
-}
-_LAST_FILES: list[Path] = []
-
-
-def _roots(folder: str | None) -> list[Path]:
-    names = [
-        f for f in _FOLDERS if folder and f.lower() == folder.strip().lower()
-    ] or _FOLDERS
-    roots = [_HOME / n for n in names]
-    roots += [p / n for p in _HOME.glob("OneDrive*") for n in names]
-    return [r for r in roots if r.is_dir()]
-
-
-def find_files(name: str = "", kind: str = "", folder: str = "") -> list[Path]:
-    words = [w for w in re.split(r"\W+", (name or "").lower()) if w]
-    ext = "." + kind.strip(". ").lower() if kind and kind.strip(". ") else ""
-    hits: list[tuple[float, Path]] = []
-    scanned = 0
-    for root in _roots(folder):
-        base_depth = len(root.parts)
-        for dirpath, dirs, files in os.walk(root):
-            dirs[:] = [
-                d
-                for d in dirs
-                if d not in _SKIP_DIRS
-                and not d.startswith(".")
-                and len(Path(dirpath).parts) - base_depth < 4
-            ]
-            for f in files:
-                scanned += 1
-                low = f.lower()
-                if (
-                    _SECRET_FILE.search(low)
-                    or (ext and not low.endswith(ext))
-                    or not all(w in low for w in words)
-                ):
-                    continue
-                p = Path(dirpath) / f
-                try:
-                    hits.append((p.stat().st_mtime, p))
-                except OSError:
-                    pass
-            if scanned > 60000:  # ponytail: scan cap keeps it ~1-2 s on a big disk
-                break
-    hits.sort(reverse=True)
-    return [p for _, p in hits[:10]]
-
-
-def _show(p: Path) -> str:
-    try:
-        return str(p.relative_to(_HOME))  # no username/full path to the cloud
-    except ValueError:
-        return p.name
-
-
 def _clipboard() -> str:
     r = subprocess.run(
         [
@@ -469,6 +353,9 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             "action": "reset_voice",
             "args": {"version": version},
         }
+    if name == "local_files":
+        return voice_files.prepare(args["session"], said)
+
     if name == "local_projects":
         return voice_projects.prepare(said)
 
@@ -635,58 +522,6 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             else "This screen doesn't allow brightness control."
         )
 
-    if name == "find_files":
-        found = find_files(
-            str(args.get("name", "")),
-            str(args.get("kind", "")),
-            str(args.get("folder", "")),
-        )
-        _LAST_FILES[:] = found
-        if not found:
-            return "No matching files in the user's folders."
-        return _untrusted(
-            "file names on the PC",
-            [
-                {
-                    "number": i + 1,
-                    "file": _show(p),
-                    "modified": f"{datetime.fromtimestamp(p.stat().st_mtime):%d %b %Y %H:%M}",
-                    "size_kb": round(p.stat().st_size / 1024),
-                }
-                for i, p in enumerate(found)
-            ],
-        )
-
-    if name in ("open_file", "move_file"):
-        try:
-            p = _LAST_FILES[int(args.get("number")) - 1]
-        except (TypeError, ValueError, IndexError):
-            return "Use a number from the last find_files result (search first)."
-        if name == "move_file":
-            dest = next(
-                (
-                    f
-                    for f in _FOLDERS
-                    if f.lower() == str(args.get("to_folder", "")).strip().lower()
-                ),
-                None,
-            )
-            if dest is None:
-                return f"I can only move files into {', '.join(_FOLDERS)}."
-            return {
-                "confirm": f"I'm about to move {p.name} to {dest}. Say yes to move it, or cancel.",
-                "action": "move_file",
-                "args": {"path": str(p), "to": dest},
-            }
-        if p.suffix.lower() in _RISKY_EXT:
-            return {
-                "confirm": f"{p.name} is a program or script; opening it runs it. Say yes to run it, or cancel.",
-                "action": "open_file",
-                "args": {"path": str(p)},
-            }
-        os.startfile(str(p))  # noqa: S606 -- a non-executable file the user searched for
-        return f"Opened {p.name}."
-
     if name == "read_clipboard":
         if not _asked(said, r"\b(clipboard|copied|copy|paste)\b"):
             return "Only read the clipboard when the user asks about what they copied."
@@ -770,16 +605,8 @@ def execute(action: str, args: dict[str, Any]) -> str:
         repeat = f", every {schedule[0]}" if schedule else ""
         return f"Reminder set for {_nice(when)}{repeat}: {text}"
 
-    if action == "open_file":
-        os.startfile(args["path"])  # noqa: S606 -- approved by the user
-        return f"Opened {Path(args['path']).name}."
-    if action == "move_file":
-        src = Path(args["path"])
-        dest = _HOME / args["to"] / src.name
-        if dest.exists():
-            return f"{dest.name} already exists in {args['to']}; I didn't overwrite it."
-        shutil.move(str(src), str(dest))
-        return f"Moved {src.name} to {args['to']}."
+    if action == "local_files":
+        return voice_files.execute(args)
     if action == "power":
         cmd = {
             "sleep": ["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"],
@@ -810,14 +637,14 @@ if __name__ == "__main__":  # self-check of the gates (no side effects)
     assert _parse_when("2030-01-02 18:30", None) == datetime(2030, 1, 2, 18, 30)
     assert run("power", {"action": "shutdown"}, "shut down")["action"] == "power"
     assert (
-        _SECRET_FILE.search("cloud-keys.env")
-        and _SECRET_FILE.search("id_rsa")
-        and not _SECRET_FILE.search("report.pdf")
+        voice_files._SECRET_FILE.search("cloud-keys.env")
+        and voice_files._SECRET_FILE.search("id_rsa")
+        and not voice_files._SECRET_FILE.search("report.pdf")
     )
     t = time.time()
     print(
         "files:",
-        [_show(p) for p in find_files(kind="pdf", folder="Downloads")][:3],
+        [p.label for p in voice_files.find_files(kind="pdf", folder="Downloads")][:3],
         f"{time.time() - t:.1f}s",
     )
     print("assistant tool gates ok")

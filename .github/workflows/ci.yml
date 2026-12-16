@@ -151,6 +151,9 @@ jobs:
           tests/server/test_voice_providers.py tests/server/test_speech_routes.py
           tests/server/test_memory_review.py tests/server/test_goal_briefing.py
           tests/server/test_recurring_reminders.py tests/test_voice_id.py
+          tests/server/test_voice_files.py tests/server/test_voice_projects.py
+          tests/server/test_voice_stop.py tests/server/test_voice_diagnostics.py
+          tests/server/test_private_screen.py tests/server/test_ollama_voice_stream.py
 
       # Pure-Python check — runs before the Rust build so a flaky toolchain
       # install can never mask the actual RAM-detection verification.

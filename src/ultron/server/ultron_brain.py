@@ -35,6 +35,7 @@ from ultron.server import (
     private_screen,
     reminder_schedule,
     voice_diagnostics,
+    voice_files,
     voice_modes,
     voice_ollama,
     voice_projects,
@@ -345,7 +346,7 @@ _GUARD_DESKTOP = (
 _GUARD_CORE_TOOLS = (
     "You also have memory (remember, recall, forget), reminders (set_reminder, list_reminders, cancel_reminder), "
     "Google Calendar (calendar_events, add_calendar_event), morning_brief, "
-    "media_control, set_brightness, files (find_files, open_file, move_file), read_clipboard, lock_pc and power. "
+    "media_control, set_brightness, read_clipboard, lock_pc and power. "
 )
 _GUARD_BUGBOUNTY = (
     "For authorized bug-bounty work you have bugbounty_scope (start/show a session for a program the user is "
@@ -462,6 +463,7 @@ def _run_tool(conv: str, name: str, args: dict[str, Any], said: str = "") -> str
             "revise_memory",
             "local_goals",
             "local_projects",
+            "local_files",
             "reset_voice",
             "open_app",
             "read_screen",
@@ -487,6 +489,8 @@ def _run_tool_raw(conv: str, name: str, args: dict[str, Any], said: str = "") ->
             )
         mod = next((m for m in _modules() if name in m.NAMES), None)
         if mod is not None:
+            if name == "local_files":
+                args = {"session": conv}
             result = mod.run(name, args, said)
             if isinstance(result, dict) and "page" in result:
                 return untrusted.format("a web page", json.dumps(result["page"]))
@@ -635,6 +639,7 @@ def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
                 "revise_memory",
                 "local_goals",
                 "local_projects",
+                "local_files",
                 "reset_voice",
                 "open_app",
                 "read_screen",
@@ -792,7 +797,9 @@ _NUMBERS = dict(
 def _personal_command(conv: str, text: str) -> str | None:
     """Handle common requests locally through the existing tool and approval path."""
     args: dict[str, Any] = {}
-    if private_screen.mode(text):
+    if voice_files.matches(text):
+        name = "local_files"
+    elif private_screen.mode(text):
         name = "read_screen"
     elif re.fullmatch(r"(?:forget|reset|delete) my voice", text, re.I):
         name = "reset_voice"
@@ -851,6 +858,7 @@ def _personal_command(conv: str, text: str) -> str | None:
         "revise_memory",
         "local_goals",
         "local_projects",
+        "local_files",
         "reset_voice",
         "read_screen",
     }:
@@ -1001,6 +1009,7 @@ def _discard(conv: str) -> None:
     _DRAFTS.pop(conv, None)
     _FINAL.pop(conv, None)
     voice_modes.clear(conv)
+    voice_files.clear(conv)
 
 
 def stop_session(conv: str) -> None:
