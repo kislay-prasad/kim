@@ -30,6 +30,7 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 import webbrowser
 from pathlib import Path
 
@@ -69,12 +70,9 @@ _STOP = re.compile(
     r"^\W*(stop|wait|enough|quiet|shut up|cancel|ruko|bas|chup)\b\W*$", re.I
 )
 # ponytail: speech-to-text spellings of "Ultron"; add more here if it misses you.
-_ULTRON = r"(ultron|ultrons|iron ?tron|iron throne|ultran|ultrin|altron|alltron|all tron|ul tron|ultra on|ultraon|old ron|ultrón)"
+_ULTRON = r"(kim|ultron|ultrons|iron ?tron|iron throne|ultran|ultrin|altron|alltron|all tron|ul tron|ultra on|ultraon|old ron|ultrón)"
 _WAKE_PREFIX = re.compile(r"^\W*(hey|hi|he|okay|ok)?\W*" + _ULTRON + r"\b\W*", re.I)
-_WAKE_ANY = re.compile(
-    r"\b" + _ULTRON + r"\b", re.I
-)  # detection: "Ultron" anywhere in the burst
-_STT_HINTS = "Ultron, bug bounty, recon, scope, findings, Telegram, Gmail, calendar, reminder, YouTube, Chrome."
+_STT_HINTS = "Hey Kim, Ultron, calendar, reminder, Chrome, Claude Desktop, Spotify."
 _VIRTUAL = re.compile(
     r"virtual|oculus|vad|stereo mix|sound mapper|hands-free|cable|voicemeeter", re.I
 )
@@ -415,10 +413,16 @@ class Brain:
 
     def __init__(self, mouth: Mouth):
         self.mouth = mouth
+        self.reset_session()
+
+    def reset_session(self) -> None:
+        self.conversation_id = uuid.uuid4().hex
         self.history: list[dict] = []
 
     def ask(self, text: str, on_text=None) -> str:
-        self.history.append({"role": "user", "content": text})
+        session = self.conversation_id
+        history = self.history
+        history.append({"role": "user", "content": text})
         messages = [
             {"role": "system", "content": self.SYSTEM},
             {"role": "user", "content": "Who are you, and are you made by NVIDIA?"},
@@ -426,7 +430,7 @@ class Brain:
                 "role": "assistant",
                 "content": "I am Ultron, sir, an Artificial Intelligence created by your creator.",
             },
-            *self.history[-12:],
+            *history[-12:],
         ]
         gen = self.mouth.gen
         full = pending = ""
@@ -435,7 +439,7 @@ class Brain:
                 "POST",
                 f"{API}/v1/ultron/reply/stream",
                 timeout=180,
-                json={"conversation_id": "desktop", "messages": messages},
+                json={"conversation_id": session, "messages": messages},
             ) as r:
                 r.raise_for_status()
                 for delta in r.iter_text():
@@ -453,7 +457,7 @@ class Brain:
         if gen == self.mouth.gen:
             self.mouth.say(_persona(pending))
         # History goes back to the cloud, so it keeps "my creator" (no name).
-        self.history.append({"role": "assistant", "content": full.strip()})
+        history.append({"role": "assistant", "content": full.strip()})
         return full
 
 
@@ -525,12 +529,12 @@ class Ears:
             audio,
             language="en",
             beam_size=1,
-            hotwords="Ultron",
+            hotwords="Hey Kim, Ultron",
             without_timestamps=True,
         )
         heard = " ".join(seg.text for seg in segs)
-        hit = bool(_WAKE_ANY.search(heard))
-        log.info("Wake check: %r -> %s", heard.strip()[:80], "WAKE" if hit else "no")
+        hit = bool(_WAKE_PREFIX.match(heard))
+        log.debug("Wake detected: %s", hit)
         return hit
 
     def run(self) -> None:
@@ -661,7 +665,6 @@ class Ears:
         )
         text = " ".join(seg.text for seg in segs).strip()
         text = _WAKE_PREFIX.sub("", text).strip()
-        log.info("Heard: %s", text[:200])
         if not text or _HALLUCINATION.match(text):
             if wake_word:
                 self.app.mouth.say("Yes, sir?")
@@ -677,6 +680,7 @@ class Ears:
             return
         if _STOP.match(text):
             self.app.mouth.stop()
+            self.app.brain.reset_session()
             self.app.conversing = False
             return
         self.app.conversing = True
