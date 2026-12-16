@@ -388,6 +388,9 @@ def _grade_automated(
 
     namespace: Dict[str, Any] = {}
     try:
+        # Reviewed in P0-3: eval harness only: runs grader code shipped with the
+        # benchmark.
+        # nosemgrep: exec-detected
         exec(code, namespace)  # noqa: S102
     except Exception as exc:
         LOGGER.error("Failed to compile grading code for %s: %s", record.record_id, exc)

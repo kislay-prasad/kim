@@ -15,10 +15,15 @@ rejects vulnerabilities, unsoundness, yanked releases, and unknown registry/Git
 sources. Existing upstream maintenance-only notices are listed as exact,
 expiring exceptions too; a new maintenance advisory is not automatically allowed.
 
-Semgrep rejects new static security findings relative to the trusted PR base
-or previous main commit. A manual workflow dispatch performs a full scan.
-Scanner/configuration failures are blocking, and reports are uploaded even on
-failure. The scanner image is pinned by version and digest.
+Semgrep runs three independent checks on every CI run. The differential
+check uses the PR base or previous push commit, falling back to full coverage
+when there is no base. The full check always scans `src/ultron` and
+`scripts/security` without a baseline. Both reject any reported finding.
+The control scans an isolated, unexecuted Python fixture with the same rules
+and requires exit code 1 and the expected finding. Scanner failures block CI.
+The pinned scanner produces JSON artifacts named `semgrep-security`,
+`semgrep-security-full` and `semgrep-security-control`, including on failure
+when a report is available.
 
 `advisory-exceptions.json` is a reviewed policy, not an automatically generated
 baseline. Every exception identifies a lockfile, package, exact version, exact

@@ -97,6 +97,9 @@ class BoundaryGuard:
                     f"Secrets/PII detected in outbound content to {destination}"
                 )
             if self._mode == "warn":
+                # Reviewed in P0-3: logs the destination name only; content is not
+                # logged.
+                # nosemgrep: python-logger-credential-disclosure
                 logger.warning(
                     "Secrets/PII detected in outbound content to %s", destination
                 )

@@ -66,8 +66,8 @@ class AuthMiddleware(BaseHTTPMiddleware):
     def _is_cors_preflight(request: Request) -> bool:
         return (
             request.method == "OPTIONS"
-            and bool(request.headers.get("Origin"))
-            and bool(request.headers.get("Access-Control-Request-Method"))
+            and request.headers.get("Origin", "") != ""
+            and request.headers.get("Access-Control-Request-Method", "") != ""
         )
 
     @staticmethod

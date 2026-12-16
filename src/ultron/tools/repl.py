@@ -196,6 +196,10 @@ class ReplTool(BaseTool):
                 "required": ["code"],
             },
             category="code",
+            # The in-process restrictions are not a security boundary (object
+            # introspection reaches real builtins), so a person must approve
+            # each run. Paths with nobody to ask refuse it.
+            requires_confirmation=True,
             metadata={"structured_allow_object_text": True},
         )
 
@@ -327,12 +331,18 @@ class ReplTool(BaseTool):
                     # Try eval first for expression display (REPL-like behavior)
                     try:
                         compiled = compile(code, "<repl>", "eval")
+                        # Reviewed in P0-3: REPL tool runs model code by design; each
+                        # run is confirmation-gated.
+                        # nosemgrep: eval-detected
                         val = eval(compiled, session.namespace)  # noqa: S307
                         if val is not None:
                             print(repr(val))  # noqa: T201
                     except SyntaxError:
                         # Not an expression — execute as statements
                         compiled = compile(code, "<repl>", "exec")
+                        # Reviewed in P0-3: REPL tool runs model code by design; each
+                        # run is confirmation-gated.
+                        # nosemgrep: exec-detected
                         exec(compiled, session.namespace)  # noqa: S102
             except _ReplTimedOut:
                 result_holder["output"] = (

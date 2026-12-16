@@ -41,6 +41,7 @@ from ultron.mining._models import (
 )
 from ultron.mining._stubs import Sidecar
 from ultron.mining.vllm_pearl import ensure_registered as ensure_vllm_registered
+from ultron.security.http_open import urlopen_http
 
 
 def _detect_hardware() -> HardwareInfo:
@@ -92,7 +93,7 @@ def _stats_from_metrics_url(
     provider_id: str,
 ) -> tuple[Any | None, str | None]:
     try:
-        with urllib.request.urlopen(metrics_url, timeout=2.0) as resp:
+        with urlopen_http(metrics_url, timeout=2.0) as resp:
             text = resp.read().decode()
     except Exception as exc:  # noqa: BLE001
         return None, str(exc)
@@ -100,7 +101,7 @@ def _stats_from_metrics_url(
 
 
 def _get_json(url: str, *, timeout: float) -> dict[str, Any]:
-    with urllib.request.urlopen(url, timeout=timeout) as resp:
+    with urlopen_http(url, timeout=timeout) as resp:
         return json.loads(resp.read().decode())
 
 
@@ -111,7 +112,7 @@ def _post_json(url: str, payload: dict[str, Any], *, timeout: float) -> dict[str
         headers={"content-type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(request, timeout=timeout) as resp:
+    with urlopen_http(request, timeout=timeout) as resp:
         return json.loads(resp.read().decode())
 
 
@@ -126,7 +127,7 @@ def _hf_json(
     request = urllib.request.Request(f"https://huggingface.co{path}")
     if token:
         request.add_header("authorization", f"Bearer {token}")
-    with urllib.request.urlopen(request, timeout=timeout) as resp:
+    with urlopen_http(request, timeout=timeout) as resp:
         return json.loads(resp.read().decode())
 
 
