@@ -29,6 +29,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
+from ultron.server import voice_modes
 from ultron.server.ultron_safety import log_action, recent_actions, redact
 
 logger = logging.getLogger(__name__)
@@ -360,8 +361,11 @@ def _env_disabled(name: str) -> bool:
     return os.environ.get(name, "").strip().lower() in ("1", "true", "yes", "on")
 
 
+_WINDOWS = os.name == "nt"
+
+
 def desktop_control_enabled() -> bool:
-    return not _env_disabled("ULTRON_DISABLE_DESKTOP_CONTROL")
+    return _WINDOWS and not _env_disabled("ULTRON_DISABLE_DESKTOP_CONTROL")
 
 
 def _bugbounty_enabled() -> bool:
@@ -425,14 +429,19 @@ def _local(messages: list[dict[str, Any]]) -> dict[str, Any]:
     return r.json()["choices"][0]["message"]
 
 
-def _chat_stream(messages: list[dict[str, Any]]):
+def _chat_stream(messages: list[dict[str, Any]], mode: voice_modes.Mode | None = None):
     from ultron.server.voice_gemini import stream
 
-    return stream(messages, _tools())
+    tools = _tools()
+    if mode:
+        tools = [t for t in tools if t["function"]["name"] in mode.tools]
+    return stream(messages, tools)
 
 
 def _run_tool(conv: str, name: str, args: dict[str, Any], said: str = "") -> str:
     """Run a tool; the result is redacted (secrets, OTPs, cards) before the cloud sees it, and logged."""
+    if not voice_modes.allows(conv, name):
+        return voice_modes.DENIED
     result = _run_tool_raw(conv, name, args, said)
     result = redact(result)
     try:
@@ -804,10 +813,12 @@ def _personal_command(conv: str, text: str) -> str | None:
         return (
             "Try: What time is it? Check my laptop health. Remember that I prefer tea. "
             "Remind me in ten minutes to stretch. List my reminders. "
-            "I ask before saving a memory or reminder."
+            "I ask before saving a memory or reminder. Say switch to secretary, developer, researcher or companion mode."
         )
     else:
         return None
+    if not voice_modes.allows(conv, name):
+        return voice_modes.DENIED
     result = _run_tool(conv, name, args, text)
     if conv in _DRAFTS:
         return _announce(_DRAFTS[conv])
@@ -841,6 +852,8 @@ def _instant(conv: str, said: str) -> str | None:
         said.strip(),
         flags=re.I,
     )
+    if response := voice_modes.command(conv, command.rstrip("?.!")):
+        return response
     personal = _personal_command(conv, command.rstrip("?.!"))
     if personal is not None:
         return personal
@@ -849,6 +862,8 @@ def _instant(conv: str, said: str) -> str | None:
         m = pat.fullmatch(text)
         if not m:
             continue
+        if voice_modes.current(conv) and "voice" in text.lower().split():
+            return voice_modes.DENIED
         out = act(m)
         if isinstance(out, str):
             return out
@@ -979,6 +994,12 @@ def reply_events(conv: str, messages: list[dict[str, Any]], *, local_only: bool 
         yield quick
         return
 
+    mode = voice_modes.current(conv)
+    if mode:
+        messages = [
+            {"role": "system", "content": f"{mode.tone} {mode.suggestion}"},
+            *messages,
+        ]
     if local_only:
         # No web prefetch, external model or autonomous tool use in this path.
         if httpx.URL(LOCAL_URL).host not in {"localhost", "127.0.0.1", "::1"}:
@@ -999,7 +1020,7 @@ def reply_events(conv: str, messages: list[dict[str, Any]], *, local_only: bool 
     convo = [guard, *messages]
     yield {"type": "effort", "level": "easy", "round": 0}
     try:
-        live = _prefetch(conv, last)
+        live = None if mode else _prefetch(conv, last)
     except Exception:  # live data is a bonus; never block the answer
         logger.exception("ultron prefetch failed")
         live = None
@@ -1018,7 +1039,7 @@ def reply_events(conv: str, messages: list[dict[str, Any]], *, local_only: bool 
     for _ in range(
         12
     ):  # bounded tool rounds (the model often does one click per round)
-        gen = _chat_stream(convo)
+        gen = _chat_stream(convo, mode) if mode else _chat_stream(convo)
         buf, live, muted = "", False, False
         while True:
             try:
