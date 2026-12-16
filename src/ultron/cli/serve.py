@@ -747,6 +747,8 @@ def serve(
         if _set > 0:
             _cred_parts.append(f"{_tool_name}: {_set}/{_total} keys")
     if _cred_parts:
+        # Reviewed in P0-3: logs tool names and counts of set keys, never key values.
+        # nosemgrep: python-logger-credential-disclosure
         logger.info("Credentials loaded — %s", ", ".join(_cred_parts))
 
     webhook_config = {

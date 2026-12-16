@@ -1083,6 +1083,8 @@ def ask(
             model_name,
         )
         max_tokens = max(suggested, config.intelligence.max_tokens)
+        # Reviewed in P0-3: logs a token count and model name, no secret.
+        # nosemgrep: python-logger-credential-disclosure
         logger.debug(
             "Using complexity-suggested max_tokens=%d (model=%s)",
             max_tokens,

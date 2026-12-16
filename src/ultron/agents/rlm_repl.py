@@ -215,6 +215,9 @@ class RLMRepl:
 
         try:
             with redirect_stdout(stdout_buf), redirect_stderr(stderr_buf):
+                # Reviewed in P0-3: RLM runs model code by design; each run is
+                # confirmation-gated (rlm_repl tool).
+                # nosemgrep: exec-detected
                 exec(code, self._namespace)  # noqa: S102
         except Exception as exc:
             error_msg = f"{type(exc).__name__}: {exc}"

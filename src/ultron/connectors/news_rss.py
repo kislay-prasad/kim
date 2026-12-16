@@ -1,6 +1,6 @@
 """News/RSS connector — aggregate headlines from RSS and Atom feeds.
 
-Uses stdlib xml.etree.ElementTree for parsing (no extra dependencies).
+Uses defusedxml for parsing, because feeds are untrusted remote XML.
 Config file lists feeds to follow. All HTTP calls are in module-level
 functions for easy mocking in tests.
 """
@@ -11,7 +11,6 @@ import http.client
 import ipaddress
 import json
 import socket
-import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from datetime import datetime
 from email.utils import parsedate_to_datetime
@@ -19,6 +18,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional
 from urllib.parse import urljoin, urlparse
 
+import defusedxml.ElementTree as ET
 import httpx
 
 from ultron.connectors._stubs import BaseConnector, Document, SyncStatus
