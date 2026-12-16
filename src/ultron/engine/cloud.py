@@ -5,6 +5,7 @@ OpenAI, Anthropic, Google, MiniMax, DeepSeek, and Atlas Cloud API backends.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -406,6 +407,34 @@ def _convert_tools_to_google(
             }
         )
     return declarations
+
+
+_STREAM_END = object()
+
+
+async def _iterate_in_thread(make_iterator: Any) -> AsyncIterator[Any]:
+    """Run a blocking SDK stream off the event loop.
+
+    The google-genai streaming call is synchronous: opening it and fetching
+    each chunk waits on the network. Doing that inside an async generator
+    froze the whole server (other requests, voice, cancellation) until the
+    reply finished. Each blocking step now runs in a worker thread, so the
+    event loop keeps serving everything else while Gemini streams.
+    """
+    iterator = await asyncio.to_thread(lambda: iter(make_iterator()))
+    try:
+        while True:
+            chunk = await asyncio.to_thread(next, iterator, _STREAM_END)
+            if chunk is _STREAM_END:
+                return
+            yield chunk
+    finally:
+        close = getattr(iterator, "close", None)
+        if callable(close):
+            try:
+                close()
+            except Exception:  # closing a finished or broken stream is best-effort
+                logger.debug("closing Gemini stream failed", exc_info=True)
 
 
 def _join_system(current: str, new: str | None) -> str:
@@ -1510,10 +1539,12 @@ class CloudEngine(InferenceEngine):
         if system_text:
             config.system_instruction = system_text
 
-        for chunk in self._google_client.models.generate_content_stream(
-            model=model,
-            contents=contents,
-            config=config,
+        async for chunk in _iterate_in_thread(
+            lambda: self._google_client.models.generate_content_stream(
+                model=model,
+                contents=contents,
+                config=config,
+            )
         ):
             if chunk.text:
                 yield chunk.text
@@ -1597,10 +1628,12 @@ class CloudEngine(InferenceEngine):
         tool_call_count = 0
         stream_id = uuid.uuid4().hex
         final_usage: Dict[str, Any] | None = None
-        for chunk in self._google_client.models.generate_content_stream(
-            model=model,
-            contents=contents,
-            config=config,
+        async for chunk in _iterate_in_thread(
+            lambda: self._google_client.models.generate_content_stream(
+                model=model,
+                contents=contents,
+                config=config,
+            )
         ):
             usage_metadata = getattr(chunk, "usage_metadata", None)
             if usage_metadata is not None:
