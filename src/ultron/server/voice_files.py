@@ -68,10 +68,17 @@ def clear(session: str) -> None:
 
 
 def matches(text: str) -> bool:
-    from ultron.server import audio_studio, developer_tests, signed_skills, video_tools
+    from ultron.server import (
+        audio_studio,
+        developer_tests,
+        signed_skills,
+        video_tools,
+        written_notes,
+    )
 
     return (
-        signed_skills.requested(text)
+        written_notes.requested(text)
+        or signed_skills.requested(text)
         or developer_tests.requested(text)
         or bool(_BRIEF_GUARD.match(text))
         or video_tools.requested(text)
@@ -466,8 +473,16 @@ def _write_deck(entry: File, target: Path, parent: tuple[int, int]) -> str:
 
 
 def prepare(session: str, text: str) -> str | dict[str, Any]:
-    from ultron.server import audio_studio, developer_tests, signed_skills, video_tools
+    from ultron.server import (
+        audio_studio,
+        developer_tests,
+        signed_skills,
+        video_tools,
+        written_notes,
+    )
 
+    if written_notes.requested(text):
+        return written_notes.prepare(session, text)
     if signed_skills.requested(text):
         return signed_skills.prepare(session, text)
     if developer_tests.requested(text):
@@ -552,6 +567,10 @@ def execute(args: dict[str, Any]) -> str:
     entry = args["entry"]
     if not isinstance(entry, File) or inspect_file(entry.path) != entry:
         return "That file changed. Please search again."
+    if "notes" in args:
+        from ultron.server import written_notes
+
+        return written_notes.extract(args)
     if "sources" in args:
         from ultron.server import developer_tests
 
