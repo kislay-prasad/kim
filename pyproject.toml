@@ -107,6 +107,7 @@ desktop = [
     "winrt-Windows.UI.Notifications>=4!10.0.28000.3231; sys_platform == 'win32'",
     "pillow>=10.0",
     "comtypes>=1.4; sys_platform == 'win32'",
+    "uiautomation>=2.0.20; sys_platform == 'win32'",
     "fastapi>=0.110",
     "uvicorn>=0.30",
     "pydantic>=2.0",
