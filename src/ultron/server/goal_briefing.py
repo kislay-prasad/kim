@@ -52,7 +52,15 @@ def summary(brief: bool, page: int = 1) -> str:
         )
     lines = []
     if brief:
+        from ultron.server import voice_projects
+
         lines.append(f"Today is {datetime.now():%A, %d %B}.")
+        for project in voice_projects.snapshots()[:2]:
+            info = project["details"]
+            if info.get("task"):
+                lines.append(f"{project['name']}. Next task, {info['task']}.")
+            if info.get("deadline"):
+                lines.append(f"{project['name']} is due {info['deadline']}.")
         lines.extend(
             f"{datetime.fromtimestamp(due):%a %d %b at %H:%M}, {task}."
             for due, task in reminders
