@@ -124,6 +124,10 @@ def db() -> sqlite3.Connection:
         CREATE TABLE IF NOT EXISTS reminder_notices (
             id INTEGER PRIMARY KEY, reminder INTEGER NOT NULL, ts REAL NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS appointments (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL,
+            start REAL NOT NULL, finish REAL NOT NULL CHECK(finish>start)
+        );
         CREATE TABLE IF NOT EXISTS activity_totals (
             day TEXT, app TEXT, seconds INTEGER, PRIMARY KEY(day, app)
         );

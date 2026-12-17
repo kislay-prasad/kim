@@ -35,6 +35,7 @@ from ultron.server import (
     goal_briefing,
     private_screen,
     reminder_schedule,
+    voice_calendar,
     voice_clipboard,
     voice_diagnostics,
     voice_files,
@@ -458,6 +459,9 @@ def _run_tool(conv: str, name: str, args: dict[str, Any], said: str = "") -> str
             "local_notifications",
             "highlight_control",
             "local_activity",
+            "local_calendar",
+            "calendar_events",
+            "add_calendar_event",
             "reset_voice",
             "open_app",
             "read_screen",
@@ -634,6 +638,9 @@ def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
                 "local_notifications",
                 "highlight_control",
                 "local_activity",
+                "local_calendar",
+                "calendar_events",
+                "add_calendar_event",
                 "reset_voice",
                 "open_app",
                 "read_screen",
@@ -792,7 +799,9 @@ _NUMBERS = dict(
 def _personal_command(conv: str, text: str) -> str | None:
     """Handle common requests locally through the existing tool and approval path."""
     args: dict[str, Any] = {}
-    if app_tracker.requested(text):
+    if voice_calendar.requested(text):
+        name = "local_calendar"
+    elif app_tracker.requested(text):
         name = "local_activity"
     elif voice_highlight.requested(text):
         if not desktop_control_enabled():
@@ -872,6 +881,9 @@ def _personal_command(conv: str, text: str) -> str | None:
         "local_notifications",
         "highlight_control",
         "local_activity",
+        "local_calendar",
+        "calendar_events",
+        "add_calendar_event",
         "reset_voice",
         "read_screen",
         "read_clipboard",

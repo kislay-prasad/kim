@@ -30,6 +30,11 @@
     "examples": ["Enable activity tracking", "Is activity tracking on?", "What was I working on yesterday?", "Pause activity tracking"]
   },
   {
+    "title": "Local calendar",
+    "hint": "Appointments stay on this computer. Use a local date or say tomorrow. These commands do not send invitations.",
+    "examples": ["Add appointment design review tomorrow at 3 pm for 30 minutes", "List appointments tomorrow", "Cancel appointment 1"]
+  },
+  {
     "title": "Conversation",
     "hint": "Special modes restrict tools. Return to standard mode to use all available commands.",
     "examples": ["What mode am I in?", "Switch to secretary mode", "Switch to developer mode", "Switch to researcher mode", "Switch to companion mode", "Standard mode"]
