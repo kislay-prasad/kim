@@ -17,9 +17,7 @@ Safety (OWASP LLM01/LLM06, memory poisoning):
 
 from __future__ import annotations
 
-import base64
 import ctypes
-import io
 import logging
 import os
 import re
@@ -36,22 +34,12 @@ from urllib.parse import quote
 
 import httpx
 
-from ultron.server import reminder_schedule
+from ultron.server import private_screen, reminder_schedule
 from ultron.server.ultron_safety import _lock, db, looks_secret
 
 logger = logging.getLogger(__name__)
 # httpx logs every request URL at INFO; Telegram URLs contain the bot token.
 logging.getLogger("httpx").setLevel(logging.WARNING)
-
-LOCAL_URL = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
-VISION_MODEL = os.environ.get("ULTRON_VISION_MODEL", "qwen3.5:2b")
-# Loading the model takes ~17-50 s; kept loaded it answers in ~5 s. It holds
-# ~2.7 GB of the GPU's 4 GB while loaded. ponytail: "-1" (always loaded) by
-# default; set ULTRON_VISION_KEEP=30m to free the GPU for games after 30 idle minutes.
-VISION_KEEP: Any = os.environ.get("ULTRON_VISION_KEEP", "-1")
-VISION_KEEP = (
-    int(VISION_KEEP) if VISION_KEEP.lstrip("-").isdigit() else VISION_KEEP
-)  # Ollama wants -1 as a number
 
 
 def _fn(
@@ -127,11 +115,6 @@ TOOLS = [
         },
     ),
     _fn(
-        "read_screen",
-        "Look at the user's screen (local vision model, private) and answer a question about it.",
-        {"question": _S},
-    ),
-    _fn(
         "media_control",
         "Control music/video and volume: play_pause, next, previous, stop, mute, volume_up, "
         "volume_down, or set_volume with level 0-100.",
@@ -171,6 +154,7 @@ TOOLS = [
     ),
 ]
 NAMES = {t["function"]["name"] for t in TOOLS} | {
+    "read_screen",
     "revise_memory",
     "local_goals",
     "reset_voice",
@@ -279,30 +263,8 @@ def _scheduler() -> None:
         time.sleep(15)
 
 
-def _warm_vision() -> None:
-    """Load the local model now so the first screen read (and cloud fallback) is fast."""
-    try:
-        httpx.post(
-            f"{LOCAL_URL}/api/generate",
-            json={
-                "model": VISION_MODEL,
-                "keep_alive": VISION_KEEP,
-                "options": {
-                    "num_ctx": 8192,
-                    "num_gpu": int(os.environ.get("ULTRON_NUM_GPU", "999")),
-                },
-            },
-            timeout=180,
-        )
-    except Exception as exc:
-        logger.warning("Couldn't preload %s: %s", VISION_MODEL, exc)
-
-
 def start() -> None:
     threading.Thread(target=_scheduler, name="ultron-scheduler", daemon=True).start()
-    threading.Thread(
-        target=_warm_vision, name="ultron-warm-vision", daemon=True
-    ).start()
 
 
 # -- calendar ---------------------------------------------------------------------
@@ -356,43 +318,6 @@ def calendar_events(day: str | None = "today", days: int = 1) -> list[dict[str, 
         )
     out.sort(key=lambda e: e.pop("_sort"))
     return out
-
-
-# -- screen ------------------------------------------------------------------------
-
-
-def read_screen(question: str) -> str:
-    from PIL import ImageGrab
-
-    img = ImageGrab.grab()
-    # ponytail: 896 px reads ~5 s warm on a GTX 1650 (1280 px: ~9 s); first use adds model load time.
-    img.thumbnail((896, 896))
-    buf = io.BytesIO()
-    img.convert("RGB").save(buf, "JPEG", quality=70)
-    r = httpx.post(
-        f"{LOCAL_URL}/api/chat",
-        timeout=180,
-        json={
-            "model": VISION_MODEL,
-            "stream": False,
-            "think": False,
-            "keep_alive": VISION_KEEP,
-            "options": {
-                "num_ctx": 8192,
-                "num_gpu": int(os.environ.get("ULTRON_NUM_GPU", "999")),
-            },
-            "messages": [
-                {
-                    "role": "user",
-                    "content": (question or "Describe what is on this screen.")
-                    + " Answer briefly in plain English.",
-                    "images": [base64.b64encode(buf.getvalue()).decode()],
-                }
-            ],
-        },
-    )
-    r.raise_for_status()
-    return (r.json().get("message", {}).get("content") or "").strip()
 
 
 # -- media / input -------------------------------------------------------------------
@@ -668,16 +593,7 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         return _untrusted("weather, inbox, calendar and news", brief)
 
     if name == "read_screen":
-        if not _asked(
-            said,
-            r"\b(screen|display|monitor|window|looking at|on my (pc|laptop|computer)|dekh|see this|what('s| is) this)\b",
-        ):
-            return "Only look at the screen when the user asks about their screen."
-        # The local model's answer goes straight to the user; the cloud model never sees it.
-        return {
-            "final": read_screen(str(args.get("question", "")))
-            or "I couldn't make out the screen."
-        }
+        return private_screen.preview(said)
 
     if name == "media_control":
         action = str(args.get("action", "")).lower().replace(" ", "_").replace("-", "_")
@@ -797,6 +713,9 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
 
 def execute(action: str, args: dict[str, Any]) -> str:
     """Run an action the user approved."""
+    if action == "read_screen":
+        return private_screen.execute(args)
+
     if action == "reset_voice":
         from ultron import voice_id
 
