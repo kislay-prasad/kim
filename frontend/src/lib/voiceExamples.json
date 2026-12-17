@@ -15,6 +15,11 @@
     "examples": ["Find files named report in Documents", "Find txt files in Downloads", "Open file one", "Compare file one with file two", "Move file one to Downloads", "Rename listed files with prefix May", "Move listed files to Downloads", "Undo file batch"]
   },
   {
+    "title": "Email drafts",
+    "hint": "Use me or one exact address. Check the full draft before saying send. Say cancel to discard.",
+    "examples": ["Draft an email to me subject Plans message Meet at noon"]
+  },
+  {
     "title": "Inbox summary",
     "hint": "Requires Gmail and confirmation. Group unread subjects locally without marking messages read.",
     "examples": ["Check my email", "Summarize my inbox"]

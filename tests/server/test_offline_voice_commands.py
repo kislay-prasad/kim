@@ -470,3 +470,64 @@ def test_gmail_tool_waits_and_fails_privately(say, monkeypatch):
     assert "Could not verify" in answer
     assert "private account" not in answer + str(ultron_safety.recent_actions())
     connect.assert_called_once()
+
+
+@pytest.fixture
+def smtp(monkeypatch):
+    from unittest.mock import MagicMock
+
+    server = MagicMock()
+    monkeypatch.setattr(ultron_brain.smtplib, "SMTP_SSL", server)
+    monkeypatch.setenv("GMAIL_ADDRESS", "kimfixture@mock.local")
+    monkeypatch.setenv("GMAIL_APP_PASSWORD", "fixture")
+    return server
+
+
+def test_email_only_explicit_send_after_exact_readback(say, smtp):
+    cmd = "Draft an email to alex@mock.local subject Plans message Centennial mode!"
+    for denial in ("yes", "ok", "cancel"):
+        response, pending = say(cmd)
+        assert pending and "alex@mock.local" in response
+        assert "Plans" in response and "Centennial mode!" in response
+        say(denial)
+        smtp.assert_not_called()
+    assert say(cmd)[1]
+    assert "accepted" in say("send")[0]
+    smtp.assert_called_once()
+    send = smtp.return_value.__enter__.return_value.send_message
+    send.assert_called_once()
+    message = send.call_args.args[0]
+    assert message["To"] == "alex@mock.local" and message["Subject"] == "Plans"
+    assert message.get_content().strip() == "Centennial mode!"
+    assert "voice-test" not in ultron_brain._DRAFTS
+    for item in ("Centennial", "Plans", "mock.local"):
+        assert item not in str(ultron_safety.recent_actions())
+
+
+def test_email_refuses_unstated_recipients_sensitive_text_and_account_change(
+    say, smtp, monkeypatch
+):
+    for address in ("one@example.com", "one@mock.local,two@mock.local", "friend"):
+        assert not say(f"Draft an email to {address} subject Plans message hello")[1]
+    assert not say("Draft an email to me subject Account message password: example")[1]
+    ultron_brain._run_tool(
+        "voice-test",
+        "draft_email",
+        {"to": "other@mock.local", "subject": "Plans", "body": "hello"},
+        "draft email to me subject Plans message email to other@mock.local",
+    )
+    assert "voice-test" not in ultron_brain._DRAFTS
+    assert say("Draft an email to me subject Plans message hello")[1]
+    monkeypatch.setenv("GMAIL_ADDRESS", "other@mock.local")
+    assert "changed" in say("send")[0]
+    smtp.assert_not_called()
+
+
+def test_email_delivery_error_does_not_leak_or_retry(say, smtp, caplog):
+    smtp.side_effect = OSError("private failure details")
+    assert say("draft an email to me subject Today message Hello")[1]
+    result = say("send")[0]
+    assert "Could not confirm" in result
+    assert "private failure" not in result + caplog.text
+    assert "voice-test" not in ultron_brain._DRAFTS
+    smtp.assert_called_once()
