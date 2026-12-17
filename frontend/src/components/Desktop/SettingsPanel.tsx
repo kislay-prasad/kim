@@ -1,3 +1,4 @@
+import { readPreferences, savePreferences } from '../../lib/preferences';
 import { useState, useEffect } from 'react';
 import type React from 'react';
 
@@ -17,14 +18,10 @@ const DEFAULT_SETTINGS: Settings = {
   theme: 'dark',
 };
 
-const STORAGE_KEY = 'openjarvis-settings';
 
 function loadSettings(): Settings {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
-    }
+    return { ...DEFAULT_SETTINGS, ...readPreferences() };
   } catch {
     // ignore corrupt data
   }
@@ -32,7 +29,7 @@ function loadSettings(): Settings {
 }
 
 function saveSettings(settings: Settings): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+  savePreferences(settings);
 }
 
 // ---------------------------------------------------------------------------

@@ -8,7 +8,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // configured, /v1/connectors 401'd from the browser while every other
 // endpoint (which already went through apiFetch) worked.
 
-const SETTINGS_KEY = 'openjarvis-settings';
 const fetchMock = vi.fn<typeof fetch>();
 
 // Minimal in-memory localStorage stub so the helpers can run under node
@@ -29,17 +28,14 @@ class MemoryStorage {
   }
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.resetModules();
   vi.stubEnv('VITE_SUPABASE_ANON_KEY', 'test-anon-key');
   fetchMock.mockReset();
   globalThis.fetch = fetchMock;
   (globalThis as unknown as { localStorage: MemoryStorage }).localStorage =
     new MemoryStorage();
-  localStorage.setItem(
-    SETTINGS_KEY,
-    JSON.stringify({ apiKey: 'sk-local-123' }),
-  );
+  (await import('./api')).setSessionApiKey('sk-local-123');
 });
 
 afterEach(() => {

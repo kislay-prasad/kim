@@ -76,24 +76,17 @@ export const getBase = (): string => {
   return '';
 };
 
-// Resolve the local server API key (OPENJARVIS_API_KEY). When `ultron serve`
-// is started with a key, AuthMiddleware 401s every /v1 and /api request that
-// lacks a Bearer token — so the frontend must send it (#266). Sourced from the
-// same settings blob as the API URL, with an optional build-time env override.
-// Returns '' when unset, so a keyless local server keeps working unchanged.
-export const getApiKey = (): string => {
-  try {
-    const raw = localStorage.getItem('openjarvis-settings');
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed.apiKey) return String(parsed.apiKey);
-    }
-  } catch {}
-  if (import.meta.env.VITE_OPENJARVIS_API_KEY) {
-    return import.meta.env.VITE_OPENJARVIS_API_KEY as string;
-  }
-  return '';
-};
+// Session only. Never attach a previous server's key after a URL change.
+let session: { base: string; key: string } | undefined;
+
+export function setSessionApiKey(key: string): void {
+  session = key ? { base: getBase(), key } : undefined;
+}
+
+export function getApiKey(): string {
+  if (session && session.base !== getBase()) session = undefined;
+  return session?.key ?? '';
+}
 
 // Build request headers with the Bearer Authorization token when a local key
 // is configured, merging any caller-supplied headers. Adds no Authorization

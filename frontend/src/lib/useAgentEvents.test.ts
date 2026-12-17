@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { setSessionApiKey } from './api';
 import { buildWsProtocols, buildWsUrl } from './useAgentEvents';
 
 const SETTINGS_KEY = 'openjarvis-settings';
@@ -22,6 +23,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  setSessionApiKey('');
   (globalThis as unknown as { localStorage?: MemoryStorage }).localStorage =
     undefined;
 });
@@ -61,7 +63,7 @@ describe('buildWsProtocols', () => {
     ['bearer', 'YmVhcmVy'],
     ['sëcret🔑', 'c8OrY3JldPCflJE'],
   ])('offers a browser-safe encoding of API key %j', (apiKey, encoded) => {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ apiKey }));
+    setSessionApiKey(apiKey);
 
     const protocols = buildWsProtocols();
 
