@@ -1,8 +1,8 @@
 [
   {
     "title": "Plan your day",
-    "hint": "Use the number KIM gives you for each goal or project.",
-    "examples": ["Give me my morning briefing", "What did I miss?", "List my reminders", "Remind me every weekday at 9 AM to review plans", "Add a goal to learn Spanish", "Set goal 1 next step to read a novel", "What should I work on next?", "Create project Atlas", "Set project 1 task to finish design", "List projects"]
+    "hint": "Use the number KIM gives you for each goal or project. Handoff previews stay on this PC.",
+    "examples": ["Give me my morning briefing", "What did I miss?", "List my reminders", "Remind me every weekday at 9 AM to review plans", "Add a goal to learn Spanish", "Set goal 1 next step to read a novel", "What should I work on next?", "Create project Atlas", "Set project 1 task to finish design", "List projects", "Preview handoff for project 1"]
   },
   {
     "title": "Memory and preferences",

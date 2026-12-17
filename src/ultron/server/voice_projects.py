@@ -9,6 +9,35 @@ from typing import Any
 
 from ultron.server.ultron_safety import _lock, db, looks_secret
 
+_PREVIEW = re.compile(
+    r"preview (?:a |the )?(?:task )?handoff for project (\d{1,12})", re.I
+)
+_DEVICE = re.compile(
+    r"(?:(?:pair|unpair|connect|disconnect|revoke) "
+    r"(?:(?:my|a|the|another|this|paired|new|second) )*"
+    r"(?:devices?|computers?|laptops?|phones?|pcs?)\b|"
+    r"(?:list|show|check) (?:my )?(?:paired|linked) devices?\b|"
+    r"(?:is |enable |disable |check |start |stop )?cross[- ]device\b|"
+    r"(?:sync|transfer|send|continue|resume|move|hand off) "
+    r"(?:(?:this|my|the|a|current|last) )*(?:conversation|chat|task|project)\b"
+    r".*\b(?:device|computer|laptop|phone|pc|desktop)\b|"
+    r"(?:preview |start |send |approve |accept )?(?:a |the )?(?:task )?handoff\b)",
+    re.I,
+)
+
+
+def device_request(text: str) -> str | None:
+    """Keep device requests local until pairing and transport are available."""
+    if _PREVIEW.fullmatch(text):
+        return None
+    if _DEVICE.match(text):
+        return (
+            "Device pairing and sync are disabled. Nothing was sent. "
+            "For a local preview, say preview handoff for project 1."
+        )
+    return None
+
+
 _CREATE = re.compile(r"(?:add|create|start) (?:a )?project (?:called )?(.+)", re.I)
 _LIST = re.compile(r"(?:list|show|read)(?: me)? (?:my )?projects", re.I)
 _ITEM = re.compile(r"(show|read|delete) project (\d{1,12})", re.I)
@@ -22,7 +51,8 @@ _HELP = "Try create project Atlas, then set project 1 objective to finish the de
 
 def matches(text: str) -> bool:
     return bool(
-        _LIST.fullmatch(text)
+        _PREVIEW.fullmatch(text)
+        or _LIST.fullmatch(text)
         or re.match(
             r"(?:(?:add|create|start|show|read|delete|set|update) (?:a )?)?project\b",
             text,
@@ -62,6 +92,21 @@ def prepare(text: str) -> str | dict[str, Any]:
         if not name or len(name) > 72:
             return "Use a project name up to 72 characters."
         return _preview(f"Create local project {name}?", name=name)
+    if handoff := _PREVIEW.fullmatch(text):
+        number = int(handoff[1])
+        with _lock, db() as con:
+            row = con.execute(
+                "SELECT revision FROM projects WHERE id=?", (number,)
+            ).fetchone()
+        if not row:
+            return "No project with that number. Say list projects."
+        return _preview(
+            f"Read project {number}'s name, task and deadline aloud on this PC? "
+            "Others may hear it. No device will receive it.",
+            number=number,
+            revision=row[0],
+            handoff=True,
+        )
     item = _ITEM.fullmatch(text)
     update = _UPDATE.fullmatch(text)
     if not item and not update:
@@ -82,6 +127,7 @@ def prepare(text: str) -> str | dict[str, Any]:
                 f"Delete {title} and all its saved details?",
                 number=number,
                 revision=revision,
+                delete=True,
             )
         return ". ".join([title, *(f"{k.title()}, {v}" for k, v in details.items())])
     field, value = update[2].lower(), update[3].strip()
@@ -102,6 +148,27 @@ def prepare(text: str) -> str | dict[str, Any]:
 
 def execute(args: dict[str, Any]) -> str:
     with _lock, db() as con:
+        if "handoff" in args:
+            if (
+                args.keys() != {"handoff", "number", "revision"}
+                or args["handoff"] is not True
+            ):
+                return "Invalid handoff preview. Nothing was sent."
+            row = con.execute(
+                "SELECT name,details FROM projects WHERE id=? AND revision=?",
+                (args["number"], args["revision"]),
+            ).fetchone()
+            if not row:
+                return "That project changed. Ask for a new preview."
+            name, raw = row
+            details = json.loads(raw)
+            task, deadline = details.get("task"), details.get("deadline")
+            if not task:
+                return "Set a project task before requesting a handoff preview."
+            if any(looks_secret(value) for value in (name, task, deadline) if value):
+                return "Sensitive content detected. No preview was read."
+            due = f" Deadline: {deadline}." if deadline else ""
+            return f"Local preview for {name}. Task: {task}.{due} Nothing was sent."
         if "name" in args:
             row = con.execute(
                 "INSERT OR IGNORE INTO projects(name) VALUES (?)", (args["name"],)
@@ -118,8 +185,10 @@ def execute(args: dict[str, Any]) -> str:
                 "WHERE id=? AND revision=?",
                 (json.dumps(args["details"]), *key),
             )
-        else:
+        elif args.get("delete") is True:
             result = con.execute("DELETE FROM projects WHERE id=? AND revision=?", key)
+        else:
+            return "Unknown project action. No changes made."
         if result.rowcount != 1:
             return "That project changed. Ask to review it again."
     return "Project updated." if "details" in args else "Project deleted."
