@@ -538,3 +538,96 @@ def test_windows_receipt_ocr_imports():
     assert callable(OcrEngine.try_create_from_user_profile_languages)
     assert callable(BitmapDecoder.create_async)
     assert callable(DataWriter.write_bytes)
+
+
+def test_voice_cleanup_reduces_rumble_and_keeps_speech_band(home, monkeypatch):
+    import wave
+
+    import numpy as np
+
+    from ultron.server import audio_studio
+
+    say, file, _ = home
+    source = file.with_name("memo.wav")
+    rate = 16000
+    time = np.arange(rate * 3) / rate
+    speech = 0.25 * np.sin(2 * np.pi * 500 * time)
+    rumble = 0.22 * np.sin(2 * np.pi * 30 * time)
+    source.write_bytes(audio_studio._encode(speech + rumble, rate))
+    original = source.read_bytes()
+    target = source.with_name("memo cleaned.wav")
+    say("find wav files in Documents")
+    with monkeypatch.context() as patch:
+        patch.setattr(audio_studio, "_read", lambda *_: pytest.fail("unapproved read"))
+        assert say("clean audio file one")[1]
+        say("cancel")
+    assert not target.exists()
+    assert say("clean up audio file 1")[1]
+    assert "Saved" in say("yes")[0]
+    assert source.read_bytes() == original
+    with wave.open(str(target), "rb") as wav:
+        assert wav.getframerate() == rate and wav.getnframes() == len(time)
+        result = np.frombuffer(wav.readframes(len(time)), dtype="<i2") / 32768.0
+    assert np.mean((result - speech) ** 2) < 0.1 * np.mean(rumble**2)
+    assert "memo" not in str(ultron_safety.recent_actions())
+
+
+def test_local_transcript_never_spoken_or_logged(home, monkeypatch):
+    import numpy as np
+
+    from ultron.server import audio_studio
+
+    say, file, _ = home
+    source = file.with_name("memo.wav")
+    source.write_bytes(audio_studio._encode(np.ones(16000) * 0.1, 16000))
+    fake = Mock(return_value=[(0.0, 0.5, "Private memo")])
+    monkeypatch.setattr(audio_studio, "segments", fake)
+    say("find wav files in Documents")
+    prompt, pending = say("transcribe audio file one")
+    assert pending and "solo recording" in prompt
+    fake.assert_not_called()
+    response = say("yes")[0]
+    assert "Private memo" not in response + str(ultron_safety.recent_actions())
+    assert source.with_name("memo transcript.txt").read_text() == "Private memo"
+    assert not say("transcribe audio file one")[1]
+    fake.assert_called_once()
+
+
+def test_audio_excludes_meetings_and_stops_on_changed_file(home):
+    say, file, _ = home
+    source = file.with_name("meeting.wav")
+    source.write_bytes(b"fake")
+    say("find wav files in Documents")
+    assert not say("transcribe audio file 1")[1]
+    memo = source.rename(file.with_name("memo.wav"))
+    say("find wav files in Documents")
+    assert say("clean audio file 1")[1]
+    memo.write_bytes(b"changed")
+    assert "changed" in say("yes")[0]
+    assert not memo.with_name("memo cleaned.wav").exists()
+
+
+def test_studio_model_requires_complete_offline_cache(monkeypatch, tmp_path):
+    import sys
+    from types import SimpleNamespace
+
+    from ultron.server import audio_studio
+
+    load = Mock()
+    local = Mock(return_value=str(tmp_path))
+    monkeypatch.setitem(
+        sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=load)
+    )
+    monkeypatch.setitem(
+        sys.modules, "faster_whisper.utils", SimpleNamespace(download_model=local)
+    )
+    with pytest.raises(FileNotFoundError):
+        audio_studio._model()
+    load.assert_not_called()
+    local.assert_called_once_with("base", local_files_only=True)
+    for name in ("tokenizer.json", "model.bin", "config.json"):
+        (tmp_path / name).touch()
+    audio_studio._model()
+    load.assert_called_once_with(
+        str(tmp_path), device="cpu", compute_type="int8", local_files_only=True
+    )

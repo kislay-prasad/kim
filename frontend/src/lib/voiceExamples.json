@@ -65,6 +65,11 @@
     "examples": ["Record workflow Atlas open Notepad", "Edit workflow Atlas step 1 to open Edge", "Dry run workflow Atlas", "Run workflow Atlas step 1", "List workflows", "Delete workflow Atlas"]
   },
   {
+    "title": "Personal audio",
+    "hint": "For your own solo WAV recordings only. Cleaned mono copies and local Whisper transcripts go to Documents. Calls and meetings are excluded.",
+    "examples": ["Find wav files in Music", "Clean audio file one", "Transcribe audio file one"]
+  },
+  {
     "title": "Conversation",
     "hint": "Special modes restrict tools. Return to standard mode to use all available commands.",
     "examples": ["What mode am I in?", "Switch to secretary mode", "Switch to developer mode", "Switch to researcher mode", "Switch to companion mode", "Standard mode"]

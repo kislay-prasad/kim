@@ -66,8 +66,12 @@ def clear(session: str) -> None:
 
 
 def matches(text: str) -> bool:
-    return text.casefold() != "open file explorer" and bool(
-        _GUARD.match(text) or _BATCH.match(text) or _DECK_GUARD.match(text)
+    from ultron.server import audio_studio
+
+    return (
+        audio_studio.requested(text)
+        or text.casefold() != "open file explorer"
+        and bool(_GUARD.match(text) or _BATCH.match(text) or _DECK_GUARD.match(text))
     )
 
 
@@ -452,6 +456,10 @@ def _write_deck(entry: File, target: Path, parent: tuple[int, int]) -> str:
 
 
 def prepare(session: str, text: str) -> str | dict[str, Any]:
+    from ultron.server import audio_studio
+
+    if audio_studio.requested(text):
+        return audio_studio.preview(session, text)
     if _DECK_GUARD.match(text):
         return _deck_preview(session, text)
     if _BATCH.match(text):
@@ -506,6 +514,10 @@ def execute(args: dict[str, Any]) -> str:
     entry = args["entry"]
     if not isinstance(entry, File) or inspect_file(entry.path) != entry:
         return "That file changed. Please search again."
+    if "audio" in args:
+        from ultron.server import audio_studio
+
+        return audio_studio.execute(args)
     if "deck" in args:
         return _write_deck(entry, args["deck"], args["parent"])
     if "compare" in args:
