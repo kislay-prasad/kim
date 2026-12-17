@@ -101,3 +101,90 @@ def test_synthetic_capture_encoded_in_memory(monkeypatch):
     monkeypatch.setattr(ImageGrab, "grab", lambda: Image.new("RGB", (1600, 800)))
     with Image.open(io.BytesIO(base64.b64decode(private_screen._image()))) as result:
         assert result.size == (1280, 640)
+
+
+def test_highlight_approval_no_capture_and_no_window_switch(screen, monkeypatch):
+    import sys
+
+    from ultron.server import voice_highlight as guide
+
+    say, image, factory, _ = screen
+    monkeypatch.setattr(ultron_brain, "_modules", lambda: (assistant_tools, guide))
+    monkeypatch.setattr(ultron_brain, "desktop_control_enabled", lambda: False)
+    assert "disabled" in say("highlight the Save button")[0]
+    monkeypatch.setattr(ultron_brain, "desktop_control_enabled", lambda: True)
+    active = MagicMock(return_value=(10, 90))
+    monkeypatch.setattr(guide, "_active", active)
+    monkeypatch.setitem(sys.modules, "uiautomation", MagicMock())
+    locate = MagicMock(return_value=(30, 40, 100, 60))
+    draw = MagicMock(return_value=True)
+    monkeypatch.setattr(guide, "_locate", locate)
+    monkeypatch.setattr(guide, "_outline", draw)
+    assert say("Hey Kim, highlight the Save button")[1]
+    say("no")
+    locate.assert_not_called()
+    assert say("show me where the Save button is")[1]
+    active.return_value = (10, 91)
+    assert "changed" in say("yes")[0]
+    locate.assert_not_called()
+    assert say("highlight the Save button")[1]
+    assert "No click" in say("yes")[0]
+    draw.assert_called_once_with((10, 91), (30, 40, 100, 60))
+    image.assert_not_called()
+    factory.assert_not_called()
+    assert "Save button" not in str(ultron_safety.recent_actions())
+
+
+def test_highlight_requires_one_visible_exact_match():
+    from types import SimpleNamespace
+
+    from ultron.server import voice_highlight as guide
+
+    def rect(x, y, right, bottom):
+        return SimpleNamespace(left=x, top=y, right=right, bottom=bottom)
+
+    auto = MagicMock()
+    auto.ControlFromHandle.return_value.BoundingRectangle = rect(-500, 0, 200, 400)
+    button = SimpleNamespace(
+        ControlTypeName="ButtonControl",
+        IsPassword=False,
+        IsOffscreen=False,
+        IsEnabled=True,
+        Name="Save",
+        BoundingRectangle=rect(-50, 10, 60, 80),
+    )
+
+    def locate():
+        return guide._locate(auto, 9, "save", "ButtonControl")
+
+    auto.WalkControl.return_value = [(button, 1)]
+    assert locate() == (-50, 10, 60, 80)
+    assert guide._edges(locate()) == [
+        (-54, 6, 118, 4),
+        (-54, 80, 118, 4),
+        (-54, 10, 4, 70),
+        (60, 10, 4, 70),
+    ]
+    for key, unsafe in (
+        ("IsPassword", True),
+        ("IsOffscreen", True),
+        ("IsEnabled", False),
+        ("Name", "Save as"),
+        ("BoundingRectangle", rect(-600, 0, 60, 80)),
+    ):
+        previous = getattr(button, key)
+        setattr(button, key, unsafe)
+        assert locate() is None
+        setattr(button, key, previous)
+    auto.WalkControl.return_value = [(button, 1), (button, 2)]
+    assert locate() is None
+
+
+def test_failed_outline_cleans_up_all_created_windows(monkeypatch):
+    from ultron.server import voice_highlight as guide
+
+    api = MagicMock()
+    api.CreateWindowExW.side_effect = [41, 42, 0]
+    monkeypatch.setattr(guide.ctypes, "WinDLL", lambda _: api, raising=False)
+    assert not guide._outline((7, 12), (2, 2, 20, 30))
+    assert [call.args[0] for call in api.DestroyWindow.call_args_list] == [41, 42]

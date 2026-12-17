@@ -38,6 +38,7 @@ from ultron.server import (
     voice_diagnostics,
     voice_files,
     voice_health,
+    voice_highlight,
     voice_modes,
     voice_notifications,
     voice_ollama,
@@ -413,6 +414,7 @@ def _modules() -> tuple[Any, ...]:
         from ultron.server import desktop_control
 
         modules.insert(2, desktop_control)
+        modules.append(voice_highlight)
     if _bugbounty_enabled():
         from ultron.server import bugbounty
 
@@ -469,6 +471,7 @@ def _run_tool(conv: str, name: str, args: dict[str, Any], said: str = "") -> str
             "local_projects",
             "local_files",
             "local_notifications",
+            "highlight_control",
             "reset_voice",
             "open_app",
             "read_screen",
@@ -647,6 +650,7 @@ def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
                 "local_projects",
                 "local_files",
                 "local_notifications",
+                "highlight_control",
                 "reset_voice",
                 "open_app",
                 "read_screen",
@@ -805,7 +809,11 @@ _NUMBERS = dict(
 def _personal_command(conv: str, text: str) -> str | None:
     """Handle common requests locally through the existing tool and approval path."""
     args: dict[str, Any] = {}
-    if voice_notifications.requested(text):
+    if voice_highlight.requested(text):
+        if not desktop_control_enabled():
+            return "Windows desktop access is disabled."
+        name = "highlight_control"
+    elif voice_notifications.requested(text):
         name = "local_notifications"
     elif voice_clipboard.requested(text):
         name = "read_clipboard"
@@ -877,6 +885,7 @@ def _personal_command(conv: str, text: str) -> str | None:
         "local_projects",
         "local_files",
         "local_notifications",
+        "highlight_control",
         "reset_voice",
         "read_screen",
         "read_clipboard",
