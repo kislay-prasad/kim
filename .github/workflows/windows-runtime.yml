@@ -70,3 +70,22 @@ jobs:
           $env:OPENJARVIS_HOME = Join-Path $env:RUNNER_TEMP 'packaged config'
           & "$release\kim-runtime\python.exe" -I -B check_runtime.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Verify files from the NSIS archive without installing it
+        shell: pwsh
+        run: |
+          $release = Resolve-Path frontend/src-tauri/target/release
+          $installer = Get-ChildItem "$release\bundle\nsis\*.exe" -File
+          $payload = Join-Path $env:RUNNER_TEMP 'KIM unpacked'
+          New-Item -ItemType Directory -Path $payload -ErrorAction Stop | Out-Null
+          & 7z x -tNsis -aou -bso0 "-o$payload" $installer.FullName
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $original = Resolve-Path frontend/src-tauri/kim-runtime
+          & "$original\python.exe" -I -B deploy/windows/check_payload.py $original "$release\openjarvis-desktop.exe" $payload
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Set-Location $env:RUNNER_TEMP
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $env:OPENJARVIS_HOME = Join-Path $env:RUNNER_TEMP 'unpacked config'
+          & "$payload\kim-runtime\python.exe" -I -B check_runtime.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "$payload\kim-runtime\python.exe" -I -B -m ultron.cli --quiet serve --help
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
