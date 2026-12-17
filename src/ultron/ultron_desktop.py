@@ -1,18 +1,8 @@
-"""Ultron desktop app: a tray icon that keeps Ultron running in the background
-and always listening for "Ultron".
+"""KIM tray application with optional local wake-word listening.
 
-Run:  .venv\\Scripts\\pythonw.exe -m ultron.ultron_desktop
-(the tray menu can also make it start with Windows).
-
-Privacy by design:
-- Microphone audio never leaves this PC. The wake word (openWakeWord) and
-  speech-to-text (faster-whisper) both run locally. Only the sentence you say
-  after "Ultron" is sent, as text, to the Ultron server on 127.0.0.1.
-- After a reply Ultron listens for a follow-up for a few seconds only, so
-  nearby conversation isn't transcribed and sent to the cloud.
-- The tray speaks through the local Windows speech engine.
-- The mic pauses while the HUD page is listening (no double answers), and
-  "Listening" in the tray turns it off completely.
+Use the tray menu to enable the microphone for the current session.
+The background listener requires cached Whisper models and pauses while
+the voice window is listening. The local server handles voice commands.
 """
 
 from __future__ import annotations
@@ -54,7 +44,7 @@ RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 log = logging.getLogger("ultron.desktop")
 
 _DEFAULTS = {
-    "listening": True,
+    "listening": False,
     "mic": "",
     "wake_threshold": 0.5,
     "follow_up_s": 8,
@@ -81,15 +71,19 @@ _VIRTUAL = re.compile(
 def load_settings() -> dict:
     try:
         s = {**_DEFAULTS, **json.loads(SETTINGS.read_text(encoding="utf-8"))}
+        # Older builds persisted listening=True even without an explicit choice.
+        s["listening"] = False
         s.pop("private_voice", None)
         s.pop("voice", None)
         return s
-    except (OSError, ValueError):
+    except (OSError, ValueError, TypeError):
         return dict(_DEFAULTS)
 
 
 def save_settings(s: dict) -> None:
-    SETTINGS.write_text(json.dumps(s, indent=1), encoding="utf-8")
+    SETTINGS.write_text(
+        json.dumps({**s, "listening": False}, indent=1), encoding="utf-8"
+    )
 
 
 def load_env() -> None:
@@ -480,11 +474,18 @@ class Ears:
 
         # No ready-made offline "Ultron" detector exists, so a tiny Whisper model checks the
         # first moment of every burst of speech (~0.3 s on an idle CPU), then base.en hears the rest.
-        wake = WhisperModel("tiny.en", device="cpu", compute_type="int8", cpu_threads=2)
+        wake = WhisperModel(
+            "tiny.en",
+            device="cpu",
+            compute_type="int8",
+            cpu_threads=2,
+            local_files_only=True,
+        )
         stt = WhisperModel(
             os.environ.get("ULTRON_DESKTOP_STT", "base.en"),
             device="cpu",
             compute_type="int8",
+            local_files_only=True,
         )
         return wake, stt
 
@@ -502,15 +503,44 @@ class Ears:
         log.debug("Wake detected: %s", hit)
         return hit
 
-    def run(self) -> None:
-        import sounddevice as sd
+    def active(self) -> bool:
+        return (
+            self.app.s["listening"] is True
+            and not self.app.done
+            and not self.app.hud_listening
+            and not self.restart.is_set()
+        )
 
-        wake, stt = self._models()
-        log.info("Ears ready")
-        voice_id.ensure_model()  # first start: fetch it now, for the voice setup
-        while True:
+    def run(self) -> None:
+        models = None
+        while not self.app.done:
             self.restart.clear()
+            if not self.active():
+                self.app.set_state("paused")
+                self.restart.wait(timeout=0.5)
+                continue
+            if models is None:
+                try:
+                    models = self._models()
+                except Exception as exc:
+                    log.warning(
+                        "Local speech models unavailable (%s)", type(exc).__name__
+                    )
+                    self.app.s["listening"] = False
+                    if self.app.icon is not None:
+                        self.app.icon.update_menu()
+                        self.app.icon.notify(
+                            "Check the cached Whisper models before enabling listening.",
+                            "KIM microphone off",
+                        )
+                    continue
+            if not self.active():
+                continue
+            import sounddevice as sd
+
             dev = pick_mic(self.app.s["mic"])
+            if not self.active():
+                continue
             try:
                 with sd.InputStream(
                     samplerate=SR,
@@ -525,7 +555,7 @@ class Ears:
                         if dev is not None
                         else "default mic",
                     )
-                    self._loop(stream, wake, stt)
+                    self._loop(stream, *models)
             except Exception:
                 log.warning("Microphone error; retrying in 5 s", exc_info=True)
                 self.app.set_state("error")
@@ -546,11 +576,10 @@ class Ears:
         # The 0.4 s before the trigger: the soft start of "Ul-tron" is under the
         # loudness bar, and Whisper hears nothing without it.
         pre: collections.deque = collections.deque(maxlen=5)
-        while not self.restart.is_set():
+        while self.active():
             chunk = stream.read(CHUNK)[0][:, 0]
-            if not s["listening"] or self.app.hud_listening:
-                self.app.set_state("paused")
-                continue
+            if not self.active():
+                return
             level = float(np.sqrt(np.mean(chunk.astype(np.float32) ** 2)))
             follow = (
                 not mouth.speaking
@@ -570,7 +599,11 @@ class Ears:
                 # Up to 1.6 s, or until 0.48 s of silence. Staying in needs a lower bar than
                 # getting in: a quiet laptop mic dips below the trigger level mid-word.
                 while len(frames) < 20 and quiet < 6:
+                    if not self.active():
+                        return
                     c = stream.read(CHUNK)[0][:, 0]
+                    if not self.active():
+                        return
                     frames.append(c)
                     lv = float(np.sqrt(np.mean(c.astype(np.float32) ** 2)))
                     peak = max(peak, lv)
@@ -587,7 +620,13 @@ class Ears:
                 )
                 frames = [*pre, *frames]
                 pre.clear()
-                if self.is_wake(wake, audio) and voice_id.is_owner(audio):
+                if (
+                    self.is_wake(wake, audio)
+                    and self.active()
+                    and voice_id.is_owner(audio)
+                ):
+                    if not self.active():
+                        return
                     if mouth.speaking:
                         self.app.brain.cancel()
                     mouth.stop()
@@ -605,7 +644,11 @@ class Ears:
         start = last_voice = time.time()
         voiced = bool(frames)
         while time.time() - start < 20:
+            if not self.active():
+                return
             chunk = stream.read(CHUNK)[0][:, 0]
+            if not self.active():
+                return
             frames.append(chunk)
             if float(np.sqrt(np.mean(chunk.astype(np.float32) ** 2))) > max(
                 noise * 2.5, 400
@@ -631,6 +674,8 @@ class Ears:
             initial_prompt=_STT_HINTS,
         )
         text = " ".join(seg.text for seg in segs).strip()
+        if not self.active():
+            return
         text = _WAKE_PREFIX.sub("", text).strip()
         if not text or _HALLUCINATION.match(text):
             if wake_word:
@@ -639,6 +684,13 @@ class Ears:
             return
         if not voice_id.is_owner(audio):
             log.info("Ignored: not the owner's voice")
+            return
+        if not self.active():
+            return
+        if re.fullmatch(
+            r"(?:stop listening|turn off (?:the )?(?:mic|microphone))[.!?]*", text, re.I
+        ):
+            self.app.set_listening(False)
             return
         if _LEARN.search(text):
             open_hud()
@@ -651,7 +703,14 @@ class Ears:
             self.app.conversing = False
             return
         self.app.conversing = True
-        threading.Thread(target=self.app.brain.ask, args=(text,), daemon=True).start()
+
+        session = self.app.brain.conversation_id
+
+        def respond() -> None:
+            if self.active() and session == self.app.brain.conversation_id:
+                self.app.brain.ask(text)
+
+        threading.Thread(target=respond, daemon=True).start()
 
 
 # -- HUD window + floating widget ------------------------------------------------------------------
@@ -924,7 +983,10 @@ class UltronApp:
                 d = httpx.get(
                     f"{API}/v1/ultron/events", params={"client": "desktop"}, timeout=5
                 ).json()
-                self.hud_listening = bool(d.get("hud_listening"))
+                hud = bool(d.get("hud_listening"))
+                if hud != self.hud_listening:
+                    self.hud_listening = hud
+                    self.ears.restart.set()
                 for ev in d.get("events", []):
                     if (
                         time.time() - ev.get("ts", 0) < 600
@@ -947,15 +1009,15 @@ class UltronApp:
                 pass
             time.sleep(4)
 
-    def _toggle(self, key: str):
-        def fn(_icon, _item):
-            self.s[key] = not self.s[key]
-            save_settings(self.s)
-            if key == "listening" and not self.s[key]:
-                self.mouth.stop()
-                self.brain.cancel()
-
-        return fn
+    def set_listening(self, enabled: bool) -> None:
+        self.s["listening"] = enabled
+        self.ears.restart.set()
+        if not enabled:
+            self.conversing = False
+            self.mouth.stop()
+            self.brain.cancel()
+        if self.icon is not None:
+            self.icon.update_menu()
 
     def _set_mic(self, name: str):
         def fn(_icon, _item):
@@ -986,8 +1048,8 @@ class UltronApp:
                 checked=lambda _i: self.s.get("widget", True),
             ),
             Item(
-                'Listening ("Hey Kim")',
-                self._toggle("listening"),
+                'Listen for "Hey Kim" this session',
+                lambda *_: self.set_listening(not self.s["listening"]),
                 checked=lambda _i: self.s["listening"],
             ),
             Item("Microphone", pystray.Menu(*mics)),
@@ -1005,9 +1067,10 @@ class UltronApp:
         save_settings(self.s)
 
     def quit(self, icon, _item) -> None:
+        self.done = True
+        self.ears.restart.set()
         self.mouth.stop()
         stop_services()
-        self.done = True
         icon.stop()
 
     def _boot(self) -> None:

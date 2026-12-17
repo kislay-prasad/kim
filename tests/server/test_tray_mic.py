@@ -1,0 +1,133 @@
+"""Simulated PortAudio, model and tray events. No microphone or model downloads."""
+
+import json
+import sys
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+import numpy as np
+import pytest
+
+from ultron import ultron_desktop as desktop
+
+
+@pytest.fixture
+def tray(monkeypatch, tmp_path):
+    monkeypatch.setattr(desktop, "SETTINGS", tmp_path / "settings.json")
+    app = desktop.UltronApp.__new__(desktop.UltronApp)
+    app.s = desktop.load_settings()
+    app.hud_listening = app.conversing = app.done = False
+    app.mouth = MagicMock()
+    app.brain = MagicMock()
+    app.icon = MagicMock()
+    app.ears = desktop.Ears(app)
+    app.set_state = MagicMock()
+    return app
+
+
+def test_mic_requires_session_consent_even_with_legacy_preferences(tray):
+    assert not tray.ears.active()
+    desktop.SETTINGS.write_text('{"listening": true, "mic": "headset"}')
+    assert desktop.load_settings()["listening"] is False
+    assert desktop.load_settings()["mic"] == "headset"
+    tray.set_listening(True)
+    desktop.save_settings(tray.s)
+    assert tray.s["listening"]
+    assert json.loads(desktop.SETTINGS.read_text())["listening"] is False
+    tray.set_listening(False)
+    tray.brain.cancel.assert_called_once()
+    tray.mouth.stop.assert_called_once()
+
+
+def test_inactive_tray_opens_no_device_or_models(tray, monkeypatch):
+    device = MagicMock()
+    monkeypatch.setitem(sys.modules, "sounddevice", device)
+    tray.ears._models = MagicMock()
+    tray.ears.restart.wait = lambda timeout: setattr(tray, "done", True)
+    tray.ears.run()
+    tray.ears._models.assert_not_called()
+    device.InputStream.assert_not_called()
+
+
+@pytest.mark.parametrize("reason", ["muted", "hud", "quit", "device"])
+def test_capture_context_exits_after_interruption(tray, monkeypatch, reason):
+    tray.set_listening(True)
+    device = MagicMock()
+    monkeypatch.setitem(sys.modules, "sounddevice", device)
+    monkeypatch.setattr(desktop, "pick_mic", lambda _: None)
+    stream = device.InputStream.return_value
+    tray.ears._models = MagicMock(return_value=(MagicMock(), MagicMock()))
+    wake = MagicMock()
+    tray.ears.is_wake = wake
+
+    def read(size):
+        if reason == "muted":
+            tray.set_listening(False)
+        elif reason == "hud":
+            tray.hud_listening = True
+        elif reason == "quit":
+            tray.done = True
+        else:
+            tray.ears.restart.set()
+        return np.full((size, 1), 30000, dtype=np.int16), False
+
+    def close(*args):
+        tray.done = True
+        return False
+
+    stream.__enter__.return_value.read.side_effect = read
+    stream.__exit__.side_effect = close
+    tray.ears.run()
+    stream.__exit__.assert_called_once_with(None, None, None)
+    stream.__enter__.return_value.read.assert_called_once()
+    wake.assert_not_called()
+    tray.brain.ask.assert_not_called()
+
+
+def test_models_are_cache_only_and_missing_assets_keep_device_closed(tray, monkeypatch):
+    model = MagicMock()
+    device = MagicMock()
+    monkeypatch.setitem(sys.modules, "sounddevice", device)
+    monkeypatch.setitem(
+        sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=model)
+    )
+    tray.ears._models()
+    assert model.call_count == 2
+    assert all(c.kwargs["local_files_only"] for c in model.call_args_list)
+    model.side_effect = OSError("no model")
+    tray.set_listening(True)
+    tray.ears.restart.wait = lambda timeout: setattr(tray, "done", True)
+    tray.ears.run()
+    assert not tray.s["listening"]
+    tray.icon.notify.assert_called_once()
+    device.InputStream.assert_not_called()
+
+
+@pytest.mark.parametrize("phrase", ["Hey Kim, stop listening.", "Turn off the mic"])
+def test_voice_pause_is_local_and_cancels_session(tray, monkeypatch, phrase):
+    tray.s.update(listening=True, pause_s=-1)
+    stream = MagicMock()
+    stream.read.return_value = np.full((100, 1), 1000, dtype=np.int16), False
+    stt = MagicMock()
+    stt.transcribe.return_value = ([SimpleNamespace(text=phrase)], None)
+    monkeypatch.setattr(desktop.voice_id, "is_owner", lambda _: True)
+    tray.ears._hear(stream, stt, [], 0, wake_word=True)
+    assert not tray.s["listening"]
+    tray.brain.cancel.assert_called_once()
+    tray.brain.ask.assert_not_called()
+
+
+def test_hud_takeover_during_transcription_drops_result(tray, monkeypatch):
+    tray.s.update(listening=True, pause_s=-1)
+    stream = MagicMock()
+    stream.read.return_value = np.full((100, 1), 1000, dtype=np.int16), False
+
+    def transcribe(*args, **kwargs):
+        tray.hud_listening = True
+        return [SimpleNamespace(text="learn my voice")], None
+
+    owner = MagicMock()
+    monkeypatch.setattr(desktop.voice_id, "is_owner", owner)
+    tray.ears._hear(stream, SimpleNamespace(transcribe=transcribe), [], 0, True)
+    owner.assert_not_called()
+    tray.brain.ask.assert_not_called()
