@@ -54,7 +54,7 @@ def test_capture_context_exits_after_interruption(tray, monkeypatch, reason):
     tray.set_listening(True)
     device = MagicMock()
     monkeypatch.setitem(sys.modules, "sounddevice", device)
-    monkeypatch.setattr(desktop, "pick_mic", lambda _: None)
+    monkeypatch.setattr(desktop, "pick_mic", lambda _: 0)
     stream = device.InputStream.return_value
     tray.ears._models = MagicMock(return_value=(MagicMock(), MagicMock()))
     wake = MagicMock()
@@ -78,6 +78,7 @@ def test_capture_context_exits_after_interruption(tray, monkeypatch, reason):
     stream.__enter__.return_value.read.side_effect = read
     stream.__exit__.side_effect = close
     tray.ears.run()
+    assert device.InputStream.call_args.kwargs["device"] == 0
     stream.__exit__.assert_called_once_with(None, None, None)
     stream.__enter__.return_value.read.assert_called_once()
     wake.assert_not_called()
@@ -131,3 +132,103 @@ def test_hud_takeover_during_transcription_drops_result(tray, monkeypatch):
     tray.ears._hear(stream, SimpleNamespace(transcribe=transcribe), [], 0, True)
     owner.assert_not_called()
     tray.brain.ask.assert_not_called()
+
+
+@pytest.fixture
+def devices(monkeypatch):
+    backend = MagicMock()
+    backend.default.device = (0, 0)
+    backend.query_hostapis.return_value = [{"name": "MME"}, {"name": "WASAPI"}]
+    inventory = [
+        {"name": "Laptop", "max_input_channels": 1, "hostapi": 0},
+        {"name": "USB Headset", "max_input_channels": 1, "hostapi": 0},
+        {"name": "USB Headset", "max_input_channels": 1, "hostapi": 1},
+        {"name": "Stereo Mix", "max_input_channels": 1, "hostapi": 0},
+        {"name": "Speaker", "max_input_channels": 0, "hostapi": 0},
+    ]
+    backend.query_devices.side_effect = lambda i=None: (
+        inventory if i is None else inventory[i]
+    )
+    monkeypatch.setitem(sys.modules, "sounddevice", backend)
+    return backend, inventory
+
+
+def test_input_selection_requires_unique_exact_physical_name(devices):
+    backend, inventory = devices
+    assert desktop.list_mics() == ["Laptop", "USB Headset"]
+    assert desktop.pick_mic("usb headset") == 1
+    assert desktop.pick_mic("") == 0
+    for unavailable in ("USB", "Headset", "Other", "Stereo Mix", "Speaker"):
+        assert desktop.pick_mic(unavailable) is None
+    inventory.append(dict(inventory[1], name="usb headset"))
+    assert desktop.pick_mic("USB Headset") is None
+    assert desktop.list_mics() == ["Laptop"]
+    for index in (None, -1, 3, 4):
+        backend.default.device = (index, 0)
+        assert desktop.pick_mic("") is None
+
+
+@pytest.mark.parametrize(
+    "reason", ["removed", "no MME", "inventory", "switched", "open"]
+)
+def test_lost_input_pauses_and_cancels_instead_of_using_default(
+    tray, devices, monkeypatch, reason, caplog
+):
+    backend, inventory = devices
+    tray.s.update(mic="USB Headset", listening=True)
+    tray.ears._models = MagicMock(return_value=(MagicMock(), MagicMock()))
+    tray.ears.restart.wait = lambda timeout: setattr(tray, "done", True)
+    monkeypatch.setattr(desktop.time, "sleep", lambda _: None)
+    stream = backend.InputStream.return_value
+    if reason == "removed":
+        inventory[1]["name"] = "USB Headset Plus"
+    elif reason == "no MME":
+        backend.query_hostapis.return_value = []
+    elif reason == "inventory":
+        backend.query_devices.side_effect = OSError("private microphone name")
+        assert desktop.list_mics() == []
+    elif reason == "switched":
+
+        def replace():
+            inventory[1]["name"] = "Other"
+            return stream
+
+        stream.__enter__.side_effect = replace
+    else:
+        backend.InputStream.side_effect = OSError("private microphone name")
+    tray.ears.run()
+    assert not tray.s["listening"]
+    tray.icon.notify.assert_called_once()
+    tray.brain.cancel.assert_called_once()
+    tray.mouth.stop.assert_called_once()
+    tray.brain.ask.assert_not_called()
+    stream.read.assert_not_called()
+    if reason in {"switched", "open"}:
+        assert backend.InputStream.call_count == 1
+        assert backend.InputStream.call_args.kwargs["device"] == 1
+        if reason == "switched":
+            stream.__exit__.assert_called_once()
+    else:
+        backend.InputStream.assert_not_called()
+    assert "private microphone name" not in caplog.text
+
+
+def test_changing_input_requires_fresh_listening_consent(tray):
+    tray.set_listening(True)
+    tray._set_mic("Desk microphone")(None, None)
+    assert not tray.s["listening"]
+    tray.brain.cancel.assert_called_once()
+    assert desktop.load_settings()["mic"] == "Desk microphone"
+
+
+def test_audio_driver_failure_cannot_block_stop(tray, devices, caplog):
+    backend, _ = devices
+    backend.stop.side_effect = OSError("private device")
+    tray.mouth = desktop.Mouth.__new__(desktop.Mouth)
+    tray.mouth.gen = 1
+    tray.mouth._sapi = MagicMock()
+    tray.set_listening(False)
+    assert tray.mouth.gen == 2
+    tray.mouth._sapi.Speak.assert_called_once_with("", 3)
+    tray.brain.cancel.assert_called_once()
+    assert "private device" not in caplog.text
