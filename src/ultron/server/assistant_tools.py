@@ -137,6 +137,7 @@ NAMES = {t["function"]["name"] for t in TOOLS} | {
     "local_files",
     "local_notifications",
     "local_activity",
+    "local_connectivity",
     "local_calendar",
     "reset_voice",
 }
@@ -340,6 +341,10 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         from ultron.server import voice_calendar
 
         return voice_calendar.prepare(said)
+    if name == "local_connectivity":
+        from ultron.server import voice_diagnostics
+
+        return voice_diagnostics.connectivity()
     if name == "local_activity":
         from ultron.server import app_tracker
 

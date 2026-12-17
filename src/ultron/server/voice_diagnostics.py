@@ -53,3 +53,50 @@ def report(url: str, model: str) -> dict[str, str]:
         if key_present
         else "Optional Gemini key absent.",
     }
+
+
+def _connection() -> tuple[int, bool, int | None]:
+    """Use Windows' existing connection state without reading network names."""
+    from winrt.windows.networking.connectivity import NetworkInformation
+
+    profile = NetworkInformation.get_internet_connection_profile()
+    if profile is None:
+        profile = max(
+            NetworkInformation.get_connection_profiles(),
+            key=lambda item: int(item.get_network_connectivity_level()),
+            default=None,
+        )
+    if profile is None:
+        return 0, False, None
+    level = int(profile.get_network_connectivity_level())
+    wireless = profile.is_wlan_connection_profile
+    bars = None
+    if wireless and level:
+        try:
+            bars = profile.get_signal_bars()
+        except (AttributeError, OSError, RuntimeError):
+            pass
+    return level, wireless, bars
+
+
+def connectivity() -> str:
+    try:
+        level, wireless, bars = _connection()
+    except (ImportError, OSError, AttributeError, RuntimeError, TypeError, ValueError):
+        return "Connection status unavailable. Check Windows network settings."
+    if level == 0:
+        return "Windows reports no connection. Check Wi-Fi, airplane mode or Ethernet."
+    status = {
+        1: "Windows sees a local network without internet access.",
+        2: "Windows reports limited internet access. Check for a sign-in prompt.",
+        3: "Windows reports internet access.",
+    }.get(level, "Windows could not classify this connection.")
+    if wireless:
+        status += " The active connection uses Wi-Fi."
+        if bars is not None and 0 <= bars <= 5:
+            status += f" Signal strength is {bars} of 5 bars."
+            if bars <= 2:
+                status += " Weak signal may cause slowdowns. Try moving closer."
+    else:
+        status += " This connection is not Wi-Fi."
+    return status + " DNS and actual download speed were not tested."

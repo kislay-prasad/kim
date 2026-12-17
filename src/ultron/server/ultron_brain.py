@@ -459,6 +459,7 @@ def _run_tool(conv: str, name: str, args: dict[str, Any], said: str = "") -> str
             "local_notifications",
             "highlight_control",
             "local_activity",
+            "local_connectivity",
             "local_calendar",
             "calendar_events",
             "add_calendar_event",
@@ -638,6 +639,7 @@ def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
                 "local_notifications",
                 "highlight_control",
                 "local_activity",
+                "local_connectivity",
                 "local_calendar",
                 "calendar_events",
                 "add_calendar_event",
@@ -799,7 +801,14 @@ _NUMBERS = dict(
 def _personal_command(conv: str, text: str) -> str | None:
     """Handle common requests locally through the existing tool and approval path."""
     args: dict[str, Any] = {}
-    if voice_calendar.requested(text):
+    if re.fullmatch(
+        r"(?:check|diagnose) (?:my )?(?:internet|wi[ -]?fi|network)(?: connection)?"
+        r"|(?:am i online|why is (?:my |the )?(?:internet|wi[ -]?fi) (?:slow|down|not working))",
+        text,
+        re.I,
+    ):
+        name = "local_connectivity"
+    elif voice_calendar.requested(text):
         name = "local_calendar"
     elif app_tracker.requested(text):
         name = "local_activity"
@@ -881,6 +890,7 @@ def _personal_command(conv: str, text: str) -> str | None:
         "local_notifications",
         "highlight_control",
         "local_activity",
+        "local_connectivity",
         "local_calendar",
         "calendar_events",
         "add_calendar_event",

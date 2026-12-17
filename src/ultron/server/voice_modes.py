@@ -34,7 +34,7 @@ MODES = {
     "developer": Mode(
         "Use precise technical language. Separate observations from hypotheses.",
         "Try checking your laptop health.",
-        frozenset({"system_status"}),
+        frozenset({"system_status", "local_connectivity"}),
     ),
     "researcher": Mode(
         "Explain evidence and uncertainties. Never invent a citation.",
