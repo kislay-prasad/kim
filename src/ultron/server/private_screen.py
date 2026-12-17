@@ -119,6 +119,8 @@ def execute(args: dict[str, Any]) -> str:
             answer = result.json()["message"]["content"]
             if isinstance(answer, str) and answer.strip():
                 return redact(answer.strip()).replace("\x1e", " ")[:3000]
+    except voice_ollama.MemoryPressure as exc:
+        return f"{exc} No screen was captured."
     except voice_ollama.ModelBusy:
         return "The local model is busy. No screen was captured. Ask again later."
     except (ImportError, OSError, httpx.HTTPError, ValueError, TypeError, KeyError):

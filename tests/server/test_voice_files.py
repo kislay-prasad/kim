@@ -1237,3 +1237,17 @@ def test_wallpaper_stop_prevents_save(home, monkeypatch):
     assert say("draw a midnight wallpaper")[1]
     say("yes")
     assert not list(folder.iterdir())
+
+
+def test_low_memory_blocks_approved_local_research(home, monkeypatch):
+    from ultron.server import voice_ollama
+
+    say, _, _ = home
+    client = Mock(side_effect=AssertionError("unexpected Ollama request"))
+    monkeypatch.setattr(voice_ollama.httpx, "Client", client)
+    monkeypatch.setattr(voice_ollama, "_available_ram", lambda: 0)
+    say("find txt files in Documents")
+    assert say("make a local research brief from file one")[1]
+    text, pending = say("yes")
+    assert "RAM" in text and not pending
+    client.assert_not_called()

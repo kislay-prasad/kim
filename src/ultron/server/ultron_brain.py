@@ -1315,6 +1315,9 @@ def _turn(
             else:
                 yield {"type": "error"}
                 yield "Ollama returned no text."
+        except voice_ollama.MemoryPressure as exc:
+            yield {"type": "error"}
+            yield str(exc)
         except voice_ollama.ModelBusy:
             yield {"type": "error"}
             yield "The local model is busy. Try again when the current task finishes."

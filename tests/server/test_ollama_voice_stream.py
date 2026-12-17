@@ -127,3 +127,26 @@ def test_cancelled_chat_takes_no_slot_and_sends_no_data(ollama):
     with voice_ollama.reserve_model():
         assert not list(voice_ollama.stream(MESSAGES, URL, "demo", stopped))
     assert not requests
+
+
+@pytest.mark.parametrize("amount", [0, 2 * 1024**3 - 1, -1, None])
+def test_memory_floor_blocks_requests_and_releases_slot(ollama, monkeypatch, amount):
+    requests, _, _ = ollama
+    monkeypatch.setattr(voice_ollama, "_available_ram", lambda: amount)
+    events = list(ultron_brain.reply_events("pressure", MESSAGES, local_model="demo"))
+    assert events[0] == {"type": "error"}
+    assert "RAM" in events[1] and "private" not in events[1]
+    assert not requests
+    monkeypatch.setattr(voice_ollama, "_available_ram", lambda: 2 * 1024**3)
+    assert "Part two" in ultron_brain.reply("pressure", MESSAGES, local_model="demo")[0]
+    assert len(requests) == 2
+
+
+def test_unknown_capacity_does_not_leak_system_errors(ollama, monkeypatch):
+    def broken():
+        raise OSError("private device information")
+
+    monkeypatch.setattr(voice_ollama, "_available_ram", broken)
+    text, pending = ultron_brain.reply("unknown", MESSAGES, local_model="demo")
+    assert "check available RAM" in text and "private" not in text
+    assert not pending and not ollama[0]
