@@ -124,6 +124,13 @@ def db() -> sqlite3.Connection:
         CREATE TABLE IF NOT EXISTS reminder_notices (
             id INTEGER PRIMARY KEY, reminder INTEGER NOT NULL, ts REAL NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS reminder_receipts (
+            notice INTEGER PRIMARY KEY, receipt TEXT NOT NULL UNIQUE, expires REAL NOT NULL
+        );
+        CREATE TRIGGER IF NOT EXISTS clear_reminder_receipt AFTER DELETE ON reminder_notices
+        BEGIN
+            DELETE FROM reminder_receipts WHERE notice=OLD.id;
+        END;
         CREATE TABLE IF NOT EXISTS voice_workflows (
             id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE UNIQUE,
             revision INTEGER DEFAULT 0, commands TEXT NOT NULL

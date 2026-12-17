@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+import secrets
+import time
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -137,12 +139,62 @@ def collect_due(now: datetime) -> None:
             )
 
 
+_LEASE_SECONDS = 60
+
+
+def claim_notices() -> list[dict[str, Any]]:
+    """Reserve one queued reminder for a local client until it confirms receipt."""
+    with _lock, db() as con:
+        con.execute("BEGIN IMMEDIATE")
+        now = time.time()
+        # A backward wall-clock adjustment must not strand a lease for hours.
+        con.execute(
+            "DELETE FROM reminder_receipts WHERE expires<=? OR expires>?",
+            (now, now + _LEASE_SECONDS),
+        )
+        row = con.execute(
+            "SELECT n.id,r.text,n.ts FROM reminder_notices n JOIN reminders r "
+            "ON n.reminder=r.id WHERE NOT EXISTS (SELECT 1 FROM reminder_receipts) "
+            "ORDER BY n.id LIMIT 1"
+        ).fetchone()
+        if not row:
+            return []
+        receipt = secrets.token_hex(24)
+        con.execute(
+            "INSERT INTO reminder_receipts(notice,receipt,expires) VALUES (?,?,?)",
+            (row[0], receipt, now + _LEASE_SECONDS),
+        )
+        return [
+            {
+                "kind": "reminder",
+                "text": f"Reminder: {row[1]}",
+                "ts": row[2],
+                "receipt": receipt,
+            }
+        ]
+
+
+def acknowledge(receipt: str) -> bool:
+    with _lock, db() as con:
+        now = time.time()
+        return bool(
+            con.execute(
+                "DELETE FROM reminder_notices WHERE id IN ("
+                "SELECT notice FROM reminder_receipts WHERE receipt=? "
+                "AND expires>? AND expires<=?)",
+                (receipt, now, now + _LEASE_SECONDS),
+            ).rowcount
+        )
+
+
 def take_notices() -> list[dict[str, Any]]:
     with _lock, db() as con:
         con.execute("BEGIN IMMEDIATE")
         rows = con.execute(
             "SELECT n.id,r.text,n.ts FROM reminder_notices n JOIN reminders r "
-            "ON n.reminder=r.id ORDER BY n.id LIMIT 50"
+            "ON n.reminder=r.id WHERE n.id NOT IN "
+            "(SELECT notice FROM reminder_receipts) "
+            "ORDER BY n.id LIMIT 50"
         ).fetchall()
         con.executemany(
             "DELETE FROM reminder_notices WHERE id=?", [(row[0],) for row in rows]
