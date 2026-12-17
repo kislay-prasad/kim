@@ -36,6 +36,7 @@ from ultron.server import (
     private_screen,
     reminder_schedule,
     saved_workspaces,
+    social_drafts,
     voice_backups,
     voice_calendar,
     voice_clipboard,
@@ -473,6 +474,7 @@ def _run_tool(conv: str, name: str, args: dict[str, Any], said: str = "") -> str
             "local_activity",
             "local_connectivity",
             "local_calendar",
+            "social_draft",
             "calendar_events",
             "add_calendar_event",
             "reset_voice",
@@ -634,9 +636,10 @@ def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
             if mod is None:
                 return "That action is disabled."
             try:
-                if draft["action"] == "sentinel_mode" and not voice_modes.allows(
-                    conv, "sentinel_mode"
-                ):
+                if draft["action"] in {
+                    "sentinel_mode",
+                    "social_draft",
+                } and not voice_modes.allows(conv, draft["action"]):
                     return voice_modes.DENIED
                 if flow := draft.get("workflow"):
                     if (
@@ -681,6 +684,7 @@ def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
                 "local_activity",
                 "local_connectivity",
                 "local_calendar",
+                "social_draft",
                 "calendar_events",
                 "add_calendar_event",
                 "reset_voice",
@@ -987,16 +991,24 @@ def _personal_command(conv: str, text: str) -> str | None:
         return "I couldn't read that information locally."
 
 
-def _instant(conv: str, said: str) -> str | None:
-    # Keep payload words like "please" and "sir" intact for the approval read-back.
-    command = re.sub(
-        r"^(?:(?:hey|hi) +)?(?:kim|ultron)\b[ ,]*|^please +",
+def _command_text(said: str) -> str:
+    return re.sub(
+        r"^(?:(?:(?:hey|hi) +)?(?:kim|ultron)\b[ ,]*)?(?:please +)?",
         "",
         said.strip(),
         flags=re.I,
     )
+
+
+def _instant(conv: str, said: str) -> str | None:
+    command = _command_text(said)
     if response := voice_modes.command(conv, command.rstrip("?.!")):
         return response
+    if social_drafts.requested(command):
+        if not voice_modes.allows(conv, "social_draft"):
+            return voice_modes.DENIED
+        result = _run_tool(conv, "social_draft", {}, command)
+        return _announce(_DRAFTS[conv]) if conv in _DRAFTS else result
     personal = _personal_command(conv, command.rstrip("?.!"))
     if personal is not None:
         return personal
@@ -1039,6 +1051,8 @@ _HEARD_FIXES = [
 
 
 def _fix_heard(text: str) -> str:
+    if social_drafts.requested(_command_text(text)):
+        return text
     for pat, good in _HEARD_FIXES:
         text = pat.sub(good, text)
     return text

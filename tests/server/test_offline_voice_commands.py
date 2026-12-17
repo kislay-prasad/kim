@@ -346,3 +346,75 @@ def test_appearance_requires_confirmation_and_rechecks_setting(
     assert say("yes")[0] == ultron_brain.voice_modes.DENIED
     assert sentinel_mode.look() == "orb"
     assert ultron_brain._instant("voice-test", "please draw a face") is None
+
+
+def test_local_posts_require_approval_and_keep_content_private(say):
+    body = "Centennial mode is here!"
+    command = "Hey Kim, please draft a post saying " + body
+    prompt, pending = say(command)
+    assert pending and body in prompt
+    say("cancel")
+    assert say("List social posts.")[1]
+    assert "No local posts" in say("yes")[0]
+    assert say(command)[1]
+    assert "Saved local post 1" in say("yes")[0]
+    assert say("read post 1")[1]
+    assert body in say("yes")[0]
+    assert body not in str(ultron_safety.recent_actions())
+    for cmd in ("publish post 1", "send post 1"):
+        assert "Publishing is off" in say(cmd)[0]
+    assert not say("draft a post saying password: example")[1]
+    assert not say("draft a post saying " + "x" * 281)[1]
+    assert say("delete post 1")[1]
+    say("no")
+    assert say("delete post 1")[1]
+    assert "deleted" in say("yes")[0]
+    assert not say("read post 1")[1]
+
+
+def test_post_queue_due_once_and_no_automatic_publish(say, monkeypatch):
+    from types import SimpleNamespace
+
+    from ultron.server import social_drafts
+
+    now = 1752000000
+    monkeypatch.setattr(social_drafts, "time", SimpleNamespace(time=lambda: now))
+    assert say("draft a post saying private announcement")[1]
+    say("yes")
+    assert not say("schedule post 1 in 169 hours")[1]
+    cmd = "schedule post 1 for review in 30 minutes"
+    assert say(cmd)[1]
+    say("cancel")
+    assert not social_drafts.take_reviews()
+    assert say(cmd)[1]
+    say("yes")
+    now += 1799
+    assert not social_drafts.take_reviews()
+    now += 1
+    assert social_drafts.take_reviews() == [
+        {
+            "kind": "reminder",
+            "text": "Post 1 is ready for review. Nothing published.",
+            "ts": now,
+        }
+    ]
+    assert not social_drafts.take_reviews()
+    assert say("read post 1")[1]
+    assert "private announcement" in say("yes")[0]
+
+
+def test_edit_invalidates_pending_post_and_clears_reminder(say):
+    from ultron.server import social_drafts
+
+    assert say("draft a post saying first")[1]
+    say("yes")
+    assert say("schedule post 1 in 1 hour")[1]
+    say("yes")
+    stale = social_drafts.prepare("delete post 1")
+    assert say("edit post 1 to second!")[1]
+    say("yes")
+    assert "changed" in social_drafts.execute(stale["args"])
+    assert say("list social posts")[1]
+    assert "unscheduled" in say("yes")[0]
+    assert say("read post 1")[1]
+    assert "second!" in say("yes")[0]
