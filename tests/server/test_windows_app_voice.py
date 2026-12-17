@@ -151,3 +151,66 @@ def test_layout_reports_partial_failure(layout):
     change.side_effect = [True, False]
     assert say("Put VS Code on the left and Edge on the right")[1]
     assert "Verified 1 of 2" in say("yes")[0]
+
+
+@pytest.fixture
+def workspace(layout, monkeypatch):
+    from ultron.server import saved_workspaces, window_layout
+
+    monkeypatch.setattr(
+        ultron_brain, "_modules", lambda: (window_layout, saved_workspaces)
+    )
+    return layout
+
+
+def test_local_setup_lifecycle_no_implicit_replay(workspace):
+    say, items, change, _ = workspace
+    command = "Save my GEPER setup with VS Code on the left and Edge on the right"
+    assert say(command)[1]
+    say("cancel")
+    assert "No saved" in say("list setups")[0]
+    assert say(command)[1]
+    assert "saved" in say("yes")[0]
+    assert not say(command)[1]
+    assert "VS Code" in say("show my GEPER setup")[0]
+    assert "GEPER" in say("list my setups")[0]
+    assert say("restore my GEPER setup")[1]
+    say("cancel")
+    change.assert_not_called()
+    assert say("restore my GEPER setup")[1]
+    assert "arranged" in say("yes")[0]
+    assert change.call_count == 2
+    assert say("delete my GEPER setup")[1]
+    say("confirm")
+    assert not say("restore my GEPER setup")[1]
+    assert "GEPER" not in str(ultron_safety.recent_actions())
+
+
+def test_restore_only_opens_previewed_missing_app(workspace, monkeypatch):
+    say, items, change, _ = workspace
+    assert say("save my Atlas setup with VS Code on the left and Edge on the right")[1]
+    say("yes")
+    missing = items.pop()
+    launch = Mock(side_effect=lambda _: items.append(missing))
+    monkeypatch.setattr(windows_apps.os, "startfile", launch, raising=False)
+    preview, pending = say("restore Atlas setup")
+    assert pending and "Launch edge" in preview and "Launch vs code" not in preview
+    launch.assert_not_called()
+    assert "arranged" in say("yes")[0]
+    launch.assert_called_once_with("msedge")
+    assert change.call_count == 2
+
+
+def test_replay_declines_if_snapshot_or_running_windows_changed(workspace):
+    say, items, change, _ = workspace
+    assert say("save Atlas setup with VS Code on the left and Edge on the right")[1]
+    say("yes")
+    assert say("restore Atlas setup")[1]
+    edge = items.pop()
+    assert "changed" in say("yes")[0]
+    items.append(edge)
+    assert say("restore Atlas setup")[1]
+    with ultron_safety.db() as con:
+        con.execute("UPDATE workspaces SET lhs='notepad'")
+    assert "changed" in say("yes")[0]
+    change.assert_not_called()

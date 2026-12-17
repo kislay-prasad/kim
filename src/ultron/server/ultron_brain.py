@@ -35,6 +35,7 @@ from ultron.server import (
     goal_briefing,
     private_screen,
     reminder_schedule,
+    saved_workspaces,
     voice_backups,
     voice_calendar,
     voice_clipboard,
@@ -403,7 +404,7 @@ def _modules() -> tuple[Any, ...]:
         from ultron.server import desktop_control
 
         modules.insert(2, desktop_control)
-        modules.extend((voice_highlight, window_layout))
+        modules.extend((voice_highlight, window_layout, saved_workspaces))
     if _bugbounty_enabled():
         from ultron.server import bugbounty
 
@@ -464,6 +465,7 @@ def _run_tool(conv: str, name: str, args: dict[str, Any], said: str = "") -> str
             "local_notifications",
             "highlight_control",
             "window_layout",
+            "saved_workspace",
             "local_activity",
             "local_connectivity",
             "local_calendar",
@@ -633,6 +635,7 @@ def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
                     "local_backup",
                     "local_expenses",
                     "window_layout",
+                    "saved_workspace",
                 }:
                     args = {**args, "stop": _ACTIVE[conv]}
                 result = mod.execute(draft["action"], args)
@@ -654,6 +657,7 @@ def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
                 "local_notifications",
                 "highlight_control",
                 "window_layout",
+                "saved_workspace",
                 "local_activity",
                 "local_connectivity",
                 "local_calendar",
@@ -828,6 +832,10 @@ def _personal_command(conv: str, text: str) -> str | None:
         name = "local_calendar"
     elif app_tracker.requested(text):
         name = "local_activity"
+    elif saved_workspaces.requested(text):
+        if not desktop_control_enabled():
+            return "Windows desktop access is disabled."
+        name = "saved_workspace"
     elif window_layout.requested(text):
         if not desktop_control_enabled():
             return "Windows desktop access is disabled."
@@ -916,6 +924,7 @@ def _personal_command(conv: str, text: str) -> str | None:
         "local_notifications",
         "highlight_control",
         "window_layout",
+        "saved_workspace",
         "local_activity",
         "local_connectivity",
         "local_calendar",

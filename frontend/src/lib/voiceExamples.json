@@ -55,6 +55,11 @@
     "examples": ["Put VS Code on the left and Edge on the right", "Focus Notepad"]
   },
   {
+    "title": "Saved setups",
+    "hint": "Save two app names and their sides. Restoring previews any app launches and both positions. Tabs and files are excluded.",
+    "examples": ["Save my Atlas setup with VS Code on the left and Edge on the right", "List setups", "Show my Atlas setup", "Restore my Atlas setup", "Delete my Atlas setup"]
+  },
+  {
     "title": "Conversation",
     "hint": "Special modes restrict tools. Return to standard mode to use all available commands.",
     "examples": ["What mode am I in?", "Switch to secretary mode", "Switch to developer mode", "Switch to researcher mode", "Switch to companion mode", "Standard mode"]
