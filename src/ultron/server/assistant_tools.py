@@ -12,7 +12,7 @@ Safety (OWASP LLM01/LLM06, memory poisoning):
 - Files: only the user's own folders are searched, secret-looking files are
   never listed, only files from the last search can be opened, and opening a
   program/script or moving a file needs a yes.
-- Power actions (sleep/restart/shut down) need a yes; lock does not.
+- Power actions (sleep/restart/shut down) and locking the PC require confirmation.
 """
 
 from __future__ import annotations
@@ -104,7 +104,7 @@ TOOLS = [
     ),
     _fn(
         "morning_brief",
-        "Everything for a morning brief: weather, unread mail, today's calendar, reminders and top news.",
+        "Everything for a morning brief: weather, unread mail, reminders and top news.",
         {
             "city": {
                 "type": "string",
@@ -137,6 +137,7 @@ NAMES = {t["function"]["name"] for t in TOOLS} | {
     "local_files",
     "local_notifications",
     "local_activity",
+    "local_calendar",
     "reset_voice",
 }
 
@@ -335,6 +336,10 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             "action": "reset_voice",
             "args": {"version": version},
         }
+    if name == "local_calendar":
+        from ultron.server import voice_calendar
+
+        return voice_calendar.prepare(said)
     if name == "local_activity":
         from ultron.server import app_tracker
 
@@ -422,24 +427,34 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         return reminder_schedule.cancel_preview(said)
 
     if name == "calendar_events":
-        return _untrusted(
-            "the user's calendar (event titles may come from other people)",
-            calendar_events(args.get("day"), args.get("days") or 1),
-        )
+        day = _day(args.get("day")).isoformat()
+        days = min(max(int(args.get("days") or 1), 1), 7)
+        return {
+            "confirm": (
+                f"Read your connected Google calendar for {days} days from {day} "
+                "and speak event titles? Say yes or cancel."
+            ),
+            "action": name,
+            "args": {"day": day, "days": days},
+        }
 
     if name == "add_calendar_event":
-        title = str(args.get("title", "")).strip()[:150]
+        title = str(args.get("title", "")).strip()
         start = _parse_when(args.get("start"), None)
-        if not title or start is None:
-            return "I need a title and a start time (local 'YYYY-MM-DD HH:MM')."
-        end = start + timedelta(minutes=int(args.get("minutes") or 60))
-        fmt = "%Y%m%dT%H%M%S"
-        url = (
-            "https://calendar.google.com/calendar/render?action=TEMPLATE"
-            f"&text={quote(title)}&dates={start:{fmt}}/{end:{fmt}}"
-        )
-        webbrowser.open(url)
-        return f"I've opened '{title}' for {_nice(start)} in Google Calendar. Ask the user to click Save there."
+        minutes = args.get("minutes", 60)
+        if not title or len(title) > 150 or looks_secret(title) or not start:
+            return "Use a short non-sensitive event title and local start time."
+        if type(minutes) is not int or not 1 <= minutes <= 480:
+            return "Choose one to 480 minutes."
+        end = start + timedelta(minutes=minutes)
+        return {
+            "confirm": (
+                f"Send {title}, {start:%Y-%m-%d %H:%M} to {end:%Y-%m-%d %H:%M} "
+                "to Google Calendar in your browser as a draft? Say yes or cancel."
+            ),
+            "action": name,
+            "args": {"title": title, "start": start, "end": end},
+        }
 
     if name == "morning_brief":
         from ultron.server import ultron_brain
@@ -449,7 +464,6 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         parts = {
             "weather": (lambda: ultron_brain.get_weather(city)) if city else None,
             "email": lambda: ultron_brain.check_email(3),
-            "calendar": lambda: calendar_events("today"),
             "news": lambda: [
                 {"title": n.get("title"), "source": n.get("source")}
                 for n in __import__("ddgs")
@@ -471,7 +485,7 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             for r in run("list_reminders", {}, "")["reminders"]
             if r["when"].endswith("today")
         ]
-        return _untrusted("weather, inbox, calendar and news", brief)
+        return _untrusted("weather, inbox and news", brief)
 
     if name == "read_screen":
         return private_screen.preview(said)
@@ -636,6 +650,29 @@ def execute(action: str, args: dict[str, Any]) -> str:
         repeat = f", every {schedule[0]}" if schedule else ""
         return f"Reminder set for {_nice(when)}{repeat}: {text}"
 
+    if action == "local_calendar":
+        from ultron.server import voice_calendar
+
+        return voice_calendar.execute(args)
+    if action == "calendar_events":
+        rows = calendar_events(args["day"], args["days"])
+        return (
+            ". ".join(
+                f"{row['when']}, {row['title']}"
+                for row in rows[:10]
+                if not looks_secret(row["title"])
+            )
+            or "No readable Google Calendar events."
+        )
+    if action == "add_calendar_event":
+        url = (
+            "https://calendar.google.com/calendar/render?action=TEMPLATE"
+            f"&text={quote(args['title'], safe='')}"
+            f"&dates={args['start']:%Y%m%dT%H%M%S}/{args['end']:%Y%m%dT%H%M%S}"
+        )
+        if webbrowser.open(url):
+            return "Requested a Google Calendar draft. Review it before saving."
+        return "Could not open the calendar draft."
     if action == "local_activity":
         from ultron.server import app_tracker
 

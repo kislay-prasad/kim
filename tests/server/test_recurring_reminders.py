@@ -166,3 +166,60 @@ def test_windows_notification_projection_imports():
     assert NotificationKinds.TOAST
     assert UserNotificationListenerAccessStatus.ALLOWED
     assert callable(UserNotificationListener.get_notifications_async)
+
+
+def test_local_calendar_approval_overlap_and_stale_cancel(say):
+    add = "Add appointment design review tomorrow at 3 pm for 30 minutes"
+    assert "15:00" in say(add)[0]
+    say("cancel")
+    assert "No appointments" in say("show calendar tomorrow")[0]
+    assert say(add)[1]
+    assert "Added local appointment 1" in say("confirm")[0]
+    assert "design review" in say("List appointments tomorrow")[0]
+    assert say("Add event sprint tomorrow at 15:20 for 20 minutes")[1]
+    assert "overlaps" in say("yes")[0]
+    assert say("Add event sprint tomorrow at 15:30 for 20 minutes")[1]
+    assert "appointment 2" in say("yes")[0]
+    assert say("cancel appointment 1")[1]
+    with ultron_safety.db() as con:
+        con.execute("UPDATE appointments SET title='revised' WHERE id=1")
+    assert "changed" in say("yes")[0]
+    assert "revised" in say("cancel appointment 1")[0]
+    assert "cancelled" in say("yes")[0]
+    assert "revised" not in say("list events tomorrow")[0]
+    assert "design review" not in str(ultron_safety.recent_actions())
+
+
+def test_local_calendar_refuses_bad_times_and_secret_titles(say):
+    for task in (
+        "meeting tomorrow at 15 pm for 30 minutes",
+        "meeting tomorrow at 3 pm for 0 minutes",
+        "meeting tomorrow at 11:45 pm for 30 minutes",
+        "meeting 2020-02-31 at 3 pm for 30 minutes",
+        "password: hunter2 tomorrow at 3 pm for 30 minutes",
+    ):
+        assert not say("schedule appointment " + task)[1]
+
+
+def test_connected_calendar_requires_preview_for_read_and_browser(say, monkeypatch):
+    from unittest.mock import Mock
+
+    browser = Mock(return_value=True)
+    events = Mock(return_value=[{"title": "review", "when": "today"}])
+    monkeypatch.setattr(assistant_tools.webbrowser, "open", browser)
+    monkeypatch.setattr(assistant_tools, "calendar_events", events)
+    args = {"title": "A & B", "start": "2035-05-01 15:30"}
+    for name in ("calendar_events", "add_calendar_event"):
+        for approve in (False, True):
+            ultron_brain._run_tool("reminder-test", name, args, "calendar")
+            prompt = ultron_brain._DRAFTS["reminder-test"]["say"]
+            assert "Google" in prompt
+            if name == "calendar_events":
+                events.assert_not_called()
+            else:
+                browser.assert_not_called()
+                assert "A & B" in prompt
+            say("yes" if approve else "cancel")
+    assert "A%20%26%20B" in browser.call_args.args[0]
+    assert browser.call_count == events.call_count == 1
+    assert "A & B" not in str(ultron_safety.recent_actions())
