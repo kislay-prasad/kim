@@ -447,3 +447,94 @@ def test_unusable_outline_does_not_write_a_deck(home, body):
     assert say("create a presentation from file one")[1]
     assert "Cannot use" in say("yes")[0]
     assert not file.with_suffix(".pptx").exists()
+
+
+def test_local_expenses_preserve_currency_and_flag_duplicate_rows(home, monkeypatch):
+    import zipfile
+
+    from ultron.server import voice_expenses as expenses
+
+    say, file, _ = home
+    receipts = file.parent / "Receipts"
+    receipts.mkdir()
+    for name in ("first.txt", "copy.txt"):
+        (receipts / name).write_text(
+            "Merchant: North Cafe\nDate: 2026-12-01\n"
+            "Subtotal: INR 900\nTotal: ₹1,120.50",
+            encoding="utf8",
+        )
+    (receipts / "other.md").write_text(
+        "Merchant: =1+2\nDate: 2026-12-02\nTotal: USD 10.25"
+    )
+    (receipts / "unknown.txt").write_text("Date: 2026-99-99\nTotal: $12.34")
+    (receipts / "scan.jpg").write_bytes(b"fixture")
+
+    async def read(payload):
+        assert payload == b"fixture"
+        return ["Store: Paper Co", "Date: 2026-12-01", "Total: EUR 14.85"]
+
+    monkeypatch.setattr(expenses, "_ocr", read)
+    command = "create an expense sheet from Receipts in Documents"
+    output = file.parent / "Receipts expenses.xlsx"
+    with monkeypatch.context() as patch:
+        patch.setattr(expenses, "_extract", lambda *_: pytest.fail("early read"))
+        assert say(command)[1]
+        say("no")
+        assert not output.exists()
+    assert say(command)[1]
+    assert "5 receipts, 4 flagged" in say("yes")[0]
+    with zipfile.ZipFile(output) as archive:
+        xml = archive.read("xl/worksheets/sheet1.xml")
+        labels = archive.read("xl/sharedStrings.xml")
+        assert b"<f>" not in xml and b"=1+2" in labels
+        assert xml.count(b"<v>1120.5</v>") == 2
+        assert b"<v>14.85</v>" in xml and b"<v>10.25</v>" in xml
+        for label in (
+            b"Possible duplicate",
+            b"Review source",
+            b"Review OCR",
+            b"INR",
+            b"USD",
+            b"EUR",
+        ):
+            assert label in labels
+    assert "North Cafe" not in str(ultron_safety.recent_actions())
+    assert not say(command)[1]
+
+
+def test_receipt_parser_never_guesses_totals_or_currency():
+    from ultron.server.voice_expenses import parse
+
+    for lines in (
+        ["Subtotal: INR 190"],
+        ["Total: $9"],
+        ["Total: INR 10", "Total: INR 200"],
+        ["Total: GBP 10", "password: hunter2"],
+        ["Total: USD 10.999"],
+    ):
+        result = parse("demo", lines)
+        assert result.amount is None and result.status.startswith("Review")
+
+
+def test_expenses_block_changed_folder_and_unknown_target(home):
+    say, file, _ = home
+    receipts = file.parent / "Receipts"
+    receipts.mkdir()
+    source = receipts / "first.txt"
+    source.write_text("Total: INR 50")
+    assert not say("make expense sheet from ../Other in Documents")[1]
+    assert say("make expense sheet from Receipts in Documents")[1]
+    source.write_text("Total: INR 1234")
+    assert "changed" in say("yes")[0]
+    assert not (file.parent / "Receipts expenses.xlsx").exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Requires Windows desktop OCR projections")
+def test_windows_receipt_ocr_imports():
+    from winrt.windows.graphics.imaging import BitmapDecoder
+    from winrt.windows.media.ocr import OcrEngine
+    from winrt.windows.storage.streams import DataWriter
+
+    assert callable(OcrEngine.try_create_from_user_profile_languages)
+    assert callable(BitmapDecoder.create_async)
+    assert callable(DataWriter.write_bytes)

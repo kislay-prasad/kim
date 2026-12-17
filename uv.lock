@@ -4769,9 +4769,13 @@ desktop = [
     { name = "soundfile" },
     { name = "uiautomation", marker = "sys_platform == 'win32'" },
     { name = "uvicorn" },
+    { name = "winrt-windows-graphics-imaging", marker = "sys_platform == 'win32'" },
+    { name = "winrt-windows-media-ocr", marker = "sys_platform == 'win32'" },
     { name = "winrt-windows-networking-connectivity", marker = "sys_platform == 'win32'" },
+    { name = "winrt-windows-storage-streams", marker = "sys_platform == 'win32'" },
     { name = "winrt-windows-ui-notifications", marker = "sys_platform == 'win32'" },
     { name = "winrt-windows-ui-notifications-management", marker = "sys_platform == 'win32'" },
+    { name = "xlsxwriter" },
 ]
 dev = [
     { name = "maturin" },
@@ -4889,6 +4893,7 @@ server = [
     { name = "python-multipart" },
     { name = "python-pptx" },
     { name = "uvicorn" },
+    { name = "xlsxwriter" },
 ]
 speech = [
     { name = "av" },
@@ -4912,6 +4917,9 @@ ultron-desktop = [
     { name = "pillow" },
     { name = "pystray" },
     { name = "recurring-ical-events" },
+    { name = "winrt-windows-graphics-imaging", marker = "sys_platform == 'win32'" },
+    { name = "winrt-windows-media-ocr", marker = "sys_platform == 'win32'" },
+    { name = "winrt-windows-storage-streams", marker = "sys_platform == 'win32'" },
 ]
 voice = [
     { name = "kokoro" },
@@ -5060,9 +5068,17 @@ requires-dist = [
     { name = "wandb", marker = "extra == 'eval-wandb'", specifier = ">=0.17" },
     { name = "wasmtime", marker = "extra == 'sandbox-wasm'", specifier = ">=25" },
     { name = "websockets", specifier = ">=15.0.1" },
+    { name = "winrt-windows-graphics-imaging", marker = "sys_platform == 'win32' and extra == 'desktop'", specifier = ">=4!10.0.28000.3231" },
+    { name = "winrt-windows-graphics-imaging", marker = "sys_platform == 'win32' and extra == 'ultron-desktop'", specifier = ">=4!10.0.28000.3231" },
+    { name = "winrt-windows-media-ocr", marker = "sys_platform == 'win32' and extra == 'desktop'", specifier = ">=4!10.0.28000.3231" },
+    { name = "winrt-windows-media-ocr", marker = "sys_platform == 'win32' and extra == 'ultron-desktop'", specifier = ">=4!10.0.28000.3231" },
     { name = "winrt-windows-networking-connectivity", marker = "sys_platform == 'win32' and extra == 'desktop'", specifier = ">=4!10.0.28000.3231" },
+    { name = "winrt-windows-storage-streams", marker = "sys_platform == 'win32' and extra == 'desktop'", specifier = ">=4!10.0.28000.3231" },
+    { name = "winrt-windows-storage-streams", marker = "sys_platform == 'win32' and extra == 'ultron-desktop'", specifier = ">=4!10.0.28000.3231" },
     { name = "winrt-windows-ui-notifications", marker = "sys_platform == 'win32' and extra == 'desktop'", specifier = ">=4!10.0.28000.3231" },
     { name = "winrt-windows-ui-notifications-management", marker = "sys_platform == 'win32' and extra == 'desktop'", specifier = ">=4!10.0.28000.3231" },
+    { name = "xlsxwriter", marker = "extra == 'desktop'", specifier = ">=3.2,<4" },
+    { name = "xlsxwriter", marker = "extra == 'server'", specifier = ">=3.2,<4" },
     { name = "zeus-apple-silicon", marker = "sys_platform == 'darwin' and extra == 'energy-all'", specifier = ">=1.1.0" },
     { name = "zeus-apple-silicon", marker = "sys_platform == 'darwin' and extra == 'energy-apple'", specifier = ">=1.1.0" },
     { name = "zulip", marker = "extra == 'channel-zulip'", specifier = ">=0.9" },
@@ -9022,6 +9038,35 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/8c/a1/fdce7b0ee3e190f10f55161449a47955010b0ff69800f00f97ba47d98b3d/winrt_windows_foundation_collections-4!10.0.28000.3231.tar.gz", hash = "sha256:17a3e919d23d6ad35fd2ecb81b2a0ef54e52a1095b4e80b364ef9b98a2f48510", size = 8689, upload-time = "2026-12-12T19:16:37.492Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/d3/9f/457101c97918b7569fc202e776a2ec82b678d2c06f06b48d6dc2b57fb68a/winrt_windows_foundation_collections-4!10.0.28000.3231-py3-none-any.whl", hash = "sha256:a4bf6ec4f714c7feb00edb2bb3bd04231828eb81ae7a21ae50c19e3ad703f5a7", size = 11340, upload-time = "2026-12-12T19:12:24.321Z" },
+]
+
+[[package]]
+name = "winrt-windows-graphics-imaging"
+version = "4!10.0.28000.3231"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "winrt-runtime" },
+    { name = "winrt-windows-foundation" },
+    { name = "winrt-windows-foundation-collections" },
+    { name = "winrt-windows-storage-streams" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/b3/19/8795a7b3c4d24aebceb30eaf4cb69b44b8baabf35ca4cb98b0df4305abb2/winrt_windows_graphics_imaging-4!10.0.28000.3231.tar.gz", hash = "sha256:6f2d16de15172470a97e97e141839eb6d35c329588f7672b119d8c6060ddf783", size = 19770, upload-time = "2026-12-12T19:16:53.063Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f2/3c/da3bb992d8c4c17697c9a6884fab8fcad947e4ee9c294b02f500771a4077/winrt_windows_graphics_imaging-4!10.0.28000.3231-py3-none-any.whl", hash = "sha256:302b8568c3b0a390754a5bc2c9d98f41173014833330d858da354181cf6ec0dd", size = 22015, upload-time = "2026-12-12T19:12:43.91Z" },
+]
+
+[[package]]
+name = "winrt-windows-media-ocr"
+version = "4!10.0.28000.3231"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "winrt-runtime" },
+    { name = "winrt-windows-foundation" },
+    { name = "winrt-windows-foundation-collections" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/09/42/d996842f0446c111ab5eef1c0d750f5312db39a65ddfcb17b22cf5a2eef8/winrt_windows_media_ocr-4!10.0.28000.3231.tar.gz", hash = "sha256:ac325c3fb855bebd5a5ab6fa5e4cb7304adc602244d8ff4082a3731a8fcd5f9e", size = 7035, upload-time = "2026-12-12T19:17:17.868Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/8a/51/7dd0e3d60150f4f3c5d05b1a3ec708af092526d730f5242f445cbe127a12/winrt_windows_media_ocr-4!10.0.28000.3231-py3-none-any.whl", hash = "sha256:a67c8587f9537f81a6f32e96bf2d16c4fe4905a975f3ebe49f18ac72e60f1766", size = 8945, upload-time = "2026-12-12T19:13:15.383Z" },
 ]
 
 [[package]]
