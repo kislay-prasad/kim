@@ -29,6 +29,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
+from ultron.server import goal_briefing, voice_modes
 from ultron.server.ultron_safety import log_action, recent_actions, redact
 
 logger = logging.getLogger(__name__)
@@ -360,8 +361,11 @@ def _env_disabled(name: str) -> bool:
     return os.environ.get(name, "").strip().lower() in ("1", "true", "yes", "on")
 
 
+_WINDOWS = os.name == "nt"
+
+
 def desktop_control_enabled() -> bool:
-    return not _env_disabled("ULTRON_DISABLE_DESKTOP_CONTROL")
+    return _WINDOWS and not _env_disabled("ULTRON_DISABLE_DESKTOP_CONTROL")
 
 
 def _bugbounty_enabled() -> bool:
@@ -425,18 +429,31 @@ def _local(messages: list[dict[str, Any]]) -> dict[str, Any]:
     return r.json()["choices"][0]["message"]
 
 
-def _chat_stream(messages: list[dict[str, Any]]):
+def _chat_stream(messages: list[dict[str, Any]], mode: voice_modes.Mode | None = None):
     from ultron.server.voice_gemini import stream
 
-    return stream(messages, _tools())
+    tools = _tools()
+    if mode:
+        tools = [t for t in tools if t["function"]["name"] in mode.tools]
+    return stream(messages, tools)
 
 
 def _run_tool(conv: str, name: str, args: dict[str, Any], said: str = "") -> str:
     """Run a tool; the result is redacted (secrets, OTPs, cards) before the cloud sees it, and logged."""
+    if not voice_modes.allows(conv, name):
+        return voice_modes.DENIED
     result = _run_tool_raw(conv, name, args, said)
     result = redact(result)
     try:
-        if name in {"remember", "set_reminder", "list_reminders", "recall"}:
+        if name in {
+            "remember",
+            "set_reminder",
+            "list_reminders",
+            "recall",
+            "forget",
+            "revise_memory",
+            "local_goals",
+        }:
             log_action(
                 conv, name, {}, "Pending approval" if conv in _DRAFTS else "Processed"
             )
@@ -597,7 +614,12 @@ def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
             except Exception as exc:
                 logger.warning("PC action %s failed: %s", draft["action"], exc)
                 result = f"That didn't work: {exc}"
-            if draft["action"] in {"remember", "set_reminder"}:
+            if draft["action"] in {
+                "remember",
+                "set_reminder",
+                "revise_memory",
+                "local_goals",
+            }:
                 log_action(conv, f"approved:{draft['action']}", {}, "Approved")
             else:
                 log_action(conv, f"approved:{draft['action']}", draft["args"], result)
@@ -775,7 +797,9 @@ _NUMBERS = dict(
 def _personal_command(conv: str, text: str) -> str | None:
     """Handle common requests locally through the existing tool and approval path."""
     args: dict[str, Any] = {}
-    if match := _REMIND.fullmatch(text):
+    if goal_briefing.matches(text):
+        name = "local_goals"
+    elif match := _REMIND.fullmatch(text):
         amount, unit, task = match.groups()
         count = int(amount) if amount.isdigit() else _NUMBERS[amount.lower()]
         minutes = count * (60 if unit.lower().startswith("hour") else 1)
@@ -788,6 +812,8 @@ def _personal_command(conv: str, text: str) -> str | None:
         r"(?:list|show|read)(?: me)? (?:my )?(?:upcoming )?reminders", text, re.I
     ):
         name = "list_reminders"
+    elif re.match(r"(?:edit|change|update|forget|remove|delete) memory\b", text, re.I):
+        name = "revise_memory"
     elif match := re.fullmatch(r"remember that (.+)", text, re.I):
         if len(match[1]) > 300:
             return "Please shorten that memory to 300 characters."
@@ -803,15 +829,17 @@ def _personal_command(conv: str, text: str) -> str | None:
     elif re.fullmatch(r"what can (?:you|kim) do offline|voice commands", text, re.I):
         return (
             "Try: What time is it? Check my laptop health. Remember that I prefer tea. "
-            "Remind me in ten minutes to stretch. List my reminders. "
-            "I ask before saving a memory or reminder."
+            "Remind me in ten minutes to stretch. List my reminders. Add a goal to learn Spanish. Read my morning brief. "
+            "I ask before saving a memory or reminder. Say switch to secretary, developer, researcher or companion mode."
         )
     else:
         return None
+    if not voice_modes.allows(conv, name):
+        return voice_modes.DENIED
     result = _run_tool(conv, name, args, text)
     if conv in _DRAFTS:
         return _announce(_DRAFTS[conv])
-    if name in {"set_reminder", "remember"}:
+    if name in {"set_reminder", "remember", "revise_memory", "local_goals"}:
         return result
     try:
         data = json.loads(result)
@@ -841,6 +869,8 @@ def _instant(conv: str, said: str) -> str | None:
         said.strip(),
         flags=re.I,
     )
+    if response := voice_modes.command(conv, command.rstrip("?.!")):
+        return response
     personal = _personal_command(conv, command.rstrip("?.!"))
     if personal is not None:
         return personal
@@ -849,6 +879,8 @@ def _instant(conv: str, said: str) -> str | None:
         m = pat.fullmatch(text)
         if not m:
             continue
+        if voice_modes.current(conv) and "voice" in text.lower().split():
+            return voice_modes.DENIED
         out = act(m)
         if isinstance(out, str):
             return out
@@ -979,6 +1011,12 @@ def reply_events(conv: str, messages: list[dict[str, Any]], *, local_only: bool 
         yield quick
         return
 
+    mode = voice_modes.current(conv)
+    if mode:
+        messages = [
+            {"role": "system", "content": f"{mode.tone} {mode.suggestion}"},
+            *messages,
+        ]
     if local_only:
         # No web prefetch, external model or autonomous tool use in this path.
         if httpx.URL(LOCAL_URL).host not in {"localhost", "127.0.0.1", "::1"}:
@@ -999,7 +1037,7 @@ def reply_events(conv: str, messages: list[dict[str, Any]], *, local_only: bool 
     convo = [guard, *messages]
     yield {"type": "effort", "level": "easy", "round": 0}
     try:
-        live = _prefetch(conv, last)
+        live = None if mode else _prefetch(conv, last)
     except Exception:  # live data is a bonus; never block the answer
         logger.exception("ultron prefetch failed")
         live = None
@@ -1018,7 +1056,7 @@ def reply_events(conv: str, messages: list[dict[str, Any]], *, local_only: bool 
     for _ in range(
         12
     ):  # bounded tool rounds (the model often does one click per round)
-        gen = _chat_stream(convo)
+        gen = _chat_stream(convo, mode) if mode else _chat_stream(convo)
         buf, live, muted = "", False, False
         while True:
             try:
@@ -1190,6 +1228,15 @@ def _check(request: Request, json_body: bool = False) -> None:
         raise HTTPException(status_code=415, detail="JSON required")
 
 
+@ultron_router.get("/v1/ultron/memories")
+def review_memories(request: Request, response: Response) -> dict[str, Any]:
+    _check(request)
+    from ultron.server.memory_review import entries
+
+    response.headers["Cache-Control"] = "no-store"
+    return {"memories": entries()}
+
+
 @ultron_router.get("/v1/ultron/apps")
 def ultron_apps(request: Request, day: str = "today") -> dict[str, Any]:
     _check(request)
@@ -1242,20 +1289,9 @@ class _SpeakRequest(BaseModel):
 
 @ultron_router.post("/v1/ultron/speak")
 def ultron_speak(req: _SpeakRequest, request: Request) -> Response:
-    """Ultron's voice for the HUD: Edge neural voice + metallic effect, as WAV."""
+    """Retired online voice route. Never transmit speech to an online TTS service."""
     _check(request, json_body=True)
-    from ultron import ultron_voice
-
-    try:
-        audio, sr = ultron_voice.synth(req.text)
-    except Exception as exc:
-        logger.warning("Ultron voice failed: %s", type(exc).__name__)
-        raise HTTPException(status_code=503, detail="voice unavailable") from exc
-    return Response(
-        ultron_voice.wav_bytes(audio, sr),
-        media_type="audio/wav",
-        headers={"Cache-Control": "no-store"},
-    )
+    raise HTTPException(status_code=410, detail="Select a local voice in Settings.")
 
 
 @ultron_router.get("/v1/ultron/actions")
@@ -1336,7 +1372,7 @@ async def ultron_voice_check(request: Request, rate: int = 16000) -> dict[str, A
     from ultron import voice_id
 
     if not voice_id.active():
-        return {"owner": True, "score": None}
+        return {"owner": not voice_id.PRINT.exists(), "score": None}
     if not 8000 <= rate <= 96000:
         raise HTTPException(
             status_code=400, detail="Sample rate must be between 8000 and 96000 Hz"
@@ -1362,15 +1398,17 @@ async def ultron_voice_check(request: Request, rate: int = 16000) -> dict[str, A
         body.extend(chunk)
 
     pcm = np.frombuffer(bytes(body[: len(body) // 2 * 2]), np.int16).astype(np.float32)
+    if not pcm.size:
+        return {"owner": False, "score": None}
     clip = np.interp(  # resample to 16 kHz
         np.arange(0, len(pcm), rate / voice_id.SR), np.arange(len(pcm)), pcm / 32768
     ).astype(np.float32)
     try:
         score = await asyncio.to_thread(voice_id.score, clip)
-    except Exception:  # a broken model must never make Ultron deaf
+    except Exception:
         logger.warning("Voice check failed", exc_info=True)
         score = None
-    owner = score is None or score >= voice_id.THRESHOLD
+    owner = score is not None and score >= voice_id.THRESHOLD
     return {"owner": owner, "score": score}
 
 

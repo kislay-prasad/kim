@@ -113,3 +113,19 @@ def test_voice_check_stops_reading_when_upload_exceeds_limit(monkeypatch):
         asyncio.run(ultron_brain.ultron_voice_check(OversizedRequest(), rate=8000))
 
     assert exc_info.value.status_code == 413
+
+
+def test_enrolled_voice_requires_a_positive_match(tmp_path, monkeypatch):
+    monkeypatch.setattr(voice_id, "PRINT", tmp_path / "owner.npy")
+    voice_id.PRINT.touch()
+    audio = np.zeros(16000, dtype=np.float32)
+    monkeypatch.setattr(voice_id, "score", lambda _: None)
+    assert not voice_id.is_owner(audio)
+
+    def broken(_):
+        raise RuntimeError("unavailable")
+
+    monkeypatch.setattr(voice_id, "score", broken)
+    assert not voice_id.is_owner(audio)
+    monkeypatch.setattr(voice_id, "score", lambda _: voice_id.THRESHOLD)
+    assert voice_id.is_owner(audio)

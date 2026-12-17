@@ -180,6 +180,7 @@ def test_default_wiring_keeps_desktop_and_excludes_scanner(monkeypatch) -> None:
     """Desktop control is available. The inherited scanner stays disabled."""
     from ultron.server import ultron_brain
 
+    monkeypatch.setattr(ultron_brain, "_WINDOWS", True)
     monkeypatch.delenv("ULTRON_DISABLE_DESKTOP_CONTROL", raising=False)
     monkeypatch.delenv("ULTRON_DISABLE_BUGBOUNTY", raising=False)
 
@@ -202,6 +203,7 @@ def test_browser_devtools_presses_real_f12_when_desktop_control_on(monkeypatch) 
     from ultron.server import browser_control
 
     monkeypatch.setattr(browser_control, "_last_f12", 0.0)
+    monkeypatch.setattr("ultron.server.ultron_brain._WINDOWS", True)
     monkeypatch.delenv("ULTRON_DISABLE_DESKTOP_CONTROL", raising=False)
     pressed: list[str] = []
     fake_desktop = SimpleNamespace(focus=lambda hwnd: True, press=pressed.append)
