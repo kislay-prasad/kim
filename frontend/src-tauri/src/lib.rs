@@ -713,9 +713,19 @@ async fn wait_for_ultron_health(
     }
 }
 
-async fn ollama_has_model(model: &str) -> bool {
-    let models = ollama_model_names().await;
-    matching_installed_model(&models, model).is_some()
+fn local_model_name(name: &str) -> bool {
+    !name.trim().is_empty() && !name.to_ascii_lowercase().contains("cloud")
+}
+
+fn allowed_desktop_source(cfg: &InferenceConfig) -> bool {
+    matches!(cfg.kind, SourceKind::Ollama)
+        && cfg.host.is_none()
+        && cfg.engine.is_none()
+        && cfg.model.as_deref().is_none_or(local_model_name)
+}
+
+fn setup_download_allowed(cfg: &InferenceConfig) -> bool {
+    !cfg.confirmed && allowed_desktop_source(cfg)
 }
 
 fn parse_ollama_model_names(body: &serde_json::Value) -> Vec<String> {
@@ -724,12 +734,13 @@ fn parse_ollama_model_names(body: &serde_json::Value) -> Vec<String> {
         .map(|models| {
             models
                 .iter()
+                .filter(|m| m.get("remote_model").is_none() && m.get("remote_host").is_none())
                 .filter_map(|m| {
                     m.get("name")
                         .or_else(|| m.get("model"))
                         .and_then(|n| n.as_str())
                 })
-                .filter(|name| !name.trim().is_empty())
+                .filter(|name| local_model_name(name))
                 .map(|name| name.to_string())
                 .collect()
         })
@@ -788,6 +799,8 @@ fn should_persist_resolved_model(cfg: &InferenceConfig) -> bool {
 async fn ollama_model_names() -> Vec<String> {
     let url = format!("http://127.0.0.1:{}/api/tags", OLLAMA_PORT);
     let client = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(5))
         .build()
         .unwrap();
@@ -801,7 +814,12 @@ async fn ollama_model_names() -> Vec<String> {
 
 async fn pull_model(model: &str) -> Result<(), String> {
     let url = format!("http://127.0.0.1:{}/api/pull", OLLAMA_PORT);
+    if !local_model_name(model) {
+        return Err("Choose a local Ollama model.".into());
+    }
     let client = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(600))
         .build()
         .map_err(|e| e.to_string())?;
@@ -1103,6 +1121,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
             let mut sidecar_cmd = tokio::process::Command::new(&ollama_bin);
             sidecar_cmd
                 .arg("serve")
+                .env("OLLAMA_NO_CLOUD", "1")
                 .env("OLLAMA_HOST", format!("127.0.0.1:{}", OLLAMA_PORT))
                 .stdout(std::process::Stdio::null())
                 .stderr(std::process::Stdio::null());
@@ -1144,48 +1163,25 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
         }
 
         let installed_models = ollama_model_names().await;
-        let resolved_model = if let Some(installed) =
-            startup_installed_model(&model, &installed_models)
-        {
-            installed
+        let installed = if cfg.model.is_some() {
+            matching_installed_model(&installed_models, &model)
         } else {
-            {
-                let mut s = status.lock().await;
-                s.detail = format!("Downloading {}... (this may take a minute)", model);
+            startup_installed_model(&model, &installed_models)
+        };
+        let resolved_model = if let Some(installed) = installed {
+            installed
+        } else if setup_download_allowed(&cfg) {
+            status.lock().await.detail = format!("Downloading {}...", model);
+            if let Err(e) = pull_model(&model).await {
+                status.lock().await.error = Some(format!("Download failed for {}: {}", model, e));
+                return;
             }
-            match pull_model(&model).await {
-                Ok(()) => model.clone(),
-                Err(e) => {
-                    eprintln!("Warning: failed to pull {}: {}", model, e);
-
-                    // If a local model appeared while pulling, use it instead of
-                    // making startup depend on another network pull.
-                    if let Some(installed) = preferred_installed_model(&ollama_model_names().await)
-                    {
-                        installed
-                    } else if ollama_has_model(FALLBACK_MODEL).await {
-                        FALLBACK_MODEL.to_string()
-                    } else {
-                        {
-                            let mut s = status.lock().await;
-                            s.detail = format!("Downloading {}...", FALLBACK_MODEL);
-                        }
-                        if let Err(e2) = pull_model(FALLBACK_MODEL).await {
-                            if let Some(installed) =
-                                preferred_installed_model(&ollama_model_names().await)
-                            {
-                                installed
-                            } else {
-                                let mut s = status.lock().await;
-                                s.error = Some(format!("Failed to download model: {}", e2));
-                                return;
-                            }
-                        } else {
-                            FALLBACK_MODEL.to_string()
-                        }
-                    }
-                }
-            }
+            model.clone()
+        } else {
+            status.lock().await.error = Some(format!(
+                "Local model {} is missing. Run setup again to approve a download.", model
+            ));
+            return;
         };
 
         if resolved_model != model {
@@ -2388,13 +2384,8 @@ async fn set_inference_source(
     let api_key = api_key
         .map(|key| key.trim().to_string())
         .filter(|key| !key.is_empty());
-    if let SourceKind::Custom = cfg.kind {
-        if cfg.host.is_none() {
-            return Err("A server URL is required for a custom endpoint.".into());
-        }
-        if cfg.model.as_deref().unwrap_or("").is_empty() {
-            return Err("A model name is required for a custom endpoint.".into());
-        }
+    if !allowed_desktop_source(&cfg) || api_key.is_some() {
+        return Err("Only local Ollama is supported for desktop startup.".into());
     }
 
     let store = SystemInferenceCredentialStore;
@@ -2768,6 +2759,7 @@ fn read_configured_inference_config() -> Option<InferenceConfig> {
     std::fs::read_to_string(inference_config_path())
         .ok()
         .and_then(|text| parse_configured_inference_config(&text))
+        .filter(allowed_desktop_source)
 }
 
 /// Read the on-disk inference config, or the Ollama default if absent.
@@ -3662,6 +3654,29 @@ mod tests {
     #[test]
     fn default_local_model_falls_back_when_nothing_fits() {
         assert_eq!(default_local_model(1.0), super::FALLBACK_MODEL);
+    }
+
+    #[test]
+    fn desktop_startup_requires_local_models_and_new_download_consent() {
+        let mut cfg = InferenceConfig::default();
+        cfg.confirmed = true;
+        assert!(super::allowed_desktop_source(&cfg));
+        assert!(!super::setup_download_allowed(&cfg));
+        cfg.confirmed = false;
+        assert!(super::setup_download_allowed(&cfg));
+        cfg.model = Some("model:Cloud".into());
+        assert!(!super::setup_download_allowed(&cfg));
+        cfg.model = None;
+        cfg.host = Some("https://example.invalid".into());
+        assert!(!super::allowed_desktop_source(&cfg));
+        cfg.host = None;
+        cfg.kind = SourceKind::Custom;
+        assert!(!super::allowed_desktop_source(&cfg));
+        let body = serde_json::json!({"models": [
+            {"name":"model:cloud"}, {"name":"alias", "remote_model":"other"},
+            {"name":"alias2","remote_host":"example.invalid"}, {"name":"local:4b"}
+        ]});
+        assert_eq!(parse_ollama_model_names(&body), vec!["local:4b"]);
     }
 
     #[test]

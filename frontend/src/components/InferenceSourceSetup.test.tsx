@@ -21,11 +21,14 @@ describe('first-run inference source navigation', () => {
     expect(inferenceSetupReducer('custom', 'back')).toBe('choose');
   });
 
-  it('renders both sources without claiming either has started', () => {
+  it('explains unsupported endpoints without claiming either has started', () => {
     const html = renderToStaticMarkup(<InferenceSourceChooser onChoose={vi.fn()} />);
 
     expect(html).toContain('Local Ollama');
     expect(html).toContain('OpenAI-compatible server');
+    expect(html).toContain('Gemini direct');
+    expect(html).not.toContain('LM Studio');
+    expect(html.match(/<button/g)).toHaveLength(1);
     expect(html).toContain('Nothing is installed, started, or downloaded until you confirm');
     expect(html).not.toContain('Starting local setup');
   });
