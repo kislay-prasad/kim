@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { Routes, Route } from 'react-router';
+import { Routes, Route, useNavigate } from 'react-router';
+import { listenForVoiceShortcut } from './lib/voiceShortcut';
 import { Layout } from './components/Layout';
 import { ChatPage } from './pages/ChatPage';
 import { DashboardPage } from './pages/DashboardPage';
@@ -167,6 +168,15 @@ export default function App() {
   }, []);
 
   const toggleSystemPanel = useAppStore((s) => s.toggleSystemPanel);
+
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (!setupDone || !isTauri()) return;
+    return listenForVoiceShortcut(() => {
+      if (document.querySelector('[aria-modal="true"], dialog[open]')) return;
+      if (window.location.pathname !== '/ultron') navigate('/ultron');
+    });
+  }, [navigate, setupDone]);
 
   // Global keyboard shortcuts
   useEffect(() => {

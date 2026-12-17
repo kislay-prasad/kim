@@ -3362,7 +3362,32 @@ pub fn run() {
                 native_overlay::create(include_str!("overlay.html"), ULTRON_PORT);
             }
 
+            // Windows brings the voice view forward. Recording remains a separate
+            // explicit action in the UI, including on the first invocation.
+            #[cfg(target_os = "windows")]
+            {
+                use tauri::Emitter;
+                use tauri_plugin_global_shortcut::{
+                    Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState,
+                };
+                let voice = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space);
+                if let Err(e) = app.global_shortcut().on_shortcut(voice, |app, _, event| {
+                    if event.state != ShortcutState::Pressed {
+                        return;
+                    }
+                    if let Some(window) = app.get_webview_window("main") {
+                        let _ = window.unminimize();
+                        let _ = window.show();
+                        let _ = window.set_focus();
+                        let _ = window.emit("kim-voice-requested", ());
+                    }
+                }) {
+                    eprintln!("Could not register Ctrl+Shift+Space for KIM voice: {e}");
+                }
+            }
+
             // Register Cmd+Shift+Space to toggle the overlay
+            #[cfg(target_os = "macos")]
             {
                 use tauri_plugin_global_shortcut::{
                     Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState,
