@@ -1246,7 +1246,9 @@ def _turn(
             for delta in _local(messages, LOCAL_URL, local_model, cancelled):
                 received = True
                 yield delta
-            if not received:
+            if received:
+                yield {"type": "chat_complete"}
+            else:
                 yield {"type": "error"}
                 yield "Ollama returned no text."
         except voice_ollama.LocalModelRequired:
@@ -1280,6 +1282,7 @@ def _turn(
                 + live,
             }
         )
+    prefetched = bool(live)
     shown = False
     rounds = 0
     for _ in range(
@@ -1330,6 +1333,8 @@ def _turn(
             if not live and text and not text.startswith("<"):
                 yield (" " if shown else "") + text
                 shown = True
+            if shown and not muted and not rounds and not prefetched:
+                yield {"type": "chat_complete"}
             return
         convo.append(
             {
@@ -1532,7 +1537,8 @@ def ultron_reply_stream(req: _ReplyRequest, request: Request) -> StreamingRespon
                 local_model=_server_model(request),
             ):
                 if isinstance(item, str):
-                    yield item
+                    # Only status frames emitted by the server may mark a chat complete.
+                    yield item.replace(EVENT_MARK, "") if req.events else item
                 elif req.events:
                     yield event_frame(item)
         except Exception as exc:

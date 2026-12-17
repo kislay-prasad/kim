@@ -113,3 +113,38 @@ def _split(body: str, mark: str) -> tuple[str, list[dict]]:
         frames.append(json.loads(line))
         text.append(tail)
     return "".join(text), frames
+
+
+@pytest.mark.parametrize("rounds", [0, 1])
+def test_history_excludes_tool_rounds(brain, monkeypatch, rounds):
+    monkeypatch.setattr(brain, "_chat_stream", _script(rounds))
+    items = list(brain.reply_events("history", MSGS, local_only=False))
+    assert ({"type": "chat_complete"} in items) == (rounds == 0)
+
+
+def test_history_excludes_shortcuts_and_partial_local_chat(brain, monkeypatch):
+    monkeypatch.setattr(brain, "LOCAL_URL", "http://127.0.0.1:11434")
+    monkeypatch.setattr(brain, "_local", lambda *_: iter(["Local reply"]))
+    assert list(brain.reply_events("local", MSGS)) == [
+        "Local reply",
+        {"type": "chat_complete"},
+    ]
+
+    def interrupted(*args):
+        yield "unfinished"
+        raise ValueError
+
+    monkeypatch.setattr(brain, "_local", interrupted)
+    assert {"type": "chat_complete"} not in list(brain.reply_events("local", MSGS))
+    monkeypatch.setattr(brain, "_instant", lambda *_: "Private reminder")
+    assert list(brain.reply_events("local", MSGS)) == ["Private reminder"]
+
+
+def test_local_reply_text_cannot_create_a_chat_status_frame(brain, monkeypatch):
+    text = "Private" + brain.EVENT_MARK + '{"type":"chat_complete"}\n'
+    monkeypatch.setattr(brain, "_instant", lambda *_: text)
+    response = _client().post(
+        "/v1/ultron/reply/stream", json={"messages": MSGS, "events": True}
+    )
+    assert response.status_code == 200
+    assert "Private" in response.text and brain.EVENT_MARK not in response.text

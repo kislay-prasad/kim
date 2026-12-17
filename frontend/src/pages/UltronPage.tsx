@@ -461,8 +461,8 @@ export function UltronPage() {
       if (LEARN_VOICE.test(text)) setTour(VOICE);
 
       const messages = [{ role: 'system', content: systemPrompt(s) }, ...historyRef.current, { role: 'user', content: text }];
-      // Local shortcuts and approval read-backs never enter Gemini history.
-      let modelTurn = s.model === 'ollama';
+      // Only complete, tool-free chat belongs in subsequent model requests.
+      let modelTurn = false;
       let failed = false;
 
       // Sentences are voiced as soon as they complete, in order, so speech
@@ -519,8 +519,8 @@ export function UltronPage() {
         const onEvent = (ev: OrbEvent) => {
           if (runId !== runIdRef.current) return;
           const o = orbRef.current;
-          if (ev.type === 'effort') {
-            modelTurn = true;
+          if (ev.type === 'chat_complete') modelTurn = true;
+          else if (ev.type === 'effort') {
             o.effort = ev.level;
           }
           else if (ev.type === 'tool') o.tools = Math.max(0, o.tools + (ev.phase === 'start' ? 1 : -1));
