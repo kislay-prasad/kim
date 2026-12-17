@@ -2,7 +2,7 @@
 
 The model may request approved inbox counts and draft mail. It can never send: a draft is
 held per conversation, and plain code sends it only when the user's very next
-message is a clear yes ("send", "yes", "haan bhej do"). Anything else discards
+message explicitly says to send. Anything else discards
 it. Credentials come from GMAIL_ADDRESS / GMAIL_APP_PASSWORD (loaded from
 ~/.openjarvis/cloud-keys.env by "Start Ultron.cmd").
 """
@@ -19,7 +19,6 @@ import time
 import uuid
 from datetime import datetime
 from email.message import EmailMessage
-from email.utils import parseaddr
 from typing import Any
 
 import httpx
@@ -51,7 +50,7 @@ from ultron.server import (
     window_layout,
     windows_apps,
 )
-from ultron.server.ultron_safety import log_action, recent_actions, redact
+from ultron.server.ultron_safety import log_action, looks_secret, recent_actions, redact
 
 logger = logging.getLogger(__name__)
 
@@ -64,7 +63,23 @@ _YES = re.compile(
     re.I,
 )
 _NO = re.compile(r"^\s*(no|nope|nah|cancel|stop|don'?t|mat|nahi|rehne do)\b", re.I)
-_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_EMAIL_RE = re.compile(
+    r"[a-zA-Z0-9_+%-]+(?:\.[a-zA-Z0-9_+%-]+)*@"
+    r"(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}"
+)
+_MAIL_GUARD = re.compile(
+    r"(?:(?:draft|compose|write|send) (?:an? )?e-?mail|e-?mail (?:to|me|myself))\b",
+    re.I,
+)
+_MAIL_COMMAND = re.compile(
+    r"(?:(?:draft|compose|write|send) (?:an? )?)?e-?mail (?:to )?"
+    r"(?P<to>\S+) subject (?P<subject>.+?) message (?P<body>.+)",
+    re.I,
+)
+_SEND = re.compile(r"(?:send(?: it| now)?|haan bhej do|bhej do)[.!]?", re.I)
+_MAIL_HELP = "Try draft an email to me subject Plans message Meet at noon."
+
+
 # Reserved/placeholder domains (RFC 2606) the model invents when it lacks an address.
 _PLACEHOLDER = re.compile(
     r"@(.+\.)?(example\.(com|org|net)|test|invalid|localhost|domain\.com|email\.com)$",
@@ -159,8 +174,59 @@ def _creds() -> tuple[str, str]:
     return addr, pw
 
 
-def send_email(to: str, subject: str, body: str) -> None:
+def _email_preview(conv: str, args: dict[str, Any], said: str) -> str:
+    request = _command_text(said)
+    if not _MAIL_GUARD.match(request):
+        return _MAIL_HELP
+    sender = os.environ.get("GMAIL_ADDRESS", "").strip()
+    if not _EMAIL_RE.fullmatch(sender) or _PLACEHOLDER.search(sender):
+        return "Set up your Gmail address first."
+    recipient = str(args.get("to", "")).strip()
+    recipient_match = re.match(
+        r"(?:(?:draft|compose|write|send) (?:an? )?)?e-?mail (?:to )?(\S+)",
+        request,
+        re.I,
+    )
+    if not recipient_match:
+        return _MAIL_HELP
+    stated = recipient_match[1]
+    if recipient.lower() in {"me", "myself", "self", "user", "my email", "my address"}:
+        if stated.lower() not in {"me", "myself"}:
+            return _MAIL_HELP
+        recipient = sender
+    elif recipient != stated:
+        return "Please give one exact recipient address after email to."
+    if (
+        not _EMAIL_RE.fullmatch(recipient)
+        or _PLACEHOLDER.search(recipient)
+        or len(recipient) > 254
+        or len(recipient.split("@")[0]) > 64
+    ):
+        return "Use one complete, non-placeholder email address."
+    subject, body = (str(args.get(k, "")).strip() for k in ("subject", "body"))
+    if (
+        not 1 <= len(subject) <= 150
+        or not 1 <= len(body) <= 1000
+        or not subject.isprintable()
+        or not body.isprintable()
+        or looks_secret(subject + " " + body)
+    ):
+        return "Use a short plain-text subject and message without secrets."
+    _DRAFTS[conv] = {
+        "kind": "email",
+        "expires": time.monotonic() + _APPROVAL_TTL,
+        "sender": sender,
+        "to": recipient,
+        "subject": subject,
+        "body": body,
+    }
+    return "Draft prepared. Waiting for explicit send approval."
+
+
+def send_email(to: str, subject: str, body: str, *, sender: str) -> None:
     addr, pw = _creds()
+    if addr != sender:
+        raise ValueError("Account changed")
     msg = EmailMessage()
     msg["From"], msg["To"], msg["Subject"] = addr, to, subject
     msg.set_content(body)
@@ -416,6 +482,7 @@ def _run_tool(conv: str, name: str, args: dict[str, Any], said: str = "") -> str
         if name in {
             "system_status",
             "check_email",
+            "draft_email",
             "remember",
             "set_reminder",
             "cancel_reminder",
@@ -496,42 +563,7 @@ def _run_tool_raw(conv: str, name: str, args: dict[str, Any], said: str = "") ->
                 "web search", json.dumps(web_search(args.get("query", "")))
             )
         if name == "draft_email":
-            raw_to = str(args.get("to", "")).strip()
-            # "me"/"myself" -> the user's own Gmail. The address itself is never
-            # given to the cloud model; it is resolved here, locally.
-            if raw_to.lower() in {
-                "me",
-                "myself",
-                "self",
-                "user",
-                "my email",
-                "my address",
-            }:
-                # Only if the user actually asked for themself ("email my
-                # friend" must not quietly become a mail to the user).
-                if not re.search(
-                    r"\b(me|myself|my (own )?(email|inbox|mail|address)|mujhe|khud)\b",
-                    said,
-                    re.I,
-                ):
-                    return "The user did not say who it is for. Ask for the recipient's email address."
-                raw_to = _creds()[0]
-            to = parseaddr(raw_to)[1]
-            if not _EMAIL_RE.match(to) or _PLACEHOLDER.search(to):
-                return (
-                    "No real email address was given (placeholder or missing). Do not guess: "
-                    "ask the user who it should go to, or use 'me' if they mean themself."
-                )
-            _DRAFTS[conv] = {
-                "expires": time.monotonic() + _APPROVAL_TTL,
-                "to": to,
-                "subject": str(args.get("subject", "")).strip(),
-                "body": str(args.get("body", "")).strip(),
-            }
-            return (
-                "Draft saved but NOT sent. Tell the user the recipient, the subject and the full body, "
-                "then ask them to say 'send' to send it or 'cancel' to discard it."
-            )
+            return _email_preview(conv, args, said)
         return f"Unknown tool {name}"
     except Exception as exc:
         logger.warning("Ultron tool %s failed: %s", name, exc)
@@ -568,19 +600,12 @@ def _text_tool_calls(content: str) -> list[dict[str, Any]]:
     ]
 
 
-def _who(addr: str) -> str:
-    return (
-        "you"
-        if addr.lower() == os.environ.get("GMAIL_ADDRESS", "").strip().lower()
-        else addr
-    )
-
-
 def _announce(d: dict[str, Any]) -> str:
     if d.get("kind") == "pc":
         return d["say"]
     return (
-        f"Here's the draft to {_who(d['to'])}. Subject: {d['subject']}. Message: {d['body']} "
+        f"Draft from {d['sender']} to {d['to']}. Subject: {d['subject']}. "
+        f"Message: {d['body']} "
         "Say send to send it, or cancel to discard it."
     )
 
@@ -658,19 +683,25 @@ def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
             return result
         if _NO.match(last):
             return "Okay, cancelled."
-    elif _YES.match(last):
+    elif draft.get("kind") == "email" and _YES.match(last):
+        if not _SEND.fullmatch(last.strip()):
+            return "Draft discarded. Only an explicit send confirmation sends email."
+        if not voice_modes.allows(conv, "draft_email"):
+            return voice_modes.DENIED
+        if draft["sender"] != os.environ.get("GMAIL_ADDRESS", "").strip():
+            return "Gmail account changed. Please draft again."
         try:
-            send_email(draft["to"], draft["subject"], draft["body"])
-            log_action(
-                conv,
-                "approved:send_email",
-                {"to": draft["to"], "subject": draft["subject"]},
-                "sent",
+            send_email(
+                draft["to"], draft["subject"], draft["body"], sender=draft["sender"]
             )
-            return f"Done. Your email to {_who(draft['to'])} has been sent."
         except Exception as exc:
-            logger.warning("Sending email failed: %s", exc)
-            return f"I couldn't send that email: {exc}"
+            logger.warning("Gmail send could not be confirmed: %s", type(exc).__name__)
+            return "Could not confirm sending. Check Gmail before trying again."
+        try:
+            log_action(conv, "approved:send_email", {}, "Accepted by SMTP")
+        except Exception:
+            logger.warning("Could not record email acknowledgement")
+        return "Gmail accepted the message for sending."
     if _NO.match(last):
         return "Okay, I've discarded that draft."
     return None  # anything else: the draft is dropped and the message handled normally
@@ -967,6 +998,12 @@ def _instant(conv: str, said: str) -> str | None:
     command = _command_text(said)
     if response := voice_modes.command(conv, command.rstrip("?.!")):
         return response
+    if _MAIL_GUARD.match(command):
+        match = _MAIL_COMMAND.fullmatch(command)
+        if not match:
+            return _MAIL_HELP
+        result = _run_tool(conv, "draft_email", match.groupdict(), command)
+        return _announce(_DRAFTS[conv]) if conv in _DRAFTS else result
     if social_drafts.requested(command):
         if not voice_modes.allows(conv, "social_draft"):
             return voice_modes.DENIED
@@ -1014,7 +1051,8 @@ _HEARD_FIXES = [
 
 
 def _fix_heard(text: str) -> str:
-    if social_drafts.requested(_command_text(text)):
+    command = _command_text(text)
+    if _MAIL_GUARD.match(command) or social_drafts.requested(command):
         return text
     for pat, good in _HEARD_FIXES:
         text = pat.sub(good, text)
