@@ -135,8 +135,10 @@ NAMES = {t["function"]["name"] for t in TOOLS} | {
     "local_goals",
     "local_projects",
     "local_files",
+    "local_backup",
     "local_notifications",
     "local_activity",
+    "local_connectivity",
     "local_calendar",
     "reset_voice",
 }
@@ -340,6 +342,10 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         from ultron.server import voice_calendar
 
         return voice_calendar.prepare(said)
+    if name == "local_connectivity":
+        from ultron.server import voice_diagnostics
+
+        return voice_diagnostics.connectivity()
     if name == "local_activity":
         from ultron.server import app_tracker
 
@@ -348,6 +354,10 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         from ultron.server import voice_notifications
 
         return voice_notifications.preview(said)
+    if name == "local_backup":
+        from ultron.server import voice_backups
+
+        return voice_backups.prepare(said)
     if name == "local_files":
         return voice_files.prepare(args["session"], said)
 
@@ -681,6 +691,10 @@ def execute(action: str, args: dict[str, Any]) -> str:
         from ultron.server import voice_notifications
 
         return voice_notifications.summary()
+    if action == "local_backup":
+        from ultron.server import voice_backups
+
+        return voice_backups.execute(args, args["stop"])
     if action == "local_files":
         return voice_files.execute(args)
     if action == "power":

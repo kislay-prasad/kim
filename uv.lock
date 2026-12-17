@@ -4768,6 +4768,7 @@ desktop = [
     { name = "soundfile" },
     { name = "uiautomation", marker = "sys_platform == 'win32'" },
     { name = "uvicorn" },
+    { name = "winrt-windows-networking-connectivity", marker = "sys_platform == 'win32'" },
     { name = "winrt-windows-ui-notifications", marker = "sys_platform == 'win32'" },
     { name = "winrt-windows-ui-notifications-management", marker = "sys_platform == 'win32'" },
 ]
@@ -5055,6 +5056,7 @@ requires-dist = [
     { name = "wandb", marker = "extra == 'eval-wandb'", specifier = ">=0.17" },
     { name = "wasmtime", marker = "extra == 'sandbox-wasm'", specifier = ">=25" },
     { name = "websockets", specifier = ">=15.0.1" },
+    { name = "winrt-windows-networking-connectivity", marker = "sys_platform == 'win32' and extra == 'desktop'", specifier = ">=4!10.0.28000.3231" },
     { name = "winrt-windows-ui-notifications", marker = "sys_platform == 'win32' and extra == 'desktop'", specifier = ">=4!10.0.28000.3231" },
     { name = "winrt-windows-ui-notifications-management", marker = "sys_platform == 'win32' and extra == 'desktop'", specifier = ">=4!10.0.28000.3231" },
     { name = "zeus-apple-silicon", marker = "sys_platform == 'darwin' and extra == 'energy-all'", specifier = ">=1.1.0" },
@@ -9001,6 +9003,35 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/8c/a1/fdce7b0ee3e190f10f55161449a47955010b0ff69800f00f97ba47d98b3d/winrt_windows_foundation_collections-4!10.0.28000.3231.tar.gz", hash = "sha256:17a3e919d23d6ad35fd2ecb81b2a0ef54e52a1095b4e80b364ef9b98a2f48510", size = 8689, upload-time = "2026-12-12T19:16:37.492Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/d3/9f/457101c97918b7569fc202e776a2ec82b678d2c06f06b48d6dc2b57fb68a/winrt_windows_foundation_collections-4!10.0.28000.3231-py3-none-any.whl", hash = "sha256:a4bf6ec4f714c7feb00edb2bb3bd04231828eb81ae7a21ae50c19e3ad703f5a7", size = 11340, upload-time = "2026-12-12T19:12:24.321Z" },
+]
+
+[[package]]
+name = "winrt-windows-networking-connectivity"
+version = "4!10.0.28000.3231"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "winrt-runtime" },
+    { name = "winrt-windows-foundation" },
+    { name = "winrt-windows-foundation-collections" },
+    { name = "winrt-windows-storage-streams" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/69/53/7f6ab2efcf016635673a4bb43ff6c59ab576caebb5bf68c00486df1638cc/winrt_windows_networking_connectivity-4!10.0.28000.3231.tar.gz", hash = "sha256:0160d9d1864d5ac4f763cd85c1d585393fb2a534abc1b06481a1d8f87aac2693", size = 23276, upload-time = "2026-12-12T19:17:25.239Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/99/c4/4aa95635fbb6f2f7d63d044cac1e5c8f485d276458968521bf6bc9dfdb84/winrt_windows_networking_connectivity-4!10.0.28000.3231-py3-none-any.whl", hash = "sha256:d5a5e34bf7d57a101071c3079152f98addab81b6d29e85fb90a454536c3727fb", size = 27502, upload-time = "2026-12-12T19:13:25.38Z" },
+]
+
+[[package]]
+name = "winrt-windows-storage-streams"
+version = "4!10.0.28000.3231"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "winrt-runtime" },
+    { name = "winrt-windows-foundation" },
+    { name = "winrt-windows-foundation-collections" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/a8/07/43edc29599cec2de481aabd623102ccc0f57af9e51c89ac91191b58d3fea/winrt_windows_storage_streams-4!10.0.28000.3231.tar.gz", hash = "sha256:e50fe31d3e4613ebacb1247e6f9b26483ed0220a7fe900fa363c908066707fbc", size = 16650, upload-time = "2026-12-12T19:17:54.737Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/0d/b3/28db333a97719943051dfd3fab36867ef63ba960b3ee39170d60d99bc502/winrt_windows_storage_streams-4!10.0.28000.3231-py3-none-any.whl", hash = "sha256:b6ac387a83520ee3c4f27ee728612c108751fcbeaa1af7cddc75e786ec8fe7c3", size = 18827, upload-time = "2026-12-12T19:14:04.406Z" },
 ]
 
 [[package]]

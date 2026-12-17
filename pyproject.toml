@@ -103,6 +103,7 @@ server = [
     "python-multipart>=0.0.9",
 ]
 desktop = [
+    "winrt-Windows.Networking.Connectivity>=4!10.0.28000.3231; sys_platform == 'win32'",
     "winrt-Windows.UI.Notifications.Management>=4!10.0.28000.3231; sys_platform == 'win32'",
     "winrt-Windows.UI.Notifications>=4!10.0.28000.3231; sys_platform == 'win32'",
     "pillow>=10.0",

@@ -35,6 +35,7 @@ from ultron.server import (
     goal_briefing,
     private_screen,
     reminder_schedule,
+    voice_backups,
     voice_calendar,
     voice_clipboard,
     voice_diagnostics,
@@ -456,9 +457,11 @@ def _run_tool(conv: str, name: str, args: dict[str, Any], said: str = "") -> str
             "local_goals",
             "local_projects",
             "local_files",
+            "local_backup",
             "local_notifications",
             "highlight_control",
             "local_activity",
+            "local_connectivity",
             "local_calendar",
             "calendar_events",
             "add_calendar_event",
@@ -621,7 +624,10 @@ def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
             if mod is None:
                 return "That action is disabled."
             try:
-                result = mod.execute(draft["action"], draft["args"])
+                args = draft["args"]
+                if draft["action"] == "local_backup":
+                    args = {**args, "stop": _ACTIVE[conv]}
+                result = mod.execute(draft["action"], args)
             except Exception as exc:
                 logger.warning(
                     "PC action %s failed: %s", draft["action"], type(exc).__name__
@@ -635,9 +641,11 @@ def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
                 "local_goals",
                 "local_projects",
                 "local_files",
+                "local_backup",
                 "local_notifications",
                 "highlight_control",
                 "local_activity",
+                "local_connectivity",
                 "local_calendar",
                 "calendar_events",
                 "add_calendar_event",
@@ -799,7 +807,14 @@ _NUMBERS = dict(
 def _personal_command(conv: str, text: str) -> str | None:
     """Handle common requests locally through the existing tool and approval path."""
     args: dict[str, Any] = {}
-    if voice_calendar.requested(text):
+    if re.fullmatch(
+        r"(?:check|diagnose) (?:my )?(?:internet|wi[ -]?fi|network)(?: connection)?"
+        r"|(?:am i online|why is (?:my |the )?(?:internet|wi[ -]?fi) (?:slow|down|not working))",
+        text,
+        re.I,
+    ):
+        name = "local_connectivity"
+    elif voice_calendar.requested(text):
         name = "local_calendar"
     elif app_tracker.requested(text):
         name = "local_activity"
@@ -811,6 +826,8 @@ def _personal_command(conv: str, text: str) -> str | None:
         name = "local_notifications"
     elif voice_clipboard.requested(text):
         name = "read_clipboard"
+    elif voice_backups.requested(text):
+        name = "local_backup"
     elif voice_files.matches(text):
         name = "local_files"
     elif private_screen.mode(text):
@@ -878,9 +895,11 @@ def _personal_command(conv: str, text: str) -> str | None:
         "local_goals",
         "local_projects",
         "local_files",
+        "local_backup",
         "local_notifications",
         "highlight_control",
         "local_activity",
+        "local_connectivity",
         "local_calendar",
         "calendar_events",
         "add_calendar_event",
