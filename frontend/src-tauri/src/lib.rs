@@ -295,7 +295,62 @@ fn is_kim_backend(root: &std::path::Path) -> bool {
             .is_ok_and(|marker| marker.trim() == include_str!("../../../KIM_BACKEND").trim())
 }
 
+// Only installer builds opt in. A broken installation must never select
+// another checkout or resolve a replacement interpreter from PATH.
+const BUNDLED_RUNTIME: bool = cfg!(feature = "kim-runtime");
+
+fn runtime_beside(exe: &std::path::Path) -> Option<std::path::PathBuf> {
+    let root = exe.parent()?.join("kim-runtime");
+    if !root.is_absolute() {
+        return None;
+    }
+    for (entry, directory) in [
+        ("", true),
+        ("python.exe", false),
+        ("python312.dll", false),
+        ("python3.dll", false),
+        ("KIM_BACKEND", false),
+        ("Lib", true),
+        ("Lib/site-packages", true),
+        ("Lib/site-packages/ultron", true),
+        ("Lib/site-packages/ultron/server", true),
+        ("Lib/site-packages/ultron/server/ultron_brain.py", false),
+    ] {
+        let path = if entry.is_empty() { root.clone() } else { root.join(entry) };
+        let info = std::fs::symlink_metadata(path).ok()?;
+        if (directory && !info.is_dir()) || (!directory && !info.is_file()) {
+            return None;
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            if info.file_attributes() & 0x400 != 0 {
+                return None;
+            }
+        }
+    }
+    let marker = std::fs::read_to_string(root.join("KIM_BACKEND")).ok()?;
+    (marker.trim() == include_str!("../../../KIM_BACKEND").trim()).then_some(root)
+}
+
+fn backend_command(root: &std::path::Path, bundled: bool) -> tokio::process::Command {
+    let mut cmd = if bundled {
+        let mut python = tokio::process::Command::new(root.join("python.exe"));
+        python.args(["-I", "-B", "-m", "ultron.cli", "--quiet"]);
+        python
+    } else {
+        let mut uv = tokio::process::Command::new(resolve_bin("uv"));
+        uv.args(["run", "--no-sync", "ultron"]);
+        uv
+    };
+    cmd.current_dir(root);
+    cmd
+}
+
 fn find_project_root() -> Option<std::path::PathBuf> {
+    if BUNDLED_RUNTIME {
+        return runtime_beside(&std::env::current_exe().ok()?);
+    }
     for name in ["KIM_BACKEND_ROOT", "OPENJARVIS_ROOT"] {
         if let Some(root) = std::env::var_os(name) {
             let path = std::path::PathBuf::from(root);
@@ -314,7 +369,11 @@ fn find_project_root() -> Option<std::path::PathBuf> {
     None
 }
 
-const MISSING_BACKEND: &str = "KIM backend unavailable. Install the matching backend or set KIM_BACKEND_ROOT to a trusted KIM checkout and restart.";
+const MISSING_BACKEND: &str = if BUNDLED_RUNTIME {
+    "KIM runtime missing or incompatible. Repair the installation and restart."
+} else {
+    "KIM backend unavailable. Install the matching backend or set KIM_BACKEND_ROOT to a trusted KIM checkout and restart."
+};
 
 fn project_root_near_executable(exe: &std::path::Path) -> Option<std::path::PathBuf> {
     let exe_dir = exe.parent()?;
@@ -1202,13 +1261,13 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
         s.detail = "Starting API server...".into();
     }
 
-    let uv_bin = resolve_bin("uv");
+    let uv_bin = if BUNDLED_RUNTIME { String::new() } else { resolve_bin("uv") };
 
     // Verify uv is actually installed. Concrete per-OS instructions —
     // the generic "install it from astral.sh" was the #1 source of
     // confusion on the Discord support thread; users couldn't tell whether
     // to use winget, scoop, pip, or the official installer.
-    if !std::path::Path::new(&uv_bin).exists() && uv_bin == "uv" {
+    if !BUNDLED_RUNTIME && uv_bin == "uv" && !std::path::Path::new(&uv_bin).exists() {
         let mut s = status.lock().await;
         #[cfg(target_os = "windows")]
         let msg = "Could not find 'uv' (Python package manager). \
@@ -1367,81 +1426,83 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
 
     let root = project_root.as_path();
 
-    let cargo_bin = resolve_bin("cargo");
-    if !std::path::Path::new(&cargo_bin).exists() && cargo_bin == "cargo" {
-        let mut s = status.lock().await;
-        s.error = Some(format_missing_rust_toolchain());
-        return;
-    }
-
-    // Install dependencies automatically (handles fresh clones).
-    //
-    // Previously we ran `uv sync` with both stdout AND stderr piped to
-    // /dev/null and discarded the exit code (`let _ = …`). When `uv sync`
-    // failed — Windows path issues, network problems, lockfile conflicts —
-    // the user saw no error, the boot continued, `uv run ultron serve`
-    // then ran in an under-provisioned venv, and the user waited the full
-    // 600s health-check window before getting "Ultron server did not
-    // become healthy in time" with no actionable detail (issue #331).
-    //
-    // Now: capture stderr, check the exit status, surface a useful error
-    // to the user BEFORE the long server-start wait. The status detail
-    // message also indicates this can take a couple of minutes on first
-    // boot so users don't restart the app thinking it's stuck.
-    {
-        let mut s = status.lock().await;
-        s.detail = "Installing dependencies (uv sync — may take 1-2 min on first boot)...".into();
-    }
-    let mut sync_cmd = tokio::process::Command::new(&uv_bin);
-    sync_cmd
-        .args([
-            "sync",
-            "--locked",
-            "--extra",
-            "server",
-            "--extra",
-            "desktop",
-            "--extra",
-            "inference-cloud",
-            "--extra",
-            "inference-google",
-            // openjarvis_rust lives in a uv dependency group (not the published
-            // `desktop` extra) so pip installs from PyPI don't require it (#584).
-            "--group",
-            "desktop-native",
-        ])
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped())
-        .current_dir(root);
-    // Avoid LD_LIBRARY_PATH leak when running inside an AppImage (#455).
-    prepare_subprocess_for_appimage(&mut sync_cmd);
-    prepare_backend_python(&mut sync_cmd);
-    add_cargo_bin_to_path(&mut sync_cmd);
-    sync_cmd.kill_on_drop(true);
-    let sync_output = sync_cmd.output().await;
-    match sync_output {
-        Ok(out) if !out.status.success() => {
-            let stderr = String::from_utf8_lossy(&out.stderr);
+    if !BUNDLED_RUNTIME {
+        let cargo_bin = resolve_bin("cargo");
+        if !std::path::Path::new(&cargo_bin).exists() && cargo_bin == "cargo" {
             let mut s = status.lock().await;
-            s.error = Some(format_uv_sync_failure(root, out.status.code(), &stderr));
+            s.error = Some(format_missing_rust_toolchain());
             return;
         }
-        Err(e) => {
+
+        // Install dependencies automatically (handles fresh clones).
+        //
+        // Previously we ran `uv sync` with both stdout AND stderr piped to
+        // /dev/null and discarded the exit code (`let _ = …`). When `uv sync`
+        // failed — Windows path issues, network problems, lockfile conflicts —
+        // the user saw no error, the boot continued, `uv run ultron serve`
+        // then ran in an under-provisioned venv, and the user waited the full
+        // 600s health-check window before getting "Ultron server did not
+        // become healthy in time" with no actionable detail (issue #331).
+        //
+        // Now: capture stderr, check the exit status, surface a useful error
+        // to the user BEFORE the long server-start wait. The status detail
+        // message also indicates this can take a couple of minutes on first
+        // boot so users don't restart the app thinking it's stuck.
+        {
             let mut s = status.lock().await;
-            s.error = Some(format_uv_sync_spawn_error(root, &uv_bin, &e.to_string()));
+            s.detail = "Installing dependencies (uv sync — may take 1-2 min on first boot)...".into();
+        }
+        let mut sync_cmd = tokio::process::Command::new(&uv_bin);
+        sync_cmd
+            .args([
+                "sync",
+                "--locked",
+                "--extra",
+                "server",
+                "--extra",
+                "desktop",
+                "--extra",
+                "inference-cloud",
+                "--extra",
+                "inference-google",
+                // openjarvis_rust lives in a uv dependency group (not the published
+                // `desktop` extra) so pip installs from PyPI don't require it (#584).
+                "--group",
+                "desktop-native",
+            ])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped())
+            .current_dir(root);
+        // Avoid LD_LIBRARY_PATH leak when running inside an AppImage (#455).
+        prepare_subprocess_for_appimage(&mut sync_cmd);
+        prepare_backend_python(&mut sync_cmd);
+        add_cargo_bin_to_path(&mut sync_cmd);
+        sync_cmd.kill_on_drop(true);
+        let sync_output = sync_cmd.output().await;
+        match sync_output {
+            Ok(out) if !out.status.success() => {
+                let stderr = String::from_utf8_lossy(&out.stderr);
+                let mut s = status.lock().await;
+                s.error = Some(format_uv_sync_failure(root, out.status.code(), &stderr));
+                return;
+            }
+            Err(e) => {
+                let mut s = status.lock().await;
+                s.error = Some(format_uv_sync_spawn_error(root, &uv_bin, &e.to_string()));
+                return;
+            }
+            Ok(_) => {} // success — fall through
+        }
+
+        {
+            let mut s = status.lock().await;
+            s.detail = "Verifying Rust extension (openjarvis_rust)...".into();
+        }
+        if let Err(err) = verify_openjarvis_rust_extension(root, &uv_bin).await {
+            let mut s = status.lock().await;
+            s.error = Some(err);
             return;
         }
-        Ok(_) => {} // success — fall through
-    }
-
-    {
-        let mut s = status.lock().await;
-        s.detail = "Verifying Rust extension (openjarvis_rust)...".into();
-    }
-    if let Err(err) = verify_openjarvis_rust_extension(root, &uv_bin).await {
-        let mut s = status.lock().await;
-        s.error = Some(err);
-        return;
     }
 
     {
@@ -1449,11 +1510,8 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
         s.detail = format!("Starting API server from {}...", root.display());
     }
 
-    let mut cmd = tokio::process::Command::new(&uv_bin);
+    let mut cmd = backend_command(root, BUNDLED_RUNTIME);
     let mut serve_argv: Vec<String> = vec![
-        "run".into(),
-        "--no-sync".into(),
-        "ultron".into(),
         "serve".into(),
         "--port".into(),
         ULTRON_PORT.to_string(),
@@ -1507,7 +1565,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
             let mut s = status.lock().await;
             s.error = Some(format!(
                 "Could not start ultron server: {}. \
-                 Make sure uv is installed (https://astral.sh/uv) and the OpenUltron repo is cloned at {}",
+                 Check the KIM backend installation at {}",
                 e,
                 root.display(),
             ));
@@ -1523,13 +1581,13 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
             s.error = Some(format!(
                 "Ultron server is running but the inference engine is not available \
                  (HTTP 503). This usually means the configured model couldn't be loaded.\n\n\
-                 Check the server logs, or run 'uv run ultron serve --port {}{}' \
+                 Check the KIM server logs for port {}{} \
                  from {} to see the engine error.\n\n\
                  Server response:\n{}",
                 ULTRON_PORT,
                 // Show the args actually passed (after `serve --port <port>`),
                 // including any post-fallback `--model` override.
-                match serve_argv.get(5..) {
+                match serve_argv.get(3..) {
                     Some(rest) if !rest.is_empty() => format!(" {}", rest.join(" ")),
                     _ => String::new(),
                 },
@@ -1549,13 +1607,8 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
             let mut s = status.lock().await;
             s.error = Some(if stderr.is_empty() {
                 format!(
-                    "Ultron server exited (code {}) before becoming ready.\n\n\
-                     No stderr output. Check that:\n\
-                     1. uv is installed ({})\n\
-                     2. The OpenUltron repo is at {}\n\
-                     3. 'uv sync' completes in that directory",
+                    "KIM server exited (code {}) before becoming ready. Check the installation at {}",
                     code_str,
-                    uv_bin,
                     root.display(),
                 )
             } else {
@@ -1571,11 +1624,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
             let mut s = status.lock().await;
             s.error = Some(if stderr.is_empty() {
                 format!(
-                    "Ultron server did not become ready within 10 minutes. Check that:\n\
-                     1. uv is installed ({})\n\
-                     2. The OpenUltron repo is at {}\n\
-                     3. Run 'uv sync' in that directory",
-                    uv_bin,
+                    "KIM server timed out after 10 minutes. Check the installation at {}",
                     root.display(),
                 )
             } else {
@@ -1841,20 +1890,9 @@ async fn fetch_models(api_url: String) -> Result<serde_json::Value, String> {
 
 #[tauri::command]
 async fn run_ultron_command(args: Vec<String>) -> Result<String, String> {
-    let uv_bin = resolve_bin("uv");
-
-    let mut cmd_args = vec!["run".to_string(), "--no-sync".to_string(), "ultron".to_string()];
-    cmd_args.extend(args.iter().cloned());
-
-    let mut cmd = tokio::process::Command::new(&uv_bin);
-    cmd.args(&cmd_args);
-    // Run from the project root so `uv run ultron` resolves the OpenUltron
-    // project regardless of the app's launch cwd. In a packaged install the
-    // cwd isn't the checkout, so without this `ultron` isn't found and the
-    // backend never starts — the UI then shows "Failed to get response"
-    // (see #531).
     let root = find_project_root().ok_or_else(|| MISSING_BACKEND.to_string())?;
-    cmd.current_dir(root);
+    let mut cmd = backend_command(&root, BUNDLED_RUNTIME);
+    cmd.args(&args);
 
     let is_serve = args.first().map(|a| a.as_str() == "serve").unwrap_or(false);
 
@@ -3448,6 +3486,32 @@ mod tests {
         assert_eq!(project_root_near_executable(&exe), Some(bundled_checkout));
 
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn packaged_runtime_is_required_and_isolated() {
+        let dir = unique_test_root("installed KIM");
+        let exe = dir.join("KIM.exe");
+        let root = dir.join("kim-runtime");
+        assert_eq!(super::runtime_beside(&exe), None);
+        std::fs::create_dir_all(root.join("Lib/site-packages/ultron/server")).unwrap();
+        for name in ["python.exe", "python312.dll", "python3.dll", "Lib/site-packages/ultron/server/ultron_brain.py"] {
+            std::fs::write(root.join(name), "").unwrap();
+        }
+        std::fs::write(root.join("KIM_BACKEND"), "wrong").unwrap();
+        assert_eq!(super::runtime_beside(&exe), None);
+        std::fs::write(root.join("KIM_BACKEND"), "kim-desktop-v1").unwrap();
+        assert_eq!(super::runtime_beside(&exe), Some(root.clone()));
+        let cmd = super::backend_command(&root, true);
+        assert_eq!(cmd.as_std().get_program(), root.join("python.exe").as_os_str());
+        assert_eq!(cmd.as_std().get_current_dir(), Some(root.as_path()));
+        assert_eq!(
+            cmd.as_std().get_args().map(|v| v.to_str().unwrap()).collect::<Vec<_>>(),
+            ["-I", "-B", "-m", "ultron.cli", "--quiet"]
+        );
+        std::fs::remove_file(root.join("python312.dll")).unwrap();
+        assert_eq!(super::runtime_beside(&exe), None);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
