@@ -104,7 +104,7 @@ TOOLS = [
     ),
     _fn(
         "morning_brief",
-        "Everything for a morning brief: weather, unread mail, reminders and top news.",
+        "Everything for a morning brief: weather, reminders and top news.",
         {
             "city": {
                 "type": "string",
@@ -142,6 +142,7 @@ NAMES = {t["function"]["name"] for t in TOOLS} | {
     "local_connectivity",
     "local_calendar",
     "social_draft",
+    "check_email",
     "reset_voice",
 }
 
@@ -343,6 +344,10 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             "action": "reset_voice",
             "args": {"version": version},
         }
+    if name == "check_email":
+        from ultron.server import inbox_summary
+
+        return inbox_summary.prepare(args)
     if name == "social_draft":
         from ultron.server import social_drafts
 
@@ -486,7 +491,6 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         city = str(args.get("city") or os.environ.get("ULTRON_HOME_CITY", "")).strip()
         parts = {
             "weather": (lambda: ultron_brain.get_weather(city)) if city else None,
-            "email": lambda: ultron_brain.check_email(3),
             "news": lambda: [
                 {"title": n.get("title"), "source": n.get("source")}
                 for n in __import__("ddgs")
@@ -508,7 +512,7 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             for r in run("list_reminders", {}, "")["reminders"]
             if r["when"].endswith("today")
         ]
-        return _untrusted("weather, inbox and news", brief)
+        return _untrusted("weather and news", brief)
 
     if name == "read_screen":
         return private_screen.preview(said)
@@ -696,6 +700,10 @@ def execute(action: str, args: dict[str, Any]) -> str:
         if webbrowser.open(url):
             return "Requested a Google Calendar draft. Review it before saving."
         return "Could not open the calendar draft."
+    if action == "check_email":
+        from ultron.server import inbox_summary
+
+        return inbox_summary.summary(args["limit"])
     if action == "social_draft":
         from ultron.server import social_drafts
 

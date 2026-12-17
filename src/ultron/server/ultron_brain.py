@@ -1,6 +1,6 @@
 """Assistant: local Ollama or explicit Gemini with Gmail tools, shared by voice + Telegram.
 
-The model may *read* mail and *draft* mail. It can never send: a draft is
+The model may request approved inbox counts and draft mail. It can never send: a draft is
 held per conversation, and plain code sends it only when the user's very next
 message is a clear yes ("send", "yes", "haan bhej do"). Anything else discards
 it. Credentials come from GMAIL_ADDRESS / GMAIL_APP_PASSWORD (loaded from
@@ -9,8 +9,6 @@ it. Credentials come from GMAIL_ADDRESS / GMAIL_APP_PASSWORD (loaded from
 
 from __future__ import annotations
 
-import email
-import imaplib
 import json
 import logging
 import os
@@ -20,7 +18,6 @@ import threading
 import time
 import uuid
 from datetime import datetime
-from email.header import decode_header, make_header
 from email.message import EmailMessage
 from email.utils import parseaddr
 from typing import Any
@@ -33,6 +30,7 @@ from pydantic import BaseModel, Field
 from ultron.server import (
     app_tracker,
     goal_briefing,
+    inbox_summary,
     private_screen,
     reminder_schedule,
     saved_workspaces,
@@ -84,7 +82,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "check_email",
-            "description": "List the user's latest unread Gmail messages (sender, subject, date, preview).",
+            "description": "Ask to group unread Gmail subjects locally and read counts only.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -159,43 +157,6 @@ def _creds() -> tuple[str, str]:
             "Gmail is not set up: add GMAIL_ADDRESS and GMAIL_APP_PASSWORD to cloud-keys.env"
         )
     return addr, pw
-
-
-def _text(header: str | None) -> str:
-    return str(make_header(decode_header(header or ""))).strip()
-
-
-def _preview(msg: email.message.Message, limit: int = 300) -> str:
-    for part in msg.walk() if msg.is_multipart() else [msg]:
-        if part.get_content_type() == "text/plain" and not part.get_filename():
-            raw = part.get_payload(decode=True) or b""
-            body = raw.decode(part.get_content_charset() or "utf-8", "replace")
-            return re.sub(r"\s+", " ", body).strip()[:limit]
-    return ""
-
-
-def check_email(limit: int = 5) -> dict[str, Any]:
-    """Latest unread inbox messages. Read-only: nothing is marked as read."""
-    addr, pw = _creds()
-    limit = max(1, min(int(limit or 5), 10))
-    with imaplib.IMAP4_SSL("imap.gmail.com", timeout=20) as imap:
-        imap.login(addr, pw)
-        imap.select("INBOX", readonly=True)
-        _, data = imap.search(None, "UNSEEN")
-        ids = data[0].split()
-        out = []
-        for mid in reversed(ids[-limit:]):
-            _, parts = imap.fetch(mid, "(BODY.PEEK[])")
-            msg = email.message_from_bytes(parts[0][1])
-            out.append(
-                {
-                    "from": _text(msg.get("From")),
-                    "subject": _text(msg.get("Subject")) or "(no subject)",
-                    "date": msg.get("Date", ""),
-                    "preview": _preview(msg),
-                }
-            )
-    return {"unread_total": len(ids), "messages": out}
 
 
 def send_email(to: str, subject: str, body: str) -> None:
@@ -454,6 +415,7 @@ def _run_tool(conv: str, name: str, args: dict[str, Any], said: str = "") -> str
     try:
         if name in {
             "system_status",
+            "check_email",
             "remember",
             "set_reminder",
             "cancel_reminder",
@@ -532,10 +494,6 @@ def _run_tool_raw(conv: str, name: str, args: dict[str, Any], said: str = "") ->
         if name == "web_search":
             return untrusted.format(
                 "web search", json.dumps(web_search(args.get("query", "")))
-            )
-        if name == "check_email":
-            return untrusted.format(
-                "the user's inbox", json.dumps(check_email(args.get("limit", 5)))
             )
         if name == "draft_email":
             raw_to = str(args.get("to", "")).strip()
@@ -638,6 +596,7 @@ def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
             try:
                 if draft["action"] in {
                     "sentinel_mode",
+                    "check_email",
                     "social_draft",
                 } and not voice_modes.allows(conv, draft["action"]):
                     return voice_modes.DENIED
@@ -667,6 +626,7 @@ def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
                 )
                 result = "I could not complete that action. Check its status before retrying."
             if draft["action"] in {
+                "check_email",
                 "remember",
                 "set_reminder",
                 "cancel_reminder",
@@ -845,6 +805,8 @@ def _personal_command(conv: str, text: str) -> str | None:
         re.I,
     ):
         name = "local_connectivity"
+    elif inbox_summary.requested(text):
+        name = "check_email"
     elif voice_calendar.requested(text):
         name = "local_calendar"
     elif app_tracker.requested(text):
@@ -950,6 +912,7 @@ def _personal_command(conv: str, text: str) -> str | None:
         return _announce(_DRAFTS[conv])
     if name in {
         "sentinel_mode",
+        "check_email",
         "set_reminder",
         "cancel_reminder",
         "remember",

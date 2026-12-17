@@ -15,6 +15,11 @@
     "examples": ["Find files named report in Documents", "Find txt files in Downloads", "Open file one", "Compare file one with file two", "Move file one to Downloads", "Rename listed files with prefix May", "Move listed files to Downloads", "Undo file batch"]
   },
   {
+    "title": "Inbox summary",
+    "hint": "Requires Gmail and confirmation. Group unread subjects locally without marking messages read.",
+    "examples": ["Check my email", "Summarize my inbox"]
+  },
+  {
     "title": "Social drafts",
     "hint": "Keep up to 20 drafts locally. Scheduling reminds you to review a post. Publishing is off.",
     "examples": ["Draft a post saying Hello everyone!", "List social posts", "Read post 1", "Edit post 1 to Hello again!", "Schedule post 1 for review in 30 minutes", "Cancel post 1", "Delete post 1"]
