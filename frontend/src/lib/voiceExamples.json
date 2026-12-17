@@ -10,6 +10,11 @@
     "examples": ["What do you remember about me?", "Remember that I prefer working on Spanish", "Remember that I prefer 25 minute focus sessions", "Edit memory 1 to I prefer working on drawing", "Delete memory 1"]
   },
   {
+    "title": "Signed conversions",
+    "hint": "Requires a trusted publisher configured locally. Approve reading and installation separately. Use the skill name shown during review.",
+    "examples": ["Find kimskill files in Documents", "Install skill file one", "List installed skills", "Run skill seconds on 2", "Remove skill seconds"]
+  },
+  {
     "title": "Python tests",
     "hint": "Requires local Docker and the pinned Python image. Select a project subfolder with at most ten Python files. Only standard library unittest is supported.",
     "examples": ["Find py files in Documents", "Run tests beside file one"]

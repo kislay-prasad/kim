@@ -140,6 +140,10 @@ def db() -> sqlite3.Connection:
             id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL,
             start REAL NOT NULL, finish REAL NOT NULL CHECK(finish>start)
         );
+        CREATE TABLE IF NOT EXISTS conversion_skills (
+            name TEXT PRIMARY KEY, publisher TEXT NOT NULL,
+            version INTEGER NOT NULL, package BLOB NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS social_drafts (
             id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL,
             due REAL, revision INTEGER NOT NULL DEFAULT 0
