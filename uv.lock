@@ -4889,6 +4889,7 @@ security-signing = [
 ]
 server = [
     { name = "fastapi" },
+    { name = "numpy" },
     { name = "pydantic" },
     { name = "python-multipart" },
     { name = "python-pptx" },
@@ -4994,6 +4995,7 @@ requires-dist = [
     { name = "multidict", specifier = ">=6.9.1" },
     { name = "numpy", marker = "extra == 'desktop'", specifier = ">=1.24" },
     { name = "numpy", marker = "extra == 'memory-faiss'", specifier = ">=1.24" },
+    { name = "numpy", marker = "extra == 'server'", specifier = ">=1.24" },
     { name = "numpy", marker = "extra == 'speech'", specifier = ">=1.24" },
     { name = "numpy", marker = "extra == 'voice'", specifier = ">=1.24" },
     { name = "nvidia-ml-py", specifier = ">=12.560.30" },
