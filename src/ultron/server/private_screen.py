@@ -10,6 +10,7 @@ from typing import Any
 
 import httpx
 
+from ultron.server import voice_ollama
 from ultron.server.ultron_safety import redact
 from ultron.server.voice_diagnostics import local_endpoint
 
@@ -75,7 +76,10 @@ def execute(args: dict[str, Any]) -> str:
     ):
         return "Vision settings changed. Ask me again."
     try:
-        with httpx.Client(trust_env=False, follow_redirects=False) as client:
+        with (
+            voice_ollama.reserve_model(),
+            httpx.Client(trust_env=False, follow_redirects=False) as client,
+        ):
             info = client.post(
                 f"{LOCAL_URL}/api/show", json={"model": VISION_MODEL}, timeout=4
             )
@@ -97,7 +101,7 @@ def execute(args: dict[str, Any]) -> str:
                     "model": VISION_MODEL,
                     "stream": False,
                     "think": False,
-                    "keep_alive": "2m",
+                    "keep_alive": 0,
                     "options": {"num_ctx": 4096},
                     "messages": [
                         {
@@ -115,6 +119,8 @@ def execute(args: dict[str, Any]) -> str:
             answer = result.json()["message"]["content"]
             if isinstance(answer, str) and answer.strip():
                 return redact(answer.strip()).replace("\x1e", " ")[:3000]
+    except voice_ollama.ModelBusy:
+        return "The local model is busy. No screen was captured. Ask again later."
     except (ImportError, OSError, httpx.HTTPError, ValueError, TypeError, KeyError):
         pass
     return "I couldn't read the screen locally. Check the screen and vision model."

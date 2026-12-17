@@ -95,3 +95,35 @@ def test_incomplete_stream_reports_failure_without_retry(ollama):
     text, _ = ultron_brain.reply("local", MESSAGES, local_model="demo")
     assert "Part one" in text and "could not finish" in text
     assert len(requests) == 2
+
+
+def test_busy_chat_never_queues_or_switches_providers(ollama):
+    requests, _, _ = ollama
+    with voice_ollama.reserve_model():
+        text, pending = ultron_brain.reply("busy", MESSAGES, local_model="demo")
+        assert "busy" in text and not pending
+        assert not requests
+    assert "Part two" in ultron_brain.reply("busy", MESSAGES, local_model="demo")[0]
+
+
+def test_close_and_transport_errors_release_model_slot(ollama):
+    _, _, packets = ollama
+    stream = voice_ollama.stream(MESSAGES, URL, "demo", threading.Event())
+    assert next(stream) == "Part one. "
+    with pytest.raises(voice_ollama.ModelBusy), voice_ollama.reserve_model():
+        pytest.fail("An active stream must own its slot")
+    stream.close()
+    packets[:] = [{"error": "simulated model error"}]
+    with pytest.raises(ValueError, match="Invalid Ollama"):
+        list(voice_ollama.stream(MESSAGES, URL, "demo", threading.Event()))
+    with voice_ollama.reserve_model():
+        pass
+
+
+def test_cancelled_chat_takes_no_slot_and_sends_no_data(ollama):
+    requests, _, _ = ollama
+    stopped = threading.Event()
+    stopped.set()
+    with voice_ollama.reserve_model():
+        assert not list(voice_ollama.stream(MESSAGES, URL, "demo", stopped))
+    assert not requests

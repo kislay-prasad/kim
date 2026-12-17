@@ -188,3 +188,26 @@ def test_failed_outline_cleans_up_all_created_windows(monkeypatch):
     monkeypatch.setattr(guide.ctypes, "WinDLL", lambda _: api, raising=False)
     assert not guide._outline((7, 12), (2, 2, 20, 30))
     assert [call.args[0] for call in api.DestroyWindow.call_args_list] == [41, 42]
+
+
+def test_competing_chat_prevents_capture_and_requires_fresh_approval(screen):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from ultron.server import voice_ollama
+
+    say, image, factory, post = screen
+    assert say("read my screen")[1]
+    with voice_ollama.reserve_model(), ThreadPoolExecutor(max_workers=1) as pool:
+        result, pending = pool.submit(say, "yes").result(timeout=5)
+        assert "busy" in result and not pending
+    image.assert_not_called()
+    factory.assert_not_called()
+    assert "screen" not in ultron_brain._DRAFTS
+    assert say("read my screen")[1]
+    post.return_value.json.side_effect = [
+        {"capabilities": ["vision"]},
+        {"message": {"content": "ready"}},
+    ]
+    assert say("yes") == ("ready", False)
+    image.assert_called_once()
+    assert post.call_args.kwargs["json"]["keep_alive"] == 0

@@ -91,6 +91,8 @@ def execute(
             return "Could not verify the brief format."
         numbers = ", ".join(map(str, evidence))
         return f"Draft from lines {numbers}. Verify against the source. {result}"
+    except voice_ollama.ModelBusy:
+        return "The local model is busy. Request the brief again later."
     except (ValueError, OSError, httpx.HTTPError, RecursionError):
         return "Could not complete the local brief. Check your source and local Ollama."
     finally:
