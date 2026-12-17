@@ -17,6 +17,7 @@ import os
 import re
 import smtplib
 import time
+import uuid
 from datetime import datetime
 from email.header import decode_header, make_header
 from email.message import EmailMessage
@@ -52,7 +53,8 @@ _PLACEHOLDER = re.compile(
 
 # conversation id -> pending draft. ponytail: in-memory, lost on restart
 # (a lost draft is just never sent, which is the safe failure).
-_DRAFTS: dict[str, dict[str, str]] = {}
+_DRAFTS: dict[str, dict[str, Any]] = {}
+_APPROVAL_TTL = 120
 _FINAL: dict[str, str] = {}  # conversation id -> private local answer to show as-is
 
 TOOLS = [
@@ -545,6 +547,7 @@ def _run_tool_raw(conv: str, name: str, args: dict[str, Any], said: str = "") ->
             if isinstance(result, dict) and "confirm" in result:
                 # Risky PC action: hold it; plain code runs it only after a yes.
                 _DRAFTS[conv] = {
+                    "expires": time.monotonic() + _APPROVAL_TTL,
                     "kind": "pc",
                     "mod": mod.__name__,
                     "say": result["confirm"],
@@ -593,6 +596,7 @@ def _run_tool_raw(conv: str, name: str, args: dict[str, Any], said: str = "") ->
                     "ask the user who it should go to, or use 'me' if they mean themself."
                 )
             _DRAFTS[conv] = {
+                "expires": time.monotonic() + _APPROVAL_TTL,
                 "to": to,
                 "subject": str(args.get("subject", "")).strip(),
                 "body": str(args.get("body", "")).strip(),
@@ -697,7 +701,7 @@ _TEXT_CALL_START = re.compile(r"<(tool_call|function=)")
 # word on a GTX 1650), so plain pattern matching is the fast path. Patterns are
 # anchored to the whole sentence: anything longer or compound goes to the cloud.
 _FILLER = re.compile(
-    r"^\W*((hey|ok|okay)\s+)?(ultron\W+)?(please\s+|can you\s+|could you\s+)?|\W*(please|ultron|sir)?\W*$",
+    r"^\W*((hey|ok|okay)\s+)?((?:kim|ultron)\W+)?(please\s+|can you\s+|could you\s+)?|\W*(please|ultron|sir)?\W*$",
     re.I,
 )
 _N = r"(\d{1,3})\s*(%|percent)?"
@@ -945,6 +949,11 @@ def reply_events(conv: str, messages: list[dict[str, Any]]):
         "",
     )
     draft = _DRAFTS.pop(conv, None)
+    if draft is not None and time.monotonic() >= draft.get("expires", 0):
+        if _YES.match(last) or _NO.match(last):
+            yield "That request expired. No action was taken."
+            return
+        draft = None
     if draft is not None:
         done = _approved(conv, draft, last)
         if done is not None:
@@ -1104,7 +1113,9 @@ def reply(conv: str, messages: list[dict[str, Any]]) -> tuple[str, bool]:
 
 
 class _ReplyRequest(BaseModel):
-    conversation_id: str = "voice"
+    conversation_id: str = Field(
+        default_factory=lambda: uuid.uuid4().hex, min_length=1, max_length=128
+    )
     messages: list[dict[str, Any]]
     # The HUD asks for status frames (effort, tool use) mixed into the stream.
     events: bool = False
