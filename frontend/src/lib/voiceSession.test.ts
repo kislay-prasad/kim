@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { voiceCommand } from './voiceSession';
+import { rememberTurn, voiceCommand } from './voiceSession';
 
 it('accepts KIM and the legacy wake word at the beginning', () => {
   expect(voiceCommand('Hey Kim, what time is it?', false)).toBe('what time is it?');
@@ -13,4 +13,13 @@ it('never turns a wake word alone into an affirmative response', () => {
   expect(voiceCommand('yes', false)).toBeNull();
   expect(voiceCommand('cancel', true)).toBe('cancel');
   expect(voiceCommand('remind me to call Kim', true)).toBe('remind me to call Kim');
+});
+
+it('retains ten complete turns and excludes private or interrupted exchanges', () => {
+  let history: ReturnType<typeof rememberTurn> = [];
+  for (let i = 0; i <= 10; i++) history = rememberTurn(history, String(i), 'answer', true);
+  expect(history).toHaveLength(20);
+  expect(history[0].content).toBe('1');
+  expect(rememberTurn(history, 'my reminders', 'private appointment', false)).toBe(history);
+  expect(rememberTurn(history, 'unfinished', '', true)).toBe(history);
 });

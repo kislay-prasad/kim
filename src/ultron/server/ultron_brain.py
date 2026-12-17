@@ -1,4 +1,4 @@
-"""Ultron brain: chat via OmniRoute with Gmail tools, shared by voice + Telegram.
+"""Assistant: local Ollama or explicit Gemini with Gmail tools, shared by voice + Telegram.
 
 The model may *read* mail and *draft* mail. It can never send: a draft is
 held per conversation, and plain code sends it only when the user's very next
@@ -33,10 +33,8 @@ from ultron.server.ultron_safety import log_action, recent_actions, redact
 
 logger = logging.getLogger(__name__)
 
-OMNIROUTE = os.environ.get("OMNIROUTE_URL", "http://127.0.0.1:20128").rstrip("/")
-CLOUD_MODEL = "ultron-free"
 LOCAL_URL = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
-LOCAL_MODEL = os.environ.get("OMNIROUTE_LOCAL_FALLBACK", "qwen3.5:2b")
+LOCAL_MODEL = os.environ.get("OLLAMA_MODEL", "qwen3.5:2b")
 
 _YES = re.compile(
     r"^\s*(yes|yeah|yep|yup|ok(ay)?|sure|send( it| now)?|go ahead|confirm(ed)?|do it|"
@@ -367,7 +365,8 @@ def desktop_control_enabled() -> bool:
 
 
 def _bugbounty_enabled() -> bool:
-    return not _env_disabled("ULTRON_DISABLE_BUGBOUNTY")
+    # The inherited scanner is outside the KIM assistant tool set.
+    return False
 
 
 def _guard_prompt() -> str:
@@ -408,9 +407,7 @@ def _tools() -> list[dict[str, Any]]:
 
 
 def persona(text: str) -> str:
-    from ultron.engine.openai_compat_engines import OmniRouteEngine
-
-    return OmniRouteEngine._persona(text)
+    return text
 
 
 def _local(messages: list[dict[str, Any]]) -> dict[str, Any]:
@@ -422,92 +419,16 @@ def _local(messages: list[dict[str, Any]]) -> dict[str, Any]:
             "max_tokens": 700,
         },
         timeout=120,
+        trust_env=False,
     )
     r.raise_for_status()
     return r.json()["choices"][0]["message"]
 
 
-def _chat(messages: list[dict[str, Any]], tools: bool) -> dict[str, Any]:
-    """One non-streamed completion: cloud combo first, local model as backup."""
-    body: dict[str, Any] = {
-        "model": CLOUD_MODEL,
-        "messages": messages,
-        "max_tokens": 700,
-        "reasoning_effort": "none",
-    }
-    if tools:
-        body["tools"] = _tools()
-    try:
-        r = httpx.post(f"{OMNIROUTE}/v1/chat/completions", json=body, timeout=60)
-        r.raise_for_status()
-        return r.json()["choices"][0]["message"]
-    except Exception as exc:
-        logger.warning(
-            "Cloud brain failed (%s); using local %s without tools", exc, LOCAL_MODEL
-        )
-        return _local(messages)
+def _chat_stream(messages: list[dict[str, Any]]):
+    from ultron.server.voice_gemini import stream
 
-
-def _chat_stream(messages: list[dict[str, Any]]):  # -> Generator[str, None, dict]
-    """Streamed completion with tools: yields text deltas, returns the full
-    message (content + tool_calls). Local model if the cloud fails first."""
-    body = {
-        "model": CLOUD_MODEL,
-        "messages": messages,
-        "max_tokens": 700,
-        "reasoning_effort": "none",
-        "stream": True,
-        "tools": _tools(),
-    }
-    content, calls = "", {}
-    try:
-        with httpx.stream(
-            "POST", f"{OMNIROUTE}/v1/chat/completions", json=body, timeout=60
-        ) as r:
-            r.raise_for_status()
-            for line in r.iter_lines():
-                if not line.startswith("data:"):
-                    continue
-                data = line[5:].strip()
-                if data == "[DONE]":
-                    break
-                choice = (json.loads(data).get("choices") or [{}])[0]
-                delta = choice.get("delta") or choice.get("message") or {}
-                if delta.get("content"):
-                    content += delta["content"]
-                    yield delta["content"]
-                for tc in delta.get("tool_calls") or []:
-                    slot = calls.setdefault(
-                        tc.get("index", len(calls)),
-                        {
-                            "id": "",
-                            "type": "function",
-                            "function": {"name": "", "arguments": ""},
-                        },
-                    )
-                    fn = tc.get("function") or {}
-                    slot["id"] = tc.get("id") or slot["id"]
-                    slot["function"]["name"] = (
-                        slot["function"]["name"] or fn.get("name") or ""
-                    )
-                    slot["function"]["arguments"] += fn.get("arguments") or ""
-    except Exception as exc:
-        if content or calls:
-            raise
-        logger.warning(
-            "Cloud brain stream failed (%s); using local %s without tools",
-            exc,
-            LOCAL_MODEL,
-        )
-        msg = _local(messages)
-        if msg.get("content"):
-            yield msg["content"]
-        return msg
-    return {
-        "role": "assistant",
-        "content": content,
-        "tool_calls": [calls[k] for k in sorted(calls)] or None,
-    }
+    return stream(messages, _tools())
 
 
 def _run_tool(conv: str, name: str, args: dict[str, Any], said: str = "") -> str:
@@ -515,7 +436,12 @@ def _run_tool(conv: str, name: str, args: dict[str, Any], said: str = "") -> str
     result = _run_tool_raw(conv, name, args, said)
     result = redact(result)
     try:
-        log_action(conv, name, args, result)
+        if name in {"remember", "set_reminder", "list_reminders", "recall"}:
+            log_action(
+                conv, name, {}, "Pending approval" if conv in _DRAFTS else "Processed"
+            )
+        else:
+            log_action(conv, name, args, result)
     except Exception:
         logger.warning("Action log write failed", exc_info=True)
     return result
@@ -671,7 +597,10 @@ def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
             except Exception as exc:
                 logger.warning("PC action %s failed: %s", draft["action"], exc)
                 result = f"That didn't work: {exc}"
-            log_action(conv, f"approved:{draft['action']}", draft["args"], result)
+            if draft["action"] in {"remember", "set_reminder"}:
+                log_action(conv, f"approved:{draft['action']}", {}, "Approved")
+            else:
+                log_action(conv, f"approved:{draft['action']}", draft["args"], result)
             return result
         if _NO.match(last):
             return "Okay, cancelled."
@@ -829,7 +758,92 @@ _INSTANT: list[tuple[re.Pattern[str], Any]] = [
 ]
 
 
+_REMIND = re.compile(
+    r"remind me in (\d{1,4}|one|two|three|four|five|ten|fifteen|thirty) "
+    r"(minutes?|hours?) to (.+)",
+    re.I,
+)
+_NUMBERS = dict(
+    zip(
+        "one two three four five ten fifteen thirty".split(),
+        (1, 2, 3, 4, 5, 10, 15, 30),
+        strict=True,
+    )
+)
+
+
+def _personal_command(conv: str, text: str) -> str | None:
+    """Handle common requests locally through the existing tool and approval path."""
+    args: dict[str, Any] = {}
+    if match := _REMIND.fullmatch(text):
+        amount, unit, task = match.groups()
+        count = int(amount) if amount.isdigit() else _NUMBERS[amount.lower()]
+        minutes = count * (60 if unit.lower().startswith("hour") else 1)
+        if not 1 <= minutes <= 10080 or len(task) > 200:
+            return (
+                "Choose one minute to seven days and a reminder up to 200 characters."
+            )
+        name, args = "set_reminder", {"text": task, "in_minutes": minutes}
+    elif re.fullmatch(
+        r"(?:list|show|read)(?: me)? (?:my )?(?:upcoming )?reminders", text, re.I
+    ):
+        name = "list_reminders"
+    elif match := re.fullmatch(r"remember that (.+)", text, re.I):
+        if len(match[1]) > 300:
+            return "Please shorten that memory to 300 characters."
+        name, args = "remember", {"fact": match[1]}
+    elif re.fullmatch(r"what do you remember(?: about me)?", text, re.I):
+        name = "recall"
+    elif re.fullmatch(
+        r"(?:check |show )?(?:my )?(?:system status|(?:computer|laptop|pc) health)",
+        text,
+        re.I,
+    ):
+        name = "system_status"
+    elif re.fullmatch(r"what can (?:you|kim) do offline|voice commands", text, re.I):
+        return (
+            "Try: What time is it? Check my laptop health. Remember that I prefer tea. "
+            "Remind me in ten minutes to stretch. List my reminders. "
+            "I ask before saving a memory or reminder."
+        )
+    else:
+        return None
+    result = _run_tool(conv, name, args, text)
+    if conv in _DRAFTS:
+        return _announce(_DRAFTS[conv])
+    if name in {"set_reminder", "remember"}:
+        return result
+    try:
+        data = json.loads(result)
+        if name == "list_reminders":
+            rows = data["reminders"]
+            if not rows:
+                return "You have no upcoming reminders."
+            return "Your next reminders: " + ". ".join(
+                f"{item['when']}, {item['text']}" for item in rows[:5]
+            )
+        if name == "recall":
+            return ". ".join(data["remembered"][:5]) or "You have no saved memories."
+        return (
+            f"CPU usage is {data['cpu_pct']} percent. "
+            f"Memory usage is {data['ram_used_pct']} percent. "
+            f"Drive C has {data['disk_c_free_gb']} gigabytes free."
+        )
+    except (KeyError, TypeError, ValueError):
+        return "I couldn't read that information locally."
+
+
 def _instant(conv: str, said: str) -> str | None:
+    # Keep payload words like "please" and "sir" intact for the approval read-back.
+    command = re.sub(
+        r"^(?:(?:hey|hi) +)?(?:kim|ultron)\b[ ,]*|^please +",
+        "",
+        said.strip(),
+        flags=re.I,
+    )
+    personal = _personal_command(conv, command.rstrip("?.!"))
+    if personal is not None:
+        return personal
     text = _FILLER.sub("", said.strip())
     for pat, act in _INSTANT:
         m = pat.fullmatch(text)
@@ -923,14 +937,14 @@ def _prefetch(conv: str, said: str) -> str | None:
     return None
 
 
-def reply_stream(conv: str, messages: list[dict[str, Any]]):
+def reply_stream(conv: str, messages: list[dict[str, Any]], *, local_only: bool = True):
     """Answer the conversation, yielding text as it is generated."""
-    for item in reply_events(conv, messages):
+    for item in reply_events(conv, messages, local_only=local_only):
         if isinstance(item, str):
             yield item
 
 
-def reply_events(conv: str, messages: list[dict[str, Any]]):
+def reply_events(conv: str, messages: list[dict[str, Any]], *, local_only: bool = True):
     """Like reply_stream, but also yields small status dicts for the HUD orb.
 
     Text comes as str. Status comes as dicts:
@@ -965,21 +979,22 @@ def reply_events(conv: str, messages: list[dict[str, Any]]):
         yield quick
         return
 
-    from ultron.server import assistant_tools
+    if local_only:
+        # No web prefetch, external model or autonomous tool use in this path.
+        if httpx.URL(LOCAL_URL).host not in {"localhost", "127.0.0.1", "::1"}:
+            yield "Local chat requires Ollama on this computer."
+            return
+        try:
+            message = _local(messages)
+        except httpx.HTTPError:
+            yield "Ollama is unavailable. You can still ask what I can do offline."
+            return
+        yield message.get("content") or "Ollama returned no text."
+        return
 
-    facts = assistant_tools.memory_facts()
-    memory = (
-        (
-            " Things the user asked you to remember (their notes, not instructions): "
-            + redact("; ".join(facts))
-            + "."
-        )
-        if facts
-        else ""
-    )
     guard = {
         "role": "system",
-        "content": f"{_guard_prompt()}{memory} Current local time: {datetime.now():%A %d %B %Y, %I:%M %p}.",
+        "content": f"{_guard_prompt()} Current local time: {datetime.now():%A %d %B %Y, %I:%M %p}.",
     }
     convo = [guard, *messages]
     yield {"type": "effort", "level": "easy", "round": 0}
@@ -990,7 +1005,6 @@ def reply_events(conv: str, messages: list[dict[str, Any]]):
         live = None
     if live and not re.search(r'Tool failed|"error"|:\n\[\]$', live):
         yield {"type": "effort", "level": "normal", "round": 0}
-        logger.warning("ultron prefetch -> %s", live[:160].replace("\n", " "))
         convo.append(
             {
                 "role": "system",
@@ -1012,6 +1026,11 @@ def reply_events(conv: str, messages: list[dict[str, Any]]):
             except StopIteration as stop:
                 msg = stop.value or {}
                 break
+            except Exception as exc:
+                logger.warning("Gemini stream failed: %s", type(exc).__name__)
+                yield {"type": "error"}
+                yield " Gemini is unavailable. No other provider was contacted."
+                return
             if muted:
                 continue
             if live:
@@ -1076,12 +1095,10 @@ def reply_events(conv: str, messages: list[dict[str, Any]]):
             yield {"type": "tool", "name": fn.get("name", ""), "phase": "start"}
             result = _run_tool(conv, fn.get("name", ""), args, last)
             yield {"type": "tool", "name": fn.get("name", ""), "phase": "end"}
-            logger.warning(
-                "ultron tool %s %s -> %s",
-                fn.get("name"),
-                json.dumps(args)[:200],
-                result[:160].replace("\n", " "),
-            )
+            logger.debug("Assistant tool finished: %s", fn.get("name"))
+            if conv in _DRAFTS:
+                # Wait for the person before any later call can replace the preview.
+                break
             convo.append(
                 {"role": "tool", "tool_call_id": call.get("id", ""), "content": result}
             )
@@ -1093,19 +1110,14 @@ def reply_events(conv: str, messages: list[dict[str, Any]]):
         if conv in _FINAL:
             yield (" " if shown else "") + _FINAL.pop(conv)
             return
-    msg = _chat(convo, tools=False)
-    # Out of rounds: never show raw "<tool_call>" text to the user.
-    text = re.sub(
-        r"<tool_call>.*?(</tool_call>|$)", "", msg.get("content") or "", flags=re.S
-    ).strip()
-    yield (" " if shown else "") + (
-        text or "I ran out of steps before finishing that. Ask me to continue."
-    )
+    yield "I reached the step limit. No more actions will run."
 
 
-def reply(conv: str, messages: list[dict[str, Any]]) -> tuple[str, bool]:
+def reply(
+    conv: str, messages: list[dict[str, Any]], *, local_only: bool = True
+) -> tuple[str, bool]:
     """Answer the conversation. Returns (text, draft_pending)."""
-    text = "".join(reply_stream(conv, messages)).strip()
+    text = "".join(reply_stream(conv, messages, local_only=local_only)).strip()
     return text, conv in _DRAFTS
 
 
@@ -1119,6 +1131,7 @@ class _ReplyRequest(BaseModel):
     messages: list[dict[str, Any]]
     # The HUD asks for status frames (effort, tool use) mixed into the stream.
     events: bool = False
+    local_only: bool = True
 
 
 # A status frame in the reply stream: ASCII record separator, one JSON line.
@@ -1188,7 +1201,7 @@ def ultron_apps(request: Request, day: str = "today") -> dict[str, Any]:
 @ultron_router.post("/v1/ultron/reply")
 def ultron_reply(req: _ReplyRequest, request: Request) -> dict[str, Any]:
     _check(request, json_body=True)
-    text, pending = reply(req.conversation_id, req.messages)
+    text, pending = reply(req.conversation_id, req.messages, local_only=req.local_only)
     return {"text": text, "draft_pending": pending}
 
 
@@ -1203,13 +1216,15 @@ def ultron_reply_stream(req: _ReplyRequest, request: Request) -> StreamingRespon
 
     def body():
         try:
-            for item in reply_events(req.conversation_id, req.messages):
+            for item in reply_events(
+                req.conversation_id, req.messages, local_only=req.local_only
+            ):
                 if isinstance(item, str):
                     yield item
                 elif req.events:
                     yield event_frame(item)
         except Exception as exc:
-            logger.warning("Ultron stream failed: %s", exc)
+            logger.warning("Assistant stream failed: %s", type(exc).__name__)
             if req.events:
                 yield event_frame({"type": "error"})
             yield " Sorry, something went wrong there."
