@@ -60,6 +60,11 @@
     "examples": ["Save my Atlas setup with VS Code on the left and Edge on the right", "List setups", "Show my Atlas setup", "Restore my Atlas setup", "Delete my Atlas setup"]
   },
   {
+    "title": "App workflows",
+    "hint": "Record one spoken step at a time. Dry runs list the plan. Replay each numbered step separately with confirmation. No keyboard recording.",
+    "examples": ["Record workflow Atlas open Notepad", "Edit workflow Atlas step 1 to open Edge", "Dry run workflow Atlas", "Run workflow Atlas step 1", "List workflows", "Delete workflow Atlas"]
+  },
+  {
     "title": "Conversation",
     "hint": "Special modes restrict tools. Return to standard mode to use all available commands.",
     "examples": ["What mode am I in?", "Switch to secretary mode", "Switch to developer mode", "Switch to researcher mode", "Switch to companion mode", "Standard mode"]

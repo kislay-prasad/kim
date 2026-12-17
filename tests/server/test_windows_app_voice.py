@@ -214,3 +214,74 @@ def test_replay_declines_if_snapshot_or_running_windows_changed(workspace):
         con.execute("UPDATE workspaces SET lhs='notepad'")
     assert "changed" in say("yes")[0]
     change.assert_not_called()
+
+
+@pytest.fixture
+def workflow(desktop, monkeypatch):
+    from ultron.server import voice_workflows, window_layout
+
+    monkeypatch.setattr(ultron_brain, "desktop_control_enabled", lambda: True)
+    monkeypatch.setattr(
+        ultron_brain, "_modules", lambda: (pc_control, window_layout, voice_workflows)
+    )
+    return desktop
+
+
+def test_five_step_workflow_is_editable_and_dry_run_does_nothing(workflow):
+    from unittest.mock import call
+
+    say, start, _ = workflow
+    for name in ("notepad", "edge", "vs code", "paint", "calculator"):
+        assert say("record workflow Review open " + name)[1]
+        assert "saved" in say("yes")[0]
+    assert say("edit workflow Review step 4 to open Chrome")[1]
+    say("yes")
+    plan, pending = say("dry run workflow Review")
+    assert not pending and "Chrome" in plan and "paint" not in plan
+    assert "Step 5" in plan
+    start.assert_not_called()
+    assert say("run workflow Review step 1")[1]
+    say("cancel")
+    start.assert_not_called()
+    for step in range(1, 6):
+        preview, pending = say(f"run workflow Review step {step}")
+        assert pending and f"Step {step} of 5" in preview
+        assert start.call_count == step - 1
+        say("yes")
+    assert start.call_args_list == [
+        call(x) for x in ("notepad", "msedge", "code", "chrome", "calc")
+    ]
+    assert say("delete workflow Review")[1]
+    say("yes")
+    assert not say("run workflow Review")[1]
+
+
+def test_workflow_rechecks_revision_and_permission(workflow, monkeypatch):
+    from ultron.server import voice_workflows
+
+    say, start, _ = workflow
+    assert say("record workflow Atlas open Edge")[1]
+    say("yes")
+    assert say("run workflow Atlas")[1]
+    edit = voice_workflows.run(
+        "voice_workflow", {}, "edit workflow Atlas step 1 to open Notepad"
+    )
+    voice_workflows.execute("voice_workflow", edit["args"])
+    assert "changed" in say("yes")[0]
+    assert say("run workflow Atlas")[1]
+    monkeypatch.setattr(ultron_brain, "desktop_control_enabled", lambda: False)
+    assert "changed" in say("yes")[0]
+    start.assert_not_called()
+
+
+def test_workflow_rejects_freeform_input_and_arbitrary_steps(workflow):
+    say, start, _ = workflow
+    for text in (
+        "type a phrase",
+        "open an unknown application",
+        "send mail",
+        "read clipboard",
+    ):
+        assert not say("record workflow Atlas " + text)[1]
+    assert "No workflows" in say("list workflows")[0]
+    start.assert_not_called()

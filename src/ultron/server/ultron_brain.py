@@ -48,6 +48,7 @@ from ultron.server import (
     voice_notifications,
     voice_ollama,
     voice_projects,
+    voice_workflows,
     window_layout,
     windows_apps,
 )
@@ -404,7 +405,9 @@ def _modules() -> tuple[Any, ...]:
         from ultron.server import desktop_control
 
         modules.insert(2, desktop_control)
-        modules.extend((voice_highlight, window_layout, saved_workspaces))
+        modules.extend(
+            (voice_highlight, window_layout, saved_workspaces, voice_workflows)
+        )
     if _bugbounty_enabled():
         from ultron.server import bugbounty
 
@@ -466,6 +469,7 @@ def _run_tool(conv: str, name: str, args: dict[str, Any], said: str = "") -> str
             "highlight_control",
             "window_layout",
             "saved_workspace",
+            "voice_workflow",
             "local_activity",
             "local_connectivity",
             "local_calendar",
@@ -630,6 +634,14 @@ def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
             if mod is None:
                 return "That action is disabled."
             try:
+                if flow := draft.get("workflow"):
+                    if (
+                        not desktop_control_enabled()
+                        or not voice_modes.allows(conv, "voice_workflow")
+                        or not voice_modes.allows(conv, draft["action"])
+                        or voice_workflows.get(flow.name) != flow
+                    ):
+                        return "Workflow or permissions changed. Review again."
                 args = draft["args"]
                 if draft["action"] in {
                     "local_backup",
@@ -658,6 +670,7 @@ def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
                 "highlight_control",
                 "window_layout",
                 "saved_workspace",
+                "voice_workflow",
                 "local_activity",
                 "local_connectivity",
                 "local_calendar",
@@ -832,6 +845,26 @@ def _personal_command(conv: str, text: str) -> str | None:
         name = "local_calendar"
     elif app_tracker.requested(text):
         name = "local_activity"
+    elif voice_workflows.requested(text):
+        if not desktop_control_enabled():
+            return "Windows desktop access is disabled."
+        if not voice_modes.allows(conv, "voice_workflow"):
+            return voice_modes.DENIED
+        replay = voice_workflows.replay(text)
+        if isinstance(replay, str):
+            return replay
+        if replay:
+            flow, number = replay
+            step = flow.commands[number - 1]
+            target = voice_workflows.command(step)
+            if target is None:
+                return "Unsupported workflow step."
+            result = _run_tool(conv, target[0], target[1], step)
+            if draft := _DRAFTS.get(conv):
+                draft["workflow"] = flow
+                return f"Step {number} of {len(flow.commands)}. " + _announce(draft)
+            return result
+        name = "voice_workflow"
     elif saved_workspaces.requested(text):
         if not desktop_control_enabled():
             return "Windows desktop access is disabled."
@@ -925,6 +958,7 @@ def _personal_command(conv: str, text: str) -> str | None:
         "highlight_control",
         "window_layout",
         "saved_workspace",
+        "voice_workflow",
         "local_activity",
         "local_connectivity",
         "local_calendar",
