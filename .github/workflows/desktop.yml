@@ -6,9 +6,11 @@ on:
       - 'v*'
       - 'desktop-v*'
   pull_request:
-    branches: [main, kim/base]
+    branches: [main, 'kim/**']
     paths:
       - 'frontend/**'
+      - 'KIM_BACKEND'
+      - 'deploy/windows/install.ps1'
       - 'rust/**'
       - 'pyproject.toml'
       - 'uv.lock'
@@ -121,6 +123,8 @@ jobs:
           if-no-files-found: error
 
   validate:
+    permissions:
+      contents: read
     runs-on: ubuntu-22.04
 
     steps:

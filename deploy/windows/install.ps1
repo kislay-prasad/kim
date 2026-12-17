@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Ultron native Windows installer.
+    KIM Windows source installer.
 
 .DESCRIPTION
     Phase-1 of the native-Windows-support RFC (#298). Mirrors the
@@ -14,21 +14,17 @@
          see #432).
       3. Check git on PATH.
       4. Install uv (https://astral.sh/uv) if absent.
-      5. Clone the Ultron repository to $env:LOCALAPPDATA\Ultron
+      5. Clone the KIM repository to $env:LOCALAPPDATA\KIM
          (override with $env:OPENJARVIS_HOME).
       5b. Check for MSVC build tools and explain how to install them if absent - the mandatory
          openjarvis-rust extension is compiled from source in step 6.
-      6. Run `uv sync --extra desktop --group desktop-native` so the FastAPI
+      6. Run `uv sync --extra desktop --group desktop-native --extra server --locked` so the FastAPI
          server, speech backend, and native extension are importable.
       7. Optionally register the scheduled-task service (see
          deploy/windows/ultron-service.ps1).
 
-    Usage (one-liner):
-      irm https://codeWithNitish01.github.io/OpenUltron/install.ps1 | iex
-
-    Usage (file invocation, supports flags):
-      irm https://codeWithNitish01.github.io/OpenUltron/install.ps1 -OutFile install.ps1
-      .\install.ps1 -SkipService
+    From a reviewed KIM source checkout, run:
+      .\deploy\windows\install.ps1 -SkipService
 
     Flags (when running the file directly):
       -SkipService    Don't prompt for / install the scheduled task.
@@ -271,7 +267,7 @@ Write-Ok "uv ($uvExe)"
 $installRoot = if ($env:OPENJARVIS_HOME) {
     $env:OPENJARVIS_HOME
 } else {
-    Join-Path $env:LOCALAPPDATA 'Ultron'
+    Join-Path $env:LOCALAPPDATA 'KIM'
 }
 $srcDir = Join-Path $installRoot 'src'
 
@@ -284,10 +280,14 @@ if (-not (Test-Path $installRoot)) {
 $repoUrl = if ($env:OPENJARVIS_REPO_URL) {
     $env:OPENJARVIS_REPO_URL
 } else {
-    'https://github.com/codeWithNitish01/OpenUltron.git'
+    'https://github.com/kislay-prasad/kim.git'
 }
 
 if (Test-Path (Join-Path $srcDir '.git')) {
+    $origin = & $gitExe -C $srcDir remote get-url origin
+    if ($LASTEXITCODE -ne 0 -or $origin -cne $repoUrl) {
+        Write-Fail "Existing checkout has a different origin. Choose a separate KIM install folder."
+    }
     if ($Force) {
         Write-Info "Force: pulling latest from $repoUrl..."
         & $gitExe -C $srcDir pull --ff-only
@@ -309,6 +309,12 @@ if (Test-Path (Join-Path $srcDir '.git')) {
 }
 
 # ---------------------------------------------------------------------------
+$marker = Join-Path $srcDir 'KIM_BACKEND'
+if (-not (Test-Path -LiteralPath $marker -PathType Leaf) -or
+    (Get-Content -LiteralPath $marker -Raw).Trim() -cne 'kim-desktop-v1') {
+    Write-Fail "This checkout does not contain the expected KIM backend."
+}
+
 # 5b. MSVC build tools - required by the mandatory Rust extension
 # ---------------------------------------------------------------------------
 
@@ -376,13 +382,13 @@ Then re-run this installer.
 }
 
 # ---------------------------------------------------------------------------
-# 6. uv sync --extra desktop --group desktop-native
+# 6. uv sync --extra desktop --group desktop-native --extra server --locked
 # ---------------------------------------------------------------------------
 
-Write-Info "Running 'uv sync --extra desktop --group desktop-native' in $srcDir (this can take a few minutes)..."
+Write-Info "Running 'uv sync --extra desktop --group desktop-native --extra server --locked' in $srcDir (this can take a few minutes)..."
 Push-Location $srcDir
 try {
-    & $uvExe sync --extra desktop --group desktop-native
+    & $uvExe sync --extra desktop --group desktop-native --extra server --locked
     if ($LASTEXITCODE -ne 0) {
         Write-Fail "uv sync failed with exit code $LASTEXITCODE. Check the output above."
     }
@@ -489,7 +495,7 @@ if (-not (Test-Path $binDir)) {
 }
 
 # %~dp0 in a .cmd file resolves to the directory containing the script,
-# so the shim is self-locating - moving %LOCALAPPDATA%\Ultron won't
+# so the shim is self-locating - moving %LOCALAPPDATA%\KIM won't
 # break it as long as the user moves the whole tree. `uv` is resolved
 # from PATH at runtime (astral installer adds it to User PATH); avoids
 # pinning to the install-time uv.exe path which can shift on uv updates.
@@ -497,16 +503,16 @@ $shimContent = @"
 @echo off
 setlocal
 set "SRC=%~dp0..\src"
-uv run --project "%SRC%" ultron %*
+uv run --no-sync --project "%SRC%" ultron %*
 "@
 Set-Content -Path $shimPath -Value $shimContent -Encoding ASCII
 
-# Add %LOCALAPPDATA%\Ultron\bin to User PATH if it isn't already
+# Add %LOCALAPPDATA%\KIM\bin to User PATH if it isn't already
 # there. The current process won't see it until restart - handled in the
 # final banner.
 #
 # Compare against the EXPANDED form: a previous install may have written
-# the entry as `%LOCALAPPDATA%\Ultron\bin` (unexpanded) into User
+# the entry as `%LOCALAPPDATA%\KIM\bin` (unexpanded) into User
 # PATH, and a literal `-ieq` against the expanded `$binDir` would miss
 # it and append a duplicate every re-run.
 $userPath = [System.Environment]::GetEnvironmentVariable('Path', 'User')
@@ -622,5 +628,5 @@ if ($shouldInstallService) {
     Write-Host "           powershell -File `"$serviceScript`" uninstall    (remove)"
 }
 Write-Host ""
-Write-Host "  Docs:    https://codeWithNitish01.github.io/OpenUltron/"
+Write-Host "  Docs:    https://github.com/kislay-prasad/kim"
 Write-Host ""

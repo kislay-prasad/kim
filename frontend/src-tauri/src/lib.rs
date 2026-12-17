@@ -10,10 +10,10 @@ const OLLAMA_PORT: u16 = 11434;
 const ULTRON_PORT: u16 = 8000;
 #[cfg(not(all(target_os = "windows", target_arch = "aarch64")))]
 const DESKTOP_UV_SYNC_COMMAND: &str =
-    "uv sync --extra desktop --extra inference-cloud --extra inference-google --group desktop-native";
+    "uv sync --locked --extra server --extra desktop --extra inference-cloud --extra inference-google --group desktop-native";
 #[cfg(all(target_os = "windows", target_arch = "aarch64"))]
 const DESKTOP_UV_SYNC_COMMAND: &str =
-    "uv sync --python cpython-3.12-windows-x86_64-none --extra desktop --extra inference-cloud --extra inference-google --group desktop-native";
+    "uv sync --python cpython-3.12-windows-x86_64-none --locked --extra server --extra desktop --extra inference-cloud --extra inference-google --group desktop-native";
 
 /// Small, fast model used when startup needs a default Ollama tag.
 const STARTUP_MODEL: &str = "qwen3.5:4b";
@@ -284,86 +284,37 @@ fn resolve_bin(name: &str) -> String {
     name.to_string()
 }
 
-/// Find the OpenUltron project root (contains pyproject.toml).
-/// Checks OPENJARVIS_ROOT env var, the checkout beside the executable,
-/// then walks up from the executable before probing common clone locations.
+/// Match a local KIM checkout, never a generic Python project. The marker
+/// checks compatibility, not authenticity. The installation must be trusted.
+fn is_kim_backend(root: &std::path::Path) -> bool {
+    root.is_absolute()
+        && root.join("pyproject.toml").is_file()
+        && root.join("uv.lock").is_file()
+        && root.join("src/ultron/server/ultron_brain.py").is_file()
+        && std::fs::read_to_string(root.join("KIM_BACKEND"))
+            .is_ok_and(|marker| marker.trim() == include_str!("../../../KIM_BACKEND").trim())
+}
+
 fn find_project_root() -> Option<std::path::PathBuf> {
-    // 1. Explicit env var override
-    if let Ok(root) = std::env::var("OPENJARVIS_ROOT") {
-        let path = std::path::PathBuf::from(&root);
-        if path.join("pyproject.toml").exists() {
-            return Some(path);
+    for name in ["KIM_BACKEND_ROOT", "OPENJARVIS_ROOT"] {
+        if let Some(root) = std::env::var_os(name) {
+            let path = std::path::PathBuf::from(root);
+            return is_kim_backend(&path).then_some(path);
         }
     }
-
-    // 2. Find the checkout associated with this executable before considering
-    //    unrelated clones elsewhere on the machine.
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(root) = project_root_near_executable(&exe) {
-            return Some(root);
-        }
+    let exe = std::env::current_exe().ok()?;
+    if let Some(path) = project_root_near_executable(&exe).filter(|p| is_kim_backend(p)) {
+        return Some(path);
     }
-
-    // 3. Fallback: well-known direct paths
-    let home = home_dir();
-    let direct = [
-        format!("{home}/OpenUltron"),
-        format!("{home}/projects/hazy/OpenUltron"),
-        format!("{home}/projects/OpenUltron"),
-        format!("{home}/src/OpenUltron"),
-        format!("{home}/Documents/OpenUltron"),
-        format!("{home}/Desktop/OpenUltron"),
-        format!("{home}/Developer/OpenUltron"),
-        format!("{home}/dev/OpenUltron"),
-        format!("{home}/Code/OpenUltron"),
-        format!("{home}/code/OpenUltron"),
-        format!("{home}/repos/OpenUltron"),
-        format!("{home}/github/OpenUltron"),
-    ];
-    for p in &direct {
-        let path = std::path::PathBuf::from(p);
-        if path.join("pyproject.toml").exists() {
-            return Some(path);
-        }
+    #[cfg(target_os = "windows")]
+    if let Some(dir) = std::env::var_os("LOCALAPPDATA") {
+        let path = std::path::PathBuf::from(dir).join("KIM").join("src");
+        return is_kim_backend(&path).then_some(path);
     }
-
-    // 4. Shallow scan: look for OpenUltron one level inside common parent dirs.
-    //    This catches clones like ~/Documents/my-stuff/OpenUltron without
-    //    needing to enumerate every possible intermediate folder.
-    let scan_parents = [
-        format!("{home}/Documents"),
-        format!("{home}/Desktop"),
-        format!("{home}/Developer"),
-        format!("{home}/projects"),
-        format!("{home}/repos"),
-        format!("{home}/src"),
-        format!("{home}/Code"),
-        format!("{home}/code"),
-        format!("{home}/dev"),
-        format!("{home}/github"),
-    ];
-    for parent in &scan_parents {
-        let parent_path = std::path::PathBuf::from(parent);
-        if let Ok(entries) = std::fs::read_dir(&parent_path) {
-            for entry in entries.flatten() {
-                let candidate = entry.path().join("OpenUltron");
-                if candidate.join("pyproject.toml").exists() {
-                    return Some(candidate);
-                }
-                // Also check if the entry itself is OpenUltron (case-insensitive match)
-                if let Some(name) = entry.file_name().to_str() {
-                    if name.eq_ignore_ascii_case("openjarvis")
-                        && entry.path().join("pyproject.toml").exists()
-                    {
-                        return Some(entry.path());
-                    }
-                }
-            }
-        }
-    }
-
     None
 }
+
+const MISSING_BACKEND: &str = "KIM backend unavailable. Install the matching backend or set KIM_BACKEND_ROOT to a trusted KIM checkout and restart.";
 
 fn project_root_near_executable(exe: &std::path::Path) -> Option<std::path::PathBuf> {
     let exe_dir = exe.parent()?;
@@ -372,8 +323,7 @@ fn project_root_near_executable(exe: &std::path::Path) -> Option<std::path::Path
         return Some(exe_dir.to_path_buf());
     }
 
-    // The Windows installer places the desktop executable in OpenUltron/ and
-    // clones the matching Python backend into OpenUltron/src/.
+    // An installation may have a backend checkout next to the executable.
     let installed_checkout = exe_dir.join("src");
     if installed_checkout.join("pyproject.toml").is_file() {
         return Some(installed_checkout);
@@ -996,7 +946,7 @@ async fn verify_openjarvis_rust_extension(
     uv_bin: &str,
 ) -> Result<(), String> {
     let mut cmd = tokio::process::Command::new(uv_bin);
-    cmd.args(["run", "python", "-c", "import openjarvis_rust"])
+    cmd.args(["run", "--no-sync", "python", "-c", "import openjarvis_rust"])
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped())
         .current_dir(root);
@@ -1069,6 +1019,11 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
         }
         .into();
     }
+
+    let Some(project_root) = find_project_root() else {
+        status.lock().await.error = Some(MISSING_BACKEND.into());
+        return;
+    };
 
     // For the Ollama path, model resolution may fall back to FALLBACK_MODEL; we
     // record what is actually available here so the serve command below uses
@@ -1279,94 +1234,6 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
         return;
     }
 
-    let mut project_root = find_project_root();
-
-    if project_root.is_none() {
-        // Auto-clone on first launch
-        let git_bin = resolve_bin("git");
-
-        // Check that git is installed
-        if !std::path::Path::new(&git_bin).exists() && git_bin == "git" {
-            let mut s = status.lock().await;
-            s.error = Some(
-                "Could not find 'git'. \
-                 Install it from https://git-scm.com then relaunch."
-                    .into(),
-            );
-            return;
-        }
-
-        let target_path = std::path::PathBuf::from(home_dir()).join("OpenUltron");
-        let clone_target = target_path.display().to_string();
-
-        // If the directory exists but is not a valid project, don't overwrite
-        if target_path.exists() && !target_path.join("pyproject.toml").exists() {
-            let mut s = status.lock().await;
-            s.error = Some(format!(
-                "{} exists but is not a valid OpenUltron project. \
-                 Remove it and relaunch, or set OPENJARVIS_ROOT to the correct path.",
-                clone_target,
-            ));
-            return;
-        }
-
-        {
-            let mut s = status.lock().await;
-            s.detail = "Downloading OpenUltron (first launch)...".into();
-        }
-
-        let mut clone_cmd = tokio::process::Command::new(&git_bin);
-        clone_cmd
-            .args([
-                "clone",
-                "--depth",
-                "1",
-                "https://github.com/codeWithNitish01/OpenUltron.git",
-                &clone_target,
-            ])
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::piped());
-        prepare_subprocess_for_appimage(&mut clone_cmd);
-        let clone_result = spawn_owned_child(&mut clone_cmd);
-
-        match clone_result {
-            Ok(child) => match child.wait_with_output().await {
-                Ok(output) if output.status.success() => {
-                    project_root = Some(target_path);
-                }
-                Ok(output) => {
-                    let stderr = String::from_utf8_lossy(&output.stderr);
-                    let mut s = status.lock().await;
-                    s.error = Some(format!(
-                        "Failed to download OpenUltron: {}. \
-                         Clone manually: git clone https://github.com/codeWithNitish01/OpenUltron.git {}",
-                        stderr.trim(),
-                        clone_target,
-                    ));
-                    return;
-                }
-                Err(e) => {
-                    let mut s = status.lock().await;
-                    s.error = Some(format!(
-                        "Failed to download OpenUltron: {}. \
-                         Clone manually: git clone https://github.com/codeWithNitish01/OpenUltron.git {}",
-                        e, clone_target,
-                    ));
-                    return;
-                }
-            },
-            Err(e) => {
-                let mut s = status.lock().await;
-                s.error = Some(format!(
-                    "Could not run git: {}. \
-                     Install git from https://git-scm.com then relaunch.",
-                    e,
-                ));
-                return;
-            }
-        }
-    }
-
     // If something is already serving on our port, decide what to do based
     // on what it actually responds with — don't blindly kill it (#455).
     //
@@ -1498,7 +1365,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
         return;
     }
 
-    let root = project_root.as_ref().unwrap();
+    let root = project_root.as_path();
 
     let cargo_bin = resolve_bin("cargo");
     if !std::path::Path::new(&cargo_bin).exists() && cargo_bin == "cargo" {
@@ -1529,6 +1396,9 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
     sync_cmd
         .args([
             "sync",
+            "--locked",
+            "--extra",
+            "server",
             "--extra",
             "desktop",
             "--extra",
@@ -1582,6 +1452,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
     let mut cmd = tokio::process::Command::new(&uv_bin);
     let mut serve_argv: Vec<String> = vec![
         "run".into(),
+        "--no-sync".into(),
         "ultron".into(),
         "serve".into(),
         "--port".into(),
@@ -1972,7 +1843,7 @@ async fn fetch_models(api_url: String) -> Result<serde_json::Value, String> {
 async fn run_ultron_command(args: Vec<String>) -> Result<String, String> {
     let uv_bin = resolve_bin("uv");
 
-    let mut cmd_args = vec!["run".to_string(), "ultron".to_string()];
+    let mut cmd_args = vec!["run".to_string(), "--no-sync".to_string(), "ultron".to_string()];
     cmd_args.extend(args.iter().cloned());
 
     let mut cmd = tokio::process::Command::new(&uv_bin);
@@ -1982,9 +1853,8 @@ async fn run_ultron_command(args: Vec<String>) -> Result<String, String> {
     // cwd isn't the checkout, so without this `ultron` isn't found and the
     // backend never starts — the UI then shows "Failed to get response"
     // (see #531).
-    if let Some(ref root) = find_project_root() {
-        cmd.current_dir(root);
-    }
+    let root = find_project_root().ok_or_else(|| MISSING_BACKEND.to_string())?;
+    cmd.current_dir(root);
 
     let is_serve = args.first().map(|a| a.as_str() == "serve").unwrap_or(false);
 
@@ -3577,6 +3447,22 @@ mod tests {
         let exe = install_dir.join("openjarvis-desktop.exe");
         assert_eq!(project_root_near_executable(&exe), Some(bundled_checkout));
 
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn kim_backend_rejects_unrelated_or_incomplete_checkout() {
+        let root = unique_test_root("kim-backend");
+        std::fs::create_dir_all(root.join("src/ultron/server")).unwrap();
+        std::fs::write(root.join("pyproject.toml"), "[project]").unwrap();
+        std::fs::write(root.join("src/ultron/server/ultron_brain.py"), "").unwrap();
+        assert!(!super::is_kim_backend(&root));
+        std::fs::write(root.join("KIM_BACKEND"), "kim-desktop-v1").unwrap();
+        assert!(!super::is_kim_backend(&root));
+        std::fs::write(root.join("uv.lock"), "").unwrap();
+        assert!(super::is_kim_backend(&root));
+        std::fs::write(root.join("KIM_BACKEND"), "incompatible").unwrap();
+        assert!(!super::is_kim_backend(&root));
         std::fs::remove_dir_all(root).unwrap();
     }
 
