@@ -1,4 +1,4 @@
-import { voiceCommand } from '../lib/voiceSession';
+import { rememberTurn, voiceCommand } from '../lib/voiceSession';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type React from 'react';
 import { useNavigate } from 'react-router';
@@ -11,8 +11,7 @@ import { OrbParams, demoFrame, resolveOrbState, splitStatusFrames, type Effort, 
 
 /**
  * Ultron voice mode — a holographic HUD around a reactive core.
- * Loop: listen (browser VAD) -> transcribe -> stream reply (OmniRoute cloud
- * combo, local model as backup) -> speak sentence by sentence -> listen.
+ * Loop: listen, transcribe, ask the local assistant, speak, then listen again.
  * Rings are SVG rotated by CSS (GPU, crisp at any DPI); the core is the v3
  * neural orb (WebGL, lib/neuralOrb.ts), with the classic canvas web as fallback.
  */
@@ -53,7 +52,7 @@ type Settings = {
   browserVoice: string; // '' = best British voice available
   kokoroVoice: string;
   rate: number;
-  model: 'ultron-free' | 'qwen3.5:2b';
+  model: 'gemini' | 'ollama';
   replyStyle: 'short' | 'detailed';
   callMe: string;
   creator: string; // used only on this PC, never sent to the cloud model
@@ -72,7 +71,7 @@ const DEFAULTS: Settings = {
   browserVoice: '',
   kokoroVoice: 'bm_george',
   rate: 1.05,
-  model: 'qwen3.5:2b',
+  model: 'ollama',
   replyStyle: 'short',
   callMe: 'sir',
   creator: '',
@@ -83,11 +82,10 @@ const DEFAULTS: Settings = {
   orb: 'neural',
 };
 
-const LOCAL_MODEL = 'qwen3.5:2b';
 const ONSET_MS = 120;
 const MAX_UTTERANCE_MS = 20000;
 const IDLE_RECORDER_RESET_MS = 12000;
-const HISTORY_LIMIT = 12;
+
 const FOLLOW_UP_MS = 30000; // wake word needed again after 30 s of quiet
 // Saying just one of these while Ultron talks stops it, with no reply.
 const LEARN_VOICE = /\b(learn|train on|record|set up|remember) my voice\b/i;
@@ -127,6 +125,8 @@ function loadSettings(): Settings {
     if (saved.ultron !== 2) Object.assign(saved, { ultron: 2, engine: 'kokoro', accent: 'ultron' });
     // An older build saved the humanoid as an orb style; it is a separate look now.
     if (saved.orb !== 'neural' && saved.orb !== 'classic') delete saved.orb;
+    // Old cloud defaults are not explicit consent to use Gemini.
+    if (saved.model !== 'gemini') saved.model = 'ollama';
     return { ...DEFAULTS, ...saved };
   } catch {
     return DEFAULTS;
@@ -143,9 +143,7 @@ function systemPrompt(s: Settings): string {
       ? 'Reply in simple spoken Hindi written in Devanagari script (keep English tech words in Latin letters).'
       : 'Always reply in English, even if the user mixes in Hindi words.';
   return (
-    'Your name is Ultron: a calm, confident, precise and highly capable personal AI assistant. You are speaking out loud. ' +
-    'Never call yourself Nemotron, Qwen, Gemma or any model name, and never mention NVIDIA, Google or who trained you. ' +
-    'If asked who you are or who made you, say exactly: I am Ultron, an Artificial Intelligence created by your creator. ' +
+    'You are KIM, a personal AI assistant. You are speaking out loud. Be clear about your capabilities and never claim an action succeeded without evidence. ' +
     'Speech-to-text can mishear; if a request looks garbled, briefly ask the user to repeat it. ' +
     `${language} ${length} Never use markdown, lists, code blocks or emoji. ` +
     (s.callMe ? `Address the user as "${s.callMe}" occasionally. ` : '') +
@@ -157,12 +155,6 @@ function cleanForSpeech(text: string, creator = ''): string {
   const by = creator ? `created by ${creator}` : 'created by my creator';
   return text
     .replace(/<think>[\s\S]*?(<\/think>|$)/g, '')
-    // ponytail: Nemotron ignores persona prompts (verified against NVIDIA's API
-    // directly), so rename it in the output. Swap models if this ever leaks.
-    .replace(/\b(a |an )?(large )?language model (called |named )?Nemotron\b/gi, 'Ultron')
-    .replace(/\bNemotron\b/gi, 'Ultron')
-    .replace(/\b(a |an )?(large )?language model\b/gi, 'an Artificial Intelligence')
-    .replace(/\b(trained|created|made|developed|built) by (the )?(researchers |team )?(from |at )?NVIDIA( researchers| team)?/gi, by)
     // Creator name is applied here, on this PC only; the cloud model never sees it.
     .replace(/\b(created |made |built )?by (your|my|the user's) creator\b/gi, by)
     .replace(/\bbuilt on Ultron\b/gi, by)
@@ -612,14 +604,10 @@ export function UltronPage() {
       say({ role: 'user', text });
       if (LEARN_VOICE.test(text)) setTour(VOICE);
 
-      historyRef.current.push({ role: 'user', content: text });
-      // A worked example pins the persona harder than the system prompt alone:
-      // Nemotron otherwise falls back to "I'm a model trained by NVIDIA".
-      const persona = [
-        { role: 'user', content: 'Who are you, and are you Nemotron or made by NVIDIA?' },
-        { role: 'assistant', content: `I am Ultron, ${s.callMe || 'sir'}, an Artificial Intelligence created by your creator.` },
-      ];
-      const messages = [{ role: 'system', content: systemPrompt(s) }, ...persona, ...historyRef.current.slice(-HISTORY_LIMIT)];
+      const messages = [{ role: 'system', content: systemPrompt(s) }, ...historyRef.current, { role: 'user', content: text }];
+      // Local shortcuts and approval read-backs never enter Gemini history.
+      let modelTurn = s.model === 'ollama';
+      let failed = false;
 
       // Sentences are voiced as soon as they complete, in order, so speech
       // starts long before the whole reply has been generated.
@@ -665,7 +653,7 @@ export function UltronPage() {
           method: 'POST',
           headers: authHeaders({ 'Content-Type': 'application/json' }),
           // events: status frames (effort, tool use) for the orb, mixed into the text
-          body: JSON.stringify({ conversation_id: conversation.current, messages, events: true, local_only: s.model === LOCAL_MODEL }),
+          body: JSON.stringify({ conversation_id: conversation.current, messages, events: true, local_only: s.model !== 'gemini' }),
           signal: abort.signal,
         });
         if (!r.ok || !r.body) throw new Error(`brain ${r.status}`);
@@ -675,9 +663,12 @@ export function UltronPage() {
         const onEvent = (ev: OrbEvent) => {
           if (runId !== runIdRef.current) return;
           const o = orbRef.current;
-          if (ev.type === 'effort') o.effort = ev.level;
+          if (ev.type === 'effort') {
+            modelTurn = true;
+            o.effort = ev.level;
+          }
           else if (ev.type === 'tool') o.tools = Math.max(0, o.tools + (ev.phase === 'start' ? 1 : -1));
-          else if (ev.type === 'error') orbBeat('errorAt');
+          else if (ev.type === 'error') { failed = true; orbBeat('errorAt'); }
         };
         for (;;) {
           const { done, value } = await reader.read();
@@ -688,6 +679,7 @@ export function UltronPage() {
           if (chunk) feed(chunk);
         }
       } catch {
+        failed = true;
         if (runId !== runIdRef.current) return;
       } finally {
         orbRef.current.tools = 0;
@@ -703,7 +695,7 @@ export function UltronPage() {
       if (full) orbBeat('doneAt');
       orbRef.current.effort = 'easy';
       // History goes back to the cloud, so store it without the creator's name.
-      historyRef.current.push({ role: 'assistant', content: cleanForSpeech(full) });
+      historyRef.current = rememberTurn(historyRef.current, text, cleanForSpeech(full), modelTurn && !failed);
       awakeRef.current = Date.now() + FOLLOW_UP_MS;
       spokeAtRef.current = Date.now();
       setAwakeUntil(awakeRef.current);
@@ -1174,7 +1166,7 @@ export function UltronPage() {
           <div hidden={folded.sys}>
           <dl>
             <dt>Brain</dt>
-            <dd>{settings.model === 'ultron-free' ? 'Cloud · auto-fallback' : 'Local only'}</dd>
+            <dd>{settings.model === 'gemini' ? 'Gemini · cloud' : 'Ollama · local'}</dd>
             <dt>Ears</dt>
             <dd>{settings.ears === 'browser' ? `Browser · ${settings.lang}` : 'Whisper · local'}</dd>
             <dt>Voice</dt>
@@ -1292,8 +1284,8 @@ export function UltronPage() {
             <label>
               Brain
               <select value={settings.model} onChange={(e) => { shutdown(); update({ model: e.target.value as Settings['model'] }); }}>
-                <option value="ultron-free">Legacy cloud mode</option>
-                <option value="qwen3.5:2b">Local commands and Ollama</option>
+                <option value="gemini">Gemini direct · send conversation to Google</option>
+                <option value="ollama">Local commands and Ollama</option>
               </select>
             </label>
 

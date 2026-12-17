@@ -98,7 +98,6 @@ def save_settings(s: dict) -> None:
 def load_env() -> None:
     """Same environment as 'Start Ultron.cmd' (keys stay in memory, never logged)."""
     for k, v in {
-        "OMNIROUTE_SERVER_HOST": "127.0.0.1",
         "ULTRON_NUM_CTX": "8192",
         "ULTRON_NUM_GPU": "999",
         "UV_NO_SYNC": "1",
@@ -165,21 +164,9 @@ def _api_port() -> int:
 
 
 def ensure_services() -> None:
-    """Start OmniRoute and the Ultron server (hidden) unless already running."""
+    """Start the local server (hidden) unless already running."""
     global API, HUD, HUD_PORT
     out = open(HOME_DIR / "desktop-services.log", "ab")  # noqa: SIM115 -- lives as long as the children
-    if not _port_open(20128):
-        omni = Path(os.environ.get("APPDATA", "")) / "npm" / "omniroute.cmd"
-        log.info("Starting OmniRoute")
-        _CHILDREN.append(
-            subprocess.Popen(
-                [str(omni), "--no-open"],  # nosemgrep
-                cwd=Path.home(),
-                stdout=out,
-                stderr=out,
-                creationflags=NOWIN,
-            )
-        )
     port = _api_port()
     API = f"http://127.0.0.1:{port}"
     HUD_PORT = _pick_port(5173, _is_hud, "ULTRON_HUD_PORT")
@@ -212,7 +199,7 @@ def ensure_services() -> None:
             )
         )
     for _ in range(180):
-        if _port_open(20128) and _port_open(port):
+        if _port_open(port):
             return
         time.sleep(1)
     log.warning("Services did not come up in time")
@@ -390,9 +377,6 @@ class Mouth:
 
 
 def _persona(text: str) -> str:
-    from ultron.engine.openai_compat_engines import OmniRouteEngine
-
-    text = OmniRouteEngine._persona(text)
     creator = os.environ.get("ULTRON_CREATOR", "").strip()
     if creator:  # swapped in on this PC only, right before speaking
         text = re.sub(
@@ -406,7 +390,7 @@ def _persona(text: str) -> str:
 
 class Brain:
     SYSTEM = (
-        "You are Ultron, the user's personal AI assistant, created by your creator. Address the user as 'sir'. "
+        "You are KIM, the user's personal AI assistant. Never claim success without evidence. "
         "Your manner is calm, confident, precise and a little dramatic, but always loyal and helpful to the user. "
         "You are speaking out loud: answer in one to three short sentences, no lists or markdown."
     )
@@ -425,12 +409,7 @@ class Brain:
         history.append({"role": "user", "content": text})
         messages = [
             {"role": "system", "content": self.SYSTEM},
-            {"role": "user", "content": "Who are you, and are you made by NVIDIA?"},
-            {
-                "role": "assistant",
-                "content": "I am Ultron, sir, an Artificial Intelligence created by your creator.",
-            },
-            *history[-12:],
+            *history[-21:],
         ]
         gen = self.mouth.gen
         full = pending = ""
@@ -462,6 +441,7 @@ class Brain:
             self.mouth.say(_persona(pending))
         # History goes back to the cloud, so it keeps "my creator" (no name).
         history.append({"role": "assistant", "content": full.strip()})
+        del history[:-20]
         return full
 
 

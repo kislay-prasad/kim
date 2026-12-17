@@ -15,7 +15,7 @@ def say(tmp_path, monkeypatch):
     def offline(*args, **kwargs):
         pytest.fail("Offline commands must not call a model or prefetch")
 
-    for method in ("_prefetch", "_chat", "_chat_stream", "_local"):
+    for method in ("_prefetch", "_chat_stream", "_local"):
         monkeypatch.setattr(ultron_brain, method, offline)
 
     def send(text):

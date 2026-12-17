@@ -56,7 +56,7 @@ MSGS = [{"role": "user", "content": "open the calculator"}]
 )
 def test_effort_grows_with_tool_rounds(brain, monkeypatch, rounds, levels):
     monkeypatch.setattr(brain, "_chat_stream", _script(rounds))
-    items = list(brain.reply_events("t", MSGS))
+    items = list(brain.reply_events("t", MSGS, local_only=False))
     efforts = [
         i["level"] for i in items if isinstance(i, dict) and i["type"] == "effort"
     ]
@@ -72,7 +72,7 @@ def test_effort_grows_with_tool_rounds(brain, monkeypatch, rounds, levels):
 
 def test_reply_stream_is_text_only(brain, monkeypatch):
     monkeypatch.setattr(brain, "_chat_stream", _script(2))
-    parts = list(brain.reply_stream("t", MSGS))
+    parts = list(brain.reply_stream("t", MSGS, local_only=False))
     assert all(isinstance(p, str) for p in parts)
     assert "".join(parts).strip() == "Done, sir."
 
@@ -86,14 +86,17 @@ def _client() -> TestClient:
 def test_route_sends_frames_only_when_asked(brain, monkeypatch):
     monkeypatch.setattr(brain, "_chat_stream", _script(1))
     client = _client()
-    plain = client.post("/v1/ultron/reply/stream", json={"messages": MSGS})
+    plain = client.post(
+        "/v1/ultron/reply/stream", json={"local_only": False, "messages": MSGS}
+    )
     assert plain.status_code == 200
     assert brain.EVENT_MARK not in plain.text
     assert plain.text.strip() == "Done, sir."
 
     monkeypatch.setattr(brain, "_chat_stream", _script(1))
     rich = client.post(
-        "/v1/ultron/reply/stream", json={"messages": MSGS, "events": True}
+        "/v1/ultron/reply/stream",
+        json={"local_only": False, "messages": MSGS, "events": True},
     )
     text, frames = _split(rich.text, brain.EVENT_MARK)
     assert {"type": "tool", "name": "open_app", "phase": "start"} in frames
