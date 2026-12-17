@@ -20,6 +20,9 @@ def activity(tmp_path, monkeypatch):
     monkeypatch.setattr(tracker, "_enabled", False)
     monkeypatch.setattr(tracker, "_revision", 0)
     monkeypatch.setattr(tracker, "_current", "")
+    monkeypatch.setattr(tracker, "_breaks", False)
+    monkeypatch.setattr(tracker, "_focus_seconds", 0)
+    monkeypatch.setattr(tracker, "_last_sample", 0)
     sample = Mock(return_value="VS Code")
     monkeypatch.setattr(tracker, "_foreground_app", sample)
 
@@ -104,3 +107,80 @@ def test_only_known_non_browser_apps():
     for app in ("firefox.exe", "msedge.exe", "Chrome.EXE", "brave.exe", "unknown.exe"):
         assert tracker._allowed(app) is None
     assert tracker._allowed("Code.exe") == "VS Code"
+
+
+def test_break_suggestions_have_separate_consent_and_stop_on_pause(activity):
+    say, _ = activity
+    enable = "enable break suggestions"
+    assert not say(enable)[1]
+    assert say("enable activity tracking")[1]
+    say("yes")
+    assert say(enable)[1]
+    say("cancel")
+    assert not tracker._breaks
+    assert say(enable)[1]
+    assert say(enable, "other")[1]
+    assert "suggestions on" in say("yes")[0]
+    assert say("disable break suggestions")[1]
+    assert "suggestions off" in say("yes")[0]
+    assert "changed" in say("yes", "other")[0]
+    assert not tracker._breaks
+    assert say(enable)[1]
+    say("yes")
+    assert say("pause activity tracking")[1]
+    say("yes")
+    assert not tracker._breaks
+
+
+def test_visual_break_budget_and_quiet_hours(activity, monkeypatch):
+    from datetime import datetime
+
+    say, _ = activity
+    for cmd in ["enable activity tracking", "enable break suggestions"]:
+        assert say(cmd)[1]
+        say("yes")
+    clock = Mock()
+    monkeypatch.setattr(tracker, "datetime", clock)
+    monkeypatch.setattr(ultron_brain, "_check", lambda request: None)
+    monkeypatch.setattr(assistant_tools, "pop_events", lambda: [])
+    monkeypatch.setattr("ultron.server.sentinel_mode.look", lambda: "orb")
+
+    def poll(hour, day=12):
+        clock.now.return_value = datetime(2026, 6, day, hour)
+        tracker._focus_seconds = 3600
+        tracker._last_sample = tracker.time.monotonic()
+        assert not ultron_brain.ultron_events(None, "desktop", True, True)["suggestion"]
+        assert not ultron_brain.ultron_events(None, "hud", True, False)["suggestion"]
+        reply = ultron_brain.ultron_events(None, "hud", True, True)
+        assert not reply["events"]
+        return reply["suggestion"]
+
+    assert not poll(8)
+    assert "break" in poll(9)
+    assert not poll(11)
+    assert "break" in poll(12)
+    assert say("disable break suggestions")[1]
+    say("yes")
+    assert say("enable break suggestions")[1]
+    say("yes")
+    assert not poll(16)
+    assert not poll(18, 13)
+    assert poll(10, 14)
+
+
+def test_break_observation_resets_on_gaps_or_different_apps(activity):
+    say, _ = activity
+    for cmd in ["enable activity tracking", "enable break suggestions"]:
+        assert say(cmd)[1]
+        say("yes")
+    tracker._current = "VS Code"
+    for tick in range(5, 3601, 5):
+        tracker._observe("VS Code", tick)
+    assert tracker._focus_seconds == 3600
+    tracker._observe("VS Code", 3620)
+    assert tracker._focus_seconds == 5
+    tracker._observe("VS Code", 3625)
+    tracker._observe("Word", 3630)
+    assert tracker._focus_seconds == 5
+    tracker._observe("", 3635)
+    assert tracker._focus_seconds == 0

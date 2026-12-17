@@ -27,7 +27,7 @@
   {
     "title": "Activity recall",
     "hint": "Off by default. Tracking lasts until paused or restarted. Local app totals expire after seven days. Browsers and window titles are excluded.",
-    "examples": ["Enable activity tracking", "Is activity tracking on?", "What was I working on yesterday?", "Pause activity tracking"]
+    "examples": ["Enable activity tracking", "Is activity tracking on?", "What was I working on yesterday?", "Enable break suggestions", "Disable break suggestions", "Pause activity tracking"]
   },
   {
     "title": "Local calendar",

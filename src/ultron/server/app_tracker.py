@@ -7,7 +7,7 @@ import re
 import sys
 import threading
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from ultron.server.ultron_safety import _lock, db
@@ -63,6 +63,13 @@ _enabled = False
 _revision = 0
 _current = ""
 _RETENTION = 7
+_breaks = False
+_last_sample = 0.0
+_focus_seconds = 0
+_BREAK_CONTROL = re.compile(
+    r"(enable|start|stop|disable|pause) (?:my )?break suggestions", re.I
+)
+_FOCUS_APPS = {"VS Code", "Visual Studio", "Excel", "Word", "PowerPoint", "PyCharm"}
 _CONTROL = re.compile(
     r"(enable|start|resume|pause|stop|disable) (?:my )?(?:app |activity )tracking",
     re.I,
@@ -76,7 +83,10 @@ _STATUS = re.compile(r"(?:is activity tracking on|activity tracking status)", re
 
 def requested(text: str) -> bool:
     return bool(
-        _CONTROL.fullmatch(text) or _RECALL.fullmatch(text) or _STATUS.fullmatch(text)
+        _BREAK_CONTROL.fullmatch(text)
+        or _CONTROL.fullmatch(text)
+        or _RECALL.fullmatch(text)
+        or _STATUS.fullmatch(text)
     )
 
 
@@ -123,6 +133,43 @@ def _prune(con: Any, today: date) -> None:
     )
 
 
+def _observe(app: str, tick: float) -> None:
+    global _last_sample, _focus_seconds
+    if not _breaks or app not in _FOCUS_APPS:
+        _focus_seconds = 0
+    elif app != _current or tick - _last_sample > 2 * INTERVAL_S:
+        _focus_seconds = INTERVAL_S
+    else:
+        _focus_seconds += INTERVAL_S
+    _last_sample = tick
+
+
+def break_suggestion() -> str | None:
+    """Return a generic visual tip only to an active HUD. Never queue speech."""
+    global _focus_seconds
+    with _lock:
+        if not (_enabled and _breaks and _focus_seconds >= 3600):
+            return None
+        now = datetime.now()
+        if not 9 <= now.hour < 18 or time.monotonic() - _last_sample > 10:
+            _focus_seconds = 0
+            return None
+        with db() as con:
+            today = now.date().isoformat()
+            result = con.execute(
+                "INSERT INTO break_budget VALUES (1,?,1,?) "
+                "ON CONFLICT(id) DO UPDATE SET day=excluded.day, "
+                "count=CASE WHEN day=excluded.day THEN count+1 ELSE 1 END, "
+                "last=excluded.last WHERE (day<excluded.day OR "
+                "(day=excluded.day AND count<2)) AND excluded.last-last>=10800",
+                (today, now.timestamp()),
+            )
+        _focus_seconds = 0
+        if result.rowcount:
+            return "You’ve been focused for about an hour. Would a short break help?"
+        return None
+
+
 def _sample(today: date) -> None:
     global _current
     with _lock:
@@ -133,6 +180,7 @@ def _sample(today: date) -> None:
     with _lock:
         if not _enabled or _revision != revision:
             return
+        _observe(app or "", time.monotonic())
         _current = app or ""
         if app:
             with db() as con:
@@ -194,6 +242,29 @@ def usage(day: str = "today", top: int = 10) -> dict[str, Any]:
 
 
 def prepare(text: str) -> str | dict[str, Any]:
+    if suggestion := _BREAK_CONTROL.fullmatch(text):
+        enable = suggestion[1].lower() in {"enable", "start"}
+        with _lock:
+            if not _enabled:
+                return "Break suggestions are off. Enable activity tracking first."
+            if enable == _breaks:
+                return (
+                    "Break suggestions already on."
+                    if enable
+                    else "Break suggestions already off."
+                )
+            prompt = (
+                "Show a visual break suggestion after an hour in a supported work app? "
+                "At most twice daily between 9 am and 6 pm. Save the latest time "
+                "and daily count locally. Pause tracking or restart to stop."
+                if enable
+                else "Turn off break suggestions?"
+            )
+            return {
+                "confirm": prompt + " Say yes or cancel.",
+                "action": "local_activity",
+                "args": {"breaks": enable, "revision": _revision},
+            }
     if _STATUS.fullmatch(text):
         return "Activity tracking is on." if _enabled else "Activity tracking is off."
     if match := _RECALL.fullmatch(text):
@@ -225,7 +296,7 @@ def prepare(text: str) -> str | dict[str, Any]:
 
 
 def execute(args: dict[str, Any]) -> str:
-    global _enabled, _revision, _current
+    global _enabled, _revision, _current, _breaks, _focus_seconds
     if "day" in args:
         if date.today().isoformat() != args["date"]:
             return "The date changed. Ask again."
@@ -242,8 +313,13 @@ def execute(args: dict[str, Any]) -> str:
     with _lock:
         if sys.platform != "win32" or args["revision"] != _revision:
             return "Tracking settings changed. Ask again."
-        _enabled = args["enabled"]
         _revision += 1
+        _focus_seconds = 0
+        if "breaks" in args:
+            _breaks = _enabled and args["breaks"]
+            return "Break suggestions on." if _breaks else "Break suggestions off."
+        _breaks = False
+        _enabled = args["enabled"]
         _current = ""
         return (
             "Tracking enabled until pause or restart."

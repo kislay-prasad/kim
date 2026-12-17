@@ -598,7 +598,8 @@ export function UltronPage() {
     const tick = () => {
       // While the setup records your voice the desktop app must not answer it either.
       const listening = streamRef.current || tourRef.current !== null ? 1 : 0;
-      voiceFetch(`/v1/ultron/events?client=hud&listening=${listening}`, { headers: authHeaders() })
+      const tips = tourRef.current === null && phaseRef.current === 'listening' ? 1 : 0;
+      voiceFetch(`/v1/ultron/events?client=hud&listening=${listening}&tips=${tips}`, { headers: authHeaders() })
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => {
           if (d?.look === 'humanoid' || d?.look === 'orb') setLookState(d.look);
@@ -606,6 +607,9 @@ export function UltronPage() {
           const at = d?.voice_setup_at ?? 0;
           if (voiceSetupSeen.current >= 0 && at > voiceSetupSeen.current) setTour(VOICE);
           voiceSetupSeen.current = at;
+          if (d?.suggestion && tourRef.current === null && phaseRef.current === 'listening') {
+            say({ role: 'system', text: d.suggestion });
+          }
           for (const ev of d?.events ?? []) {
             if (phaseRef.current === 'idle' || phaseRef.current === 'listening') void announce(ev.text);
             else say({ role: 'system', text: ev.text });

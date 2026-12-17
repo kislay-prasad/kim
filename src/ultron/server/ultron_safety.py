@@ -140,6 +140,9 @@ def db() -> sqlite3.Connection:
             id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL,
             start REAL NOT NULL, finish REAL NOT NULL CHECK(finish>start)
         );
+        CREATE TABLE IF NOT EXISTS break_budget (
+            id INTEGER PRIMARY KEY CHECK(id=1), day TEXT, count INTEGER, last REAL
+        );
         CREATE TABLE IF NOT EXISTS activity_totals (
             day TEXT, app TEXT, seconds INTEGER, PRIMARY KEY(day, app)
         );

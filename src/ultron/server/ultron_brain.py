@@ -1694,7 +1694,7 @@ def ultron_presence_set(request: Request, body: dict[str, Any]) -> dict[str, Any
 
 @ultron_router.get("/v1/ultron/events")
 def ultron_events(
-    request: Request, client: str = "hud", listening: bool = False
+    request: Request, client: str = "hud", listening: bool = False, tips: bool = False
 ) -> dict[str, Any]:
     """Reminders / morning brief waiting to be spoken. The HUD reports when it
     is listening so the background desktop app pauses its own mic (no double answers)."""
@@ -1709,8 +1709,13 @@ def ultron_events(
     take = client != "hud" or listening
     from ultron.server import sentinel_mode
 
+    events = assistant_tools.pop_events() if take else []
+    tip = None
+    if tips and client == "hud" and listening and not events:
+        tip = app_tracker.break_suggestion()
     return {
-        "events": assistant_tools.pop_events() if take else [],
+        "suggestion": tip,
+        "events": events,
         "hud_listening": _time.time() - assistant_tools._HUD_LISTENING["at"] < 8,
         "look": sentinel_mode.look(),
         "voice_setup_at": _VOICE_SETUP["at"],
