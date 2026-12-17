@@ -141,6 +141,7 @@ NAMES = {t["function"]["name"] for t in TOOLS} | {
     "local_activity",
     "local_connectivity",
     "local_calendar",
+    "social_draft",
     "reset_voice",
 }
 
@@ -178,7 +179,10 @@ def push_event(kind: str, text: str) -> None:
 
 
 def pop_events() -> list[dict[str, Any]]:
+    from ultron.server import social_drafts
+
     out = reminder_schedule.take_notices()
+    out.extend(social_drafts.take_reviews())
     while _EVENTS:
         out.append(_EVENTS.popleft())
     return out
@@ -339,6 +343,10 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             "action": "reset_voice",
             "args": {"version": version},
         }
+    if name == "social_draft":
+        from ultron.server import social_drafts
+
+        return social_drafts.prepare(said)
     if name == "local_calendar":
         from ultron.server import voice_calendar
 
@@ -688,6 +696,10 @@ def execute(action: str, args: dict[str, Any]) -> str:
         if webbrowser.open(url):
             return "Requested a Google Calendar draft. Review it before saving."
         return "Could not open the calendar draft."
+    if action == "social_draft":
+        from ultron.server import social_drafts
+
+        return social_drafts.execute(args)
     if action == "local_activity":
         from ultron.server import app_tracker
 
