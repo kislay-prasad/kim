@@ -25,6 +25,11 @@
     "examples": ["Find kimskill files in Documents", "Install skill file one", "List installed skills", "Run skill seconds on 2", "Remove skill seconds"]
   },
   {
+    "title": "Landscape wallpapers",
+    "hint": "Render an offline template to a new 1920 × 1080 PNG in Pictures. Your desktop stays unchanged.",
+    "examples": ["Create a sunset wallpaper", "Draw a midnight wallpaper", "Make a dawn wallpaper"]
+  },
+  {
     "title": "Python tests",
     "hint": "Requires local Docker and the pinned Python image. Select a project subfolder with at most ten Python files. Only standard library unittest is supported.",
     "examples": ["Find py files in Documents", "Run tests beside file one"]

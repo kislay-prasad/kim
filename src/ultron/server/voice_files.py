@@ -73,11 +73,13 @@ def matches(text: str) -> bool:
         developer_tests,
         signed_skills,
         video_tools,
+        wallpaper,
         written_notes,
     )
 
     return (
-        written_notes.requested(text)
+        wallpaper.requested(text)
+        or written_notes.requested(text)
         or signed_skills.requested(text)
         or developer_tests.requested(text)
         or bool(_BRIEF_GUARD.match(text))
@@ -478,9 +480,12 @@ def prepare(session: str, text: str) -> str | dict[str, Any]:
         developer_tests,
         signed_skills,
         video_tools,
+        wallpaper,
         written_notes,
     )
 
+    if wallpaper.requested(text):
+        return wallpaper.prepare(text)
     if written_notes.requested(text):
         return written_notes.prepare(session, text)
     if signed_skills.requested(text):
@@ -558,6 +563,10 @@ def prepare(session: str, text: str) -> str | dict[str, Any]:
 
 
 def execute(args: dict[str, Any]) -> str:
+    if "wallpaper" in args:
+        from ultron.server import wallpaper
+
+        return wallpaper.execute(args)
     if "skill" in args:
         from ultron.server import signed_skills
 

@@ -639,7 +639,7 @@ def _approved(
                 args = draft["args"]
                 if (
                     draft["action"] == "local_files"
-                    and ("audio" in args or "video" in args)
+                    and ("audio" in args or "video" in args or "wallpaper" in args)
                 ) or draft["action"] in {
                     "local_backup",
                     "local_expenses",

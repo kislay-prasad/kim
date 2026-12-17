@@ -1192,3 +1192,48 @@ def test_written_notes_refuse_stale_or_sensitive_sources(home):
     assert say(command)[1]
     response = say("yes")[0]
     assert "sensitive" in response and "example" not in response
+
+
+@pytest.mark.parametrize("style", ["sunset", "midnight", "dawn"])
+def test_wallpaper_saves_new_verified_png_only_after_approval(home, style):
+    from PIL import Image
+
+    say, file, start = home
+    folder = file.parent.parent / "Pictures"
+    folder.mkdir()
+    command = f"Create a {style} wallpaper"
+    target = folder / f"KIM {style} 1.png"
+    prompt, pending = say(command)
+    assert pending and target.name in prompt
+    say("cancel")
+    assert not target.exists()
+    assert say(command)[1]
+    assert "Saved" in say("yes")[0]
+    with Image.open(target) as image:
+        assert image.format == "PNG" and image.size == (1920, 1080)
+        assert image.getpixel((0, 1)) != image.getpixel((0, 1079))
+        image.load()
+    previous = target.read_bytes()
+    assert say(command)[1]
+    other = folder / f"KIM {style} 2.png"
+    other.write_bytes(b"existing")
+    assert "overwritten" in say("yes")[0]
+    assert other.read_bytes() == b"existing" and target.read_bytes() == previous
+    start.assert_not_called()
+
+
+def test_wallpaper_stop_prevents_save(home, monkeypatch):
+    from ultron.server import wallpaper
+
+    say, file, _ = home
+    folder = file.parent.parent / "Pictures"
+    folder.mkdir()
+
+    def cancel(style, variant, stop):
+        stop.set()
+        return b"partial"
+
+    monkeypatch.setattr(wallpaper, "render", cancel)
+    assert say("draw a midnight wallpaper")[1]
+    say("yes")
+    assert not list(folder.iterdir())
