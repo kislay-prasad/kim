@@ -33,3 +33,17 @@ The package limit is 4096 bytes. Names use 2 to 24 lowercase ASCII letters or di
 4. Say “Run skill seconds on 2” and confirm. The expected result is 120. Use “List installed skills” and “Remove skill seconds” for management.
 
 The conversion store is part of KIM’s local SQLite database. Legacy framework skill loading is outside this workflow and does not inherit these guarantees.
+
+## Learning from local examples
+
+A small text or Markdown file can describe an integer conversion with examples like these.
+
+```text
+seconds(1) -> 60
+seconds(2) -> 120
+seconds(3) -> 180
+```
+
+Say “Find txt files in Documents”, then “Learn a conversion from file one”. After approval KIM infers the multiplier and offset from two distinct inputs and checks the remaining examples. It needs at least three distinct inputs. It refuses inconsistent examples, multiple function names and fractional coefficients. Matching a few examples does not prove the formula is correct for other inputs.
+
+The second prompt requests permission to create a sibling `.proposal.json` file. The proposal contains a manifest only. It cannot run or install. A trusted publisher must review the formula and embedded test, set its publisher name and version, and sign the manifest separately. KIM never needs the publisher’s private key. A signed package still requires the normal installation approvals.

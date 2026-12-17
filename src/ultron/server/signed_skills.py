@@ -13,6 +13,9 @@ from ultron.security.signing import verify
 from ultron.server import voice_files as files
 from ultron.server.ultron_safety import _lock, db
 
+_LEARN = re.compile(
+    r"(?:learn|propose) (?:a )?(?:conversion|skill) from file " + files._NUMBER, re.I
+)
 _GUARD = re.compile(
     r"(?:review|install|update|remove|run|list) (?:signed |installed )?skills?\b", re.I
 )
@@ -28,7 +31,10 @@ _REFUSED = "Skill unavailable. Check format, publisher trust, signature and test
 
 
 def requested(text: str) -> bool:
-    return bool(_GUARD.match(text))
+    return bool(
+        _GUARD.match(text)
+        or re.match(r"(?:learn|propose) (?:a )?(?:conversion|skill)\b", text, re.I)
+    )
 
 
 def _unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -85,7 +91,19 @@ def _verified(raw: bytes) -> dict[str, Any]:
 
 
 def prepare(session: str, text: str) -> str | dict[str, Any]:
-    if match := _FILE.fullmatch(text):
+    if match := _LEARN.fullmatch(text):
+        entry = files.lookup(session, files._number(match[1]))
+        if (
+            not entry
+            or entry.path.suffix.lower() not in {".txt", ".md"}
+            or entry.version[2] > 65536
+        ):
+            return "Choose a short local Markdown or text file with examples."
+        args = {"skill": "learn", "entry": entry}
+        prompt = (
+            f"Read {entry.label} locally to infer a conversion? Saving needs approval."
+        )
+    elif match := _FILE.fullmatch(text):
         entry = files.lookup(session, files._number(match[1]))
         if (
             not entry
@@ -149,6 +167,10 @@ def review(entry: files.File) -> tuple[str, dict[str, Any]] | str:
 
 def execute(args: dict[str, Any]) -> str:
     operation = args["skill"]
+    if operation == "save_proposal":
+        from ultron.server import conversion_proposal
+
+        return conversion_proposal.save(args)
     try:
         with _lock, db() as con:
             con.execute("BEGIN IMMEDIATE")

@@ -10,6 +10,11 @@
     "examples": ["What do you remember about me?", "Remember that I prefer working on Spanish", "Remember that I prefer 25 minute focus sessions", "Edit memory 1 to I prefer working on drawing", "Delete memory 1"]
   },
   {
+    "title": "Learn a conversion",
+    "hint": "Use a text file with three or more examples like seconds(2) -> 120 on separate lines. Saving creates an unsigned proposal only.",
+    "examples": ["Find md files in Documents", "Learn a conversion from file one"]
+  },
+  {
     "title": "Signed conversions",
     "hint": "Requires a trusted publisher configured locally. Approve reading and installation separately. Use the skill name shown during review.",
     "examples": ["Find kimskill files in Documents", "Install skill file one", "List installed skills", "Run skill seconds on 2", "Remove skill seconds"]

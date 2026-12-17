@@ -1054,3 +1054,83 @@ def test_reject_untrusted_or_unexpected_conversion(conversion, options):
     msg, pending = stage(**options)
     assert "unavailable" in msg and not pending
     assert not say("run skill seconds on 2")[1]
+
+
+def test_learn_conversion_requires_review_signing_and_install_approval(
+    home, monkeypatch, tmp_path
+):
+    import base64
+    import json
+
+    from ultron.security.signing import generate_keypair, sign_b64
+    from ultron.server import signed_skills
+
+    say, source, start = home
+    source.write_text(
+        "# Example API\nseconds(1) -> 60\nseconds(2) -> 120\nseconds(3) -> 180"
+    )
+    target = source.with_suffix(".proposal.json")
+    say("find txt files in Documents")
+    command = "Learn a conversion from file one"
+    assert say(command)[1]
+    prompt, pending = say("yes")
+    assert pending and "Multiply by 60" in prompt and "unsigned" in prompt
+    say("no")
+    assert not target.exists()
+    assert say(command)[1]
+    assert say("yes")[1]
+    assert "Saved unsigned" in say("yes")[0]
+    data = json.loads(target.read_bytes())
+    assert data["test"] == [3, 180] and data["permissions"] == []
+    assert not say("run skill seconds on 4")[1]
+    assert say(command)[1]
+    assert "overwritten" in say("yes")[0]
+    monkeypatch.setattr(signed_skills, "get_config_dir", lambda: tmp_path)
+    pair = generate_keypair()
+    (tmp_path / "skill-publishers.json").write_text(
+        json.dumps({"local": base64.b64encode(pair.public_key).decode()})
+    )
+    signature = sign_b64(
+        json.dumps(data, sort_keys=True, separators=(",", ":")).encode(),
+        pair.private_key,
+    )
+    source.with_suffix(".kimskill").write_text(
+        json.dumps({"manifest": data, "signature": signature})
+    )
+    say("find kimskill files in Documents")
+    assert say("install skill file one")[1]
+    assert say("yes")[1]
+    assert "Installed" in say("yes")[0]
+    assert say("run skill seconds on 4")[1]
+    assert "240" in say("yes")[0]
+    start.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "last",
+    [
+        "seconds(3) -> 245",
+        "hours(3) -> 180",
+        "seconds(2) -> 120",
+        "seconds(1) -> 42",
+        "seconds(3) -> send mail",
+    ],
+)
+def test_learn_rejects_ambiguous_examples(home, last):
+    say, source, _ = home
+    source.write_text("seconds(1) -> 60\nseconds(2) -> 120\n" + last)
+    say("find txt files in Documents")
+    assert say("learn a conversion from file 1")[1]
+    assert not say("yes")[1]
+    assert not source.with_suffix(".proposal.json").exists()
+
+
+def test_learn_refuses_changed_source_at_save(home):
+    say, source, _ = home
+    source.write_text("linear(-1) -> -1\nlinear(0) -> 2\nlinear(2) -> 8")
+    say("find txt files in Documents")
+    assert say("learn a conversion from file 1")[1]
+    assert say("yes")[1]
+    source.write_text("changed")
+    assert "changed" in say("yes")[0]
+    assert not source.with_suffix(".proposal.json").exists()

@@ -652,14 +652,21 @@ def _approved(
                     from ultron.server import signed_skills
 
                     log_action(conv, "approved:skill_" + args["skill"], {}, "Approved")
-                    if args["skill"] == "review":
-                        reviewed = signed_skills.review(args["entry"])
+                    if args["skill"] in {"review", "learn"}:
+                        from ultron.server import conversion_proposal
+
+                        review = (
+                            conversion_proposal.review
+                            if args["skill"] == "learn"
+                            else signed_skills.review
+                        )
+                        reviewed = review(args["entry"])
                         if isinstance(reviewed, str):
                             return reviewed
-                        prompt, install = reviewed
+                        prompt, next_args = reviewed
                         _DRAFTS[conv] = {
                             **draft,
-                            "args": install,
+                            "args": next_args,
                             "say": prompt,
                             "expires": time.monotonic() + _APPROVAL_TTL,
                         }
