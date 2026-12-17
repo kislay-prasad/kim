@@ -633,7 +633,7 @@ def test_studio_model_requires_complete_offline_cache(monkeypatch, tmp_path):
     )
 
 
-def _movie(path, seconds=2):
+def _movie(path, seconds=2, tones=False):
     from fractions import Fraction
 
     import av
@@ -651,7 +651,8 @@ def _movie(path, seconds=2):
             )
             frame.pts = n
             output.mux(video.encode(frame))
-            sound = np.sin(np.arange(1600) * 2 * np.pi * 440 / 16000) * 0.2
+            hz = 440 + (100 * (n // 10) if tones else 0)
+            sound = np.sin(np.arange(1600) * 2 * np.pi * hz / 16000) * 0.2
             block = av.AudioFrame.from_ndarray(
                 sound.astype("float32")[None, :], format="flt", layout="mono"
             )
@@ -716,3 +717,55 @@ def test_subtitles_reject_invalid_video_and_stale_reference(home, monkeypatch):
     assert "changed" in say("yes")[0]
     assert not movie.with_suffix(".srt").exists()
     model.assert_not_called()
+
+
+def test_trim_aligns_audio_video_and_preserves_source(home):
+    import av
+    import numpy as np
+
+    say, file, _ = home
+    movie = file.with_name("demo.mp4")
+    _movie(movie, 4, tones=True)
+    original = movie.read_bytes()
+    target = movie.with_name("demo 1-3.mp4")
+    say("find mp4 files in Documents")
+    command = "Trim video file one from one to three seconds"
+    preview, pending = say(command)
+    assert pending and "mono" in preview and target.name in preview
+    say("cancel")
+    assert not target.exists()
+    assert say(command)[1]
+    assert "Saved" in say("yes")[0]
+    assert movie.read_bytes() == original
+    assert not say(command)[1]
+    with av.open(str(target)) as clip:
+        frames = list(clip.decode(video=0))
+        assert len(frames) == 20
+        assert frames[0].time == 0 and frames[-1].time == 1.9
+        for frame, expected in [(frames[0], 10), (frames[-1], 29)]:
+            assert abs(frame.to_ndarray(format="rgb24").mean() - expected) < 6
+    with av.open(str(target)) as clip:
+        blocks = list(clip.decode(audio=0))
+        assert blocks[0].time == 0
+        samples = np.concatenate([b.to_ndarray().reshape(-1) for b in blocks])
+        for i, hz in enumerate([540, 640]):
+            part = samples[i * 16000 : (i + 1) * 16000]
+            assert len(part) == 16000 and np.argmax(abs(np.fft.rfft(part))) == hz
+
+
+def test_trim_rejects_invalid_times_and_occupied_destination(home):
+    say, file, _ = home
+    movie = file.with_name("demo.mp4")
+    _movie(movie)
+    target = movie.with_name("demo 0-1.mp4")
+    say("find mp4 files in Documents")
+    cmd = "Trim video file 1 from "
+    for times in ["3 to 1", "0 to 61", "1 to 1", "599 to 601"]:
+        assert not say(cmd + times + " seconds")[1]
+    assert say(cmd + "0 to 3 seconds")[1]
+    assert "Could not finish" in say("yes")[0]
+    assert not movie.with_name("demo 0-3.mp4").exists()
+    assert say(cmd + "zero to one second")[1]
+    target.write_bytes(b"existing")
+    assert "overwritten" in say("yes")[0]
+    assert target.read_bytes() == b"existing"

@@ -71,8 +71,12 @@
   },
   {
     "title": "Personal video",
-    "hint": "For a solo MP4 recording of up to ten minutes. Load the new SRT file alongside the original video.",
-    "examples": ["Find mp4 files in Videos", "Add subtitles to video file one"]
+    "hint": "For a solo MP4 recording of up to ten minutes. Save captions or a new clip up to 60 seconds with mono audio.",
+    "examples": [
+      "Find mp4 files in Videos",
+      "Add subtitles to video file one",
+      "Trim video file one from 1 to 3 seconds"
+    ]
   },
   {
     "title": "Conversation",
