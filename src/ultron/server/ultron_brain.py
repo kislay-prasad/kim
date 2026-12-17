@@ -623,6 +623,7 @@ def _approved(
             try:
                 if draft["action"] in {
                     "sentinel_mode",
+                    "local_projects",
                     "local_files",
                     "check_email",
                     "social_draft",
@@ -1043,6 +1044,8 @@ def _command_text(said: str) -> str:
 
 def _instant(conv: str, said: str) -> str | None:
     command = _command_text(said)
+    if notice := voice_projects.device_request(command.rstrip("?.!")):
+        return notice
     if re.fullmatch(
         r"(?:(?:is |enable |start |turn on |disable |stop |turn off |check )?"
         r"(?:kim )?remote (?:access|companion)(?: on| enabled| status)?)",

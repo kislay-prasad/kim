@@ -78,3 +78,68 @@ def test_stale_deletion_and_invalid_deadline(say):
     say("yes", "other")
     assert "changed" in say("yes")[0]
     assert "test the build" in say("show project 1")[0]
+
+
+def test_local_handoff_preview_requires_approval_and_excludes_unrelated_fields(say):
+    for cmd in (
+        "create project Atlas",
+        "set project 1 task to review pages",
+        "set project 1 deadline to 2027-07-19",
+        "set project 1 decision to keep confidential",
+    ):
+        assert say(cmd)[1]
+        say("yes")
+    before = voice_projects.snapshots()
+    cmd = "Hey Kim, preview handoff for project 1."
+    prompt, pending = say(cmd)
+    assert pending and "aloud" in prompt and "review pages" not in prompt
+    say("cancel")
+    assert say(cmd)[1]
+    response, pending = say("yes")
+    assert not pending and "review pages" in response and "2027-07-19" in response
+    assert "confidential" not in response and "Nothing was sent" in response
+    assert before == voice_projects.snapshots()
+    assert "review pages" not in str(ultron_safety.recent_actions())
+
+
+def test_changed_task_requires_another_review(say):
+    say("create project Vega")
+    say("yes")
+    assert say("preview handoff for project 1")[1]
+    say("set project 1 task to private design", "other")
+    say("yes", "other")
+    text, pending = say("yes")
+    assert not pending and "changed" in text and "private design" not in text
+    assert "Unknown" in voice_projects.execute({"number": 1, "revision": 1})
+    assert "private design" in say("show project 1")[0]
+
+
+@pytest.mark.parametrize(
+    "cmd",
+    [
+        "Pair my laptop with code 123456",
+        "List paired devices",
+        "Continue this conversation on my second computer",
+        "Send this task to my phone",
+        "Enable cross-device sync",
+        "Preview handoff for project 1 and send it to my PC",
+    ],
+)
+def test_unsupported_device_operations_do_not_reach_a_provider(cmd, say):
+    text, pending = say("Hey Kim, " + cmd)
+    assert not pending and "disabled" in text and "123456" not in text
+    assert not ultron_safety.recent_actions()
+
+
+def test_handoff_rechecks_mode_before_speaking(say, monkeypatch):
+    from ultron.server import voice_modes
+
+    monkeypatch.setattr(voice_modes, "_sessions", {})
+    say("create project Atlas")
+    say("yes")
+    say("set project 1 task to private review")
+    say("yes")
+    assert say("preview handoff for project 1")[1]
+    voice_modes.command("projects", "companion mode")
+    assert say("yes") == (voice_modes.DENIED, False)
+    assert say("preview handoff for project 1") == (voice_modes.DENIED, False)

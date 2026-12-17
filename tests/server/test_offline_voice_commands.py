@@ -595,7 +595,7 @@ def test_guide_reaches_intended_action_with_wake_word(monkeypatch):
             "set_reminder",
         ]
         + ["local_goals"] * 3
-        + ["local_projects"] * 3,
+        + ["local_projects"] * 4,
         "Memory and preferences": [
             "recall",
             "remember",
