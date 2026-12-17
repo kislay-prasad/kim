@@ -5,11 +5,29 @@ from __future__ import annotations
 import json
 import threading
 from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 import httpx
 
 from ultron.server.voice_diagnostics import local_endpoint
+
+_inference = threading.Lock()
+
+
+class ModelBusy(ValueError):
+    """A competing local request already owns the current inference slot."""
+
+
+@contextmanager
+def reserve_model() -> Iterator[None]:
+    """Refuse contention instead of queuing a capture or a stale voice action."""
+    if not _inference.acquire(blocking=False):
+        raise ModelBusy
+    try:
+        yield
+    finally:
+        _inference.release()
 
 
 class LocalModelRequired(ValueError):
@@ -24,7 +42,12 @@ def stream(
 ) -> Iterator[str]:
     if not local_endpoint(url) or not model or "cloud" in model.casefold():
         raise LocalModelRequired
-    with httpx.Client(trust_env=False, follow_redirects=False) as client:
+    if cancelled.is_set():
+        return
+    with (
+        reserve_model(),
+        httpx.Client(trust_env=False, follow_redirects=False) as client,
+    ):
         info = client.post(f"{url}/api/show", json={"model": model}, timeout=5)
         info.raise_for_status()
         metadata = info.json()
