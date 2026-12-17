@@ -47,6 +47,7 @@ from ultron.server import (
     voice_notifications,
     voice_ollama,
     voice_projects,
+    window_layout,
     windows_apps,
 )
 from ultron.server.ultron_safety import log_action, recent_actions, redact
@@ -402,7 +403,7 @@ def _modules() -> tuple[Any, ...]:
         from ultron.server import desktop_control
 
         modules.insert(2, desktop_control)
-        modules.append(voice_highlight)
+        modules.extend((voice_highlight, window_layout))
     if _bugbounty_enabled():
         from ultron.server import bugbounty
 
@@ -462,6 +463,7 @@ def _run_tool(conv: str, name: str, args: dict[str, Any], said: str = "") -> str
             "local_expenses",
             "local_notifications",
             "highlight_control",
+            "window_layout",
             "local_activity",
             "local_connectivity",
             "local_calendar",
@@ -627,7 +629,11 @@ def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
                 return "That action is disabled."
             try:
                 args = draft["args"]
-                if draft["action"] in {"local_backup", "local_expenses"}:
+                if draft["action"] in {
+                    "local_backup",
+                    "local_expenses",
+                    "window_layout",
+                }:
                     args = {**args, "stop": _ACTIVE[conv]}
                 result = mod.execute(draft["action"], args)
             except Exception as exc:
@@ -647,6 +653,7 @@ def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
                 "local_expenses",
                 "local_notifications",
                 "highlight_control",
+                "window_layout",
                 "local_activity",
                 "local_connectivity",
                 "local_calendar",
@@ -821,6 +828,10 @@ def _personal_command(conv: str, text: str) -> str | None:
         name = "local_calendar"
     elif app_tracker.requested(text):
         name = "local_activity"
+    elif window_layout.requested(text):
+        if not desktop_control_enabled():
+            return "Windows desktop access is disabled."
+        name = "window_layout"
     elif voice_highlight.requested(text):
         if not desktop_control_enabled():
             return "Windows desktop access is disabled."
@@ -904,6 +915,7 @@ def _personal_command(conv: str, text: str) -> str | None:
         "local_expenses",
         "local_notifications",
         "highlight_control",
+        "window_layout",
         "local_activity",
         "local_connectivity",
         "local_calendar",

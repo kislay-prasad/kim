@@ -94,3 +94,60 @@ def test_windows_shell_inventory_is_readable():
     assert all(
         app.label and windows_apps._PACKAGE.fullmatch(app.target) for app in apps
     )
+
+
+@pytest.fixture
+def layout(desktop, monkeypatch):
+    from ultron.server import window_layout as layout
+
+    say, _, _ = desktop
+    monkeypatch.setattr(ultron_brain, "desktop_control_enabled", lambda: True)
+    monkeypatch.setattr(ultron_brain, "_modules", lambda: (layout,))
+    items = [layout.Window(101, 10, 1.5, "code"), layout.Window(102, 20, 2.5, "msedge")]
+    monkeypatch.setattr(layout, "inventory", lambda: items)
+    bounds = ((0, 0, 960, 1040), (960, 0, 960, 1040))
+    monkeypatch.setattr(layout, "halves", lambda: bounds)
+    change = Mock(return_value=True)
+    monkeypatch.setattr(layout, "_change", change)
+    return say, items, change, bounds
+
+
+def test_focus_and_arrange_only_after_exact_confirmation(layout):
+    from unittest.mock import call
+
+    say, items, change, bounds = layout
+    command = "Put VS Code on the left and Edge on the right"
+    assert say(command)[1]
+    say("cancel")
+    change.assert_not_called()
+    assert say(command)[1]
+    assert "arranged" in say("yes")[0]
+    assert change.call_args_list == [
+        call(items[0], bounds[0]),
+        call(items[1], bounds[1]),
+    ]
+    assert say("focus Edge")[1]
+    assert "focused" in say("yes")[0]
+    change.assert_called_with(items[1], None)
+    assert "msedge" not in str(ultron_safety.recent_actions())
+
+
+def test_layout_rechecks_process_and_duplicate_windows(layout, monkeypatch):
+    from dataclasses import replace
+
+    say, items, change, _ = layout
+    assert say("focus VS Code")[1]
+    items[0] = replace(items[0], created=10.7)
+    assert "changed" in say("yes")[0]
+    items.append(replace(items[0], hwnd=103))
+    assert not say("focus VS Code")[1]
+    monkeypatch.setattr(ultron_brain, "desktop_control_enabled", lambda: False)
+    assert "disabled" in say("focus Edge")[0]
+    change.assert_not_called()
+
+
+def test_layout_reports_partial_failure(layout):
+    say, _, change, _ = layout
+    change.side_effect = [True, False]
+    assert say("Put VS Code on the left and Edge on the right")[1]
+    assert "Verified 1 of 2" in say("yes")[0]

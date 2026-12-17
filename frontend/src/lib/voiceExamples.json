@@ -50,6 +50,11 @@
     "examples": ["Create an expense sheet from Receipts in Documents"]
   },
   {
+    "title": "Arrange windows",
+    "hint": "Open a single window per app first. KIM asks before changing focus or moving windows on the primary display.",
+    "examples": ["Put VS Code on the left and Edge on the right", "Focus Notepad"]
+  },
+  {
     "title": "Conversation",
     "hint": "Special modes restrict tools. Return to standard mode to use all available commands.",
     "examples": ["What mode am I in?", "Switch to secretary mode", "Switch to developer mode", "Switch to researcher mode", "Switch to companion mode", "Standard mode"]
