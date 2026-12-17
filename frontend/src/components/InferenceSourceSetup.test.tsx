@@ -4,6 +4,7 @@ import {
   CustomEndpointSetup,
   InferenceRecoveryButton,
   InferenceSourceChooser,
+  InferenceSourceSetup,
   OllamaConsent,
   inferenceSetupReducer,
   persistAndStartInferenceSource,
@@ -21,13 +22,26 @@ describe('first-run inference source navigation', () => {
     expect(inferenceSetupReducer('custom', 'back')).toBe('choose');
   });
 
-  it('renders both sources without claiming either has started', () => {
+  it('explains unsupported endpoints without claiming either has started', () => {
     const html = renderToStaticMarkup(<InferenceSourceChooser onChoose={vi.fn()} />);
 
     expect(html).toContain('Local Ollama');
     expect(html).toContain('OpenAI-compatible server');
+    expect(html).toContain('Gemini direct');
+    expect(html).not.toContain('LM Studio');
+    expect(html.match(/<button/g)).toHaveLength(1);
     expect(html).toContain('Nothing is installed, started, or downloaded until you confirm');
     expect(html).not.toContain('Starting local setup');
+  });
+
+  it('only offers local setup in the desktop entry point', () => {
+    const start = vi.fn();
+    const html = renderToStaticMarkup(<InferenceSourceSetup onStarted={start} />);
+    expect(html).toContain('Local Ollama');
+    expect(html).not.toContain('Server URL');
+    expect(html).not.toContain('Save and connect');
+    expect(html.match(/<button/g)).toHaveLength(1);
+    expect(start).not.toHaveBeenCalled();
   });
 
   it('discloses the model download and offers a no-op back path', () => {

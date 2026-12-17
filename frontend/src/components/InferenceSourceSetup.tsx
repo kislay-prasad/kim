@@ -1,5 +1,5 @@
 import { useReducer, useState, type FormEvent } from 'react';
-import { ArrowLeft, Cpu, Download, Loader2, Server, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, Cpu, Download, Loader2, ShieldCheck } from 'lucide-react';
 import {
   resetInferenceSource,
   stageInferenceSource,
@@ -63,7 +63,7 @@ function SetupFrame({ children }: { children: React.ReactNode }) {
             <Cpu size={32} />
           </div>
           <h1 className="text-2xl font-bold mb-1" style={{ color: 'var(--color-text)' }}>
-            Choose your inference source
+            Set up local inference
           </h1>
           <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
             Nothing is installed, started, or downloaded until you confirm a choice.
@@ -104,22 +104,10 @@ export function InferenceSourceChooser({
             </span>
           </span>
         </button>
-        <button
-          type="button"
-          onClick={() => onChoose('custom')}
-          className="flex items-start gap-4 p-4 rounded-xl text-left transition-all cursor-pointer"
-          style={{ background: 'var(--color-surface)', border: '1px solid var(--color-border)' }}
-        >
-          <Server size={22} className="shrink-0 mt-0.5" style={{ color: 'var(--color-accent)' }} />
-          <span>
-            <span className="block text-sm font-semibold" style={{ color: 'var(--color-text)' }}>
-              OpenAI-compatible server
-            </span>
-            <span className="block text-xs mt-1" style={{ color: 'var(--color-text-secondary)' }}>
-              Connect to LM Studio, vLLM, SGLang, llama.cpp, MLX, or another compatible endpoint. Ollama stays off.
-            </span>
-          </span>
-        </button>
+        <p className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+          KIM does not connect to an OpenAI-compatible server. Gemini direct is optional
+          and sends chat text to Google only when you choose it for voice chat.
+        </p>
       </div>
     </SetupFrame>
   );
@@ -185,7 +173,7 @@ export function OllamaConsent({
             Allow local model setup?
           </h2>
           <p className="text-sm leading-relaxed" style={{ color: 'var(--color-text-secondary)' }}>
-            Ultron will start Ollama and may download one model selected for this computer. Model downloads can use several gigabytes of disk space and network data.
+            KIM will start Ollama and may download one model selected for this computer. Model downloads can use several gigabytes of disk space and network data.
           </p>
         </div>
       </div>
@@ -367,19 +355,5 @@ export function InferenceSourceSetup({ onStarted }: { onStarted: () => void }) {
       />
     );
   }
-  if (step === 'custom') {
-    return (
-      <CustomEndpointSetup
-        busy={busy}
-        error={error}
-        onCancel={() => dispatch('back')}
-        onConfirm={(source) => void begin(source)}
-      />
-    );
-  }
-  return (
-    <InferenceSourceChooser
-      onChoose={(source) => dispatch(source === 'ollama' ? 'choose_ollama' : 'choose_custom')}
-    />
-  );
+  return <InferenceSourceChooser onChoose={() => dispatch('choose_ollama')} />;
 }
