@@ -588,6 +588,7 @@ export function UltronPage() {
   // Reminders and the morning brief. While this page is listening it speaks
   // them and the background desktop app keeps its mic off (no double answers).
   useEffect(() => {
+    let active = true;
     const tick = () => {
       // While the setup records your voice the desktop app must not answer it either.
       const listening = streamRef.current || tourRef.current !== null ? 1 : 0;
@@ -595,6 +596,7 @@ export function UltronPage() {
       voiceFetch(`/v1/ultron/events?client=hud&listening=${listening}&tips=${tips}`, { headers: authHeaders() })
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => {
+          if (!active) return;
           if (d?.look === 'humanoid' || d?.look === 'orb') setLookState(d.look);
           // "learn my voice" said to the desktop app: open the voice setup here
           const at = d?.voice_setup_at ?? 0;
@@ -606,13 +608,21 @@ export function UltronPage() {
           for (const ev of d?.events ?? []) {
             if (phaseRef.current === 'idle' || phaseRef.current === 'listening') void announce(ev.text);
             else say({ role: 'system', text: ev.text });
+            // Confirm transcript handoff only. This cannot prove audible playback.
+            if (ev.kind === 'reminder' && ev.receipt) {
+              void voiceFetch('/v1/ultron/events/received', {
+                method: 'POST',
+                headers: authHeaders({ 'Content-Type': 'application/json' }),
+                body: JSON.stringify({ receipt: ev.receipt }),
+              }).catch(() => undefined);
+            }
           }
         })
         .catch(() => undefined);
     };
     tick(); // at once, so the saved look (orb or humanoid) shows on open
     const id = setInterval(tick, 4000);
-    return () => clearInterval(id);
+    return () => { active = false; clearInterval(id); };
   }, [announce, say]);
 
   /** Shared by both ears: filter noise, apply the wake word, then answer. */

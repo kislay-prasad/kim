@@ -182,7 +182,7 @@ def push_event(kind: str, text: str) -> None:
 def pop_events() -> list[dict[str, Any]]:
     from ultron.server import social_drafts
 
-    out = reminder_schedule.take_notices()
+    out = reminder_schedule.claim_notices()
     out.extend(social_drafts.take_reviews())
     while _EVENTS:
         out.append(_EVENTS.popleft())

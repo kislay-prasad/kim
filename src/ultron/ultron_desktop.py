@@ -932,6 +932,17 @@ class UltronApp:
                         self.mouth.say(_persona(ev["text"]))
                         if self.icon is not None:
                             self.icon.notify(ev["text"][:250], "Ultron")
+                    elif ev.get("receipt"):
+                        # Preserve the stale-audio cutoff while showing missed items.
+                        if self.icon is None:
+                            continue
+                        self.icon.notify(ev["text"][:250], "KIM missed reminder")
+                    if ev.get("kind") == "reminder" and ev.get("receipt"):
+                        httpx.post(
+                            f"{API}/v1/ultron/events/received",
+                            json={"receipt": ev["receipt"]},
+                            timeout=5,
+                        ).raise_for_status()
             except Exception:
                 pass
             time.sleep(4)

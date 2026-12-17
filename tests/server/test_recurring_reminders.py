@@ -247,3 +247,68 @@ def test_proposal_constraints_no_opening_and_bad_input(say):
     for bad in ("between 11 and 9", "between 25 and 27", "between 9:61 and 11"):
         assert "Try" in say("find meeting times tomorrow for 30 minutes " + bad)[0]
     assert "Try" in say("draft a meeting proposal tomorrow for 0 minutes")[0]
+
+
+def test_receipt_retries_order_and_stale_acknowledgement(say, monkeypatch):
+    from types import SimpleNamespace
+
+    say("remind me in ten minutes to stretch")
+    say("yes")
+    say("remind me in twenty minutes to walk")
+    say("yes")
+    reminder_schedule.collect_due(datetime.now() + timedelta(hours=1))
+    clock = SimpleNamespace(time=lambda: 100)
+    monkeypatch.setattr(reminder_schedule, "time", clock)
+    (first,) = reminder_schedule.claim_notices()
+    assert "stretch" in first["text"]
+    assert not reminder_schedule.claim_notices()
+    assert not reminder_schedule.acknowledge("0" * 48)
+    clock.time = lambda: 161
+    assert not reminder_schedule.acknowledge(first["receipt"])
+    (retry,) = reminder_schedule.claim_notices()
+    assert retry["text"] == first["text"]
+    assert not reminder_schedule.acknowledge(first["receipt"])
+    assert reminder_schedule.acknowledge(retry["receipt"])
+    assert not reminder_schedule.acknowledge(retry["receipt"])
+    (second,) = reminder_schedule.claim_notices()
+    assert "walk" in second["text"]
+    clock.time = lambda: 10
+    (recovered,) = reminder_schedule.claim_notices()
+    assert not reminder_schedule.acknowledge(second["receipt"])
+    assert reminder_schedule.acknowledge(recovered["receipt"])
+    assert not reminder_schedule.claim_notices()
+
+
+def test_receipt_requires_local_origin_and_active_listener(say, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from ultron.server import sentinel_mode, social_drafts
+
+    monkeypatch.setattr(sentinel_mode, "look", lambda: "orb")
+    monkeypatch.setattr(social_drafts, "take_reviews", lambda: [])
+    monkeypatch.setattr(assistant_tools, "_HUD_LISTENING", {"at": 0})
+    monkeypatch.setattr(assistant_tools, "_EVENTS", [])
+    say("remind me in ten minutes to stretch")
+    say("yes")
+    reminder_schedule.collect_due(datetime.now() + timedelta(hours=1))
+    app = FastAPI()
+    app.include_router(ultron_brain.ultron_router)
+    path = "/v1/ultron/events"
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        for query in ("?client=hud", "?client=unknown&listening=true"):
+            assert not client.get(path + query).json()["events"]
+        (event,) = client.get(path + "?client=hud&listening=1").json()["events"]
+        assert not client.get(path + "?client=desktop").json()["events"]
+        payload = {"receipt": event["receipt"]}
+        ack = path + "/received"
+        assert (
+            client.post(
+                ack, json=payload, headers={"Origin": "https://example.org"}
+            ).status_code
+            == 403
+        )
+        assert client.post(ack, json={"receipt": "bad"}).status_code == 422
+        assert client.post(ack, json=payload).json() == {"received": True}
+        assert client.post(ack, json=payload).json() == {"received": False}
+        assert not reminder_schedule.claim_notices()

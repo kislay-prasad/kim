@@ -848,14 +848,14 @@ _INSTANT: list[tuple[re.Pattern[str], Any]] = [
 
 
 _REMIND = re.compile(
-    r"remind me in (\d{1,4}|one|two|three|four|five|ten|fifteen|thirty) "
+    r"remind me in (\d{1,4}|one|two|three|four|five|ten|fifteen|twenty|thirty) "
     r"(minutes?|hours?) to (.+)",
     re.I,
 )
 _NUMBERS = dict(
     zip(
-        "one two three four five ten fifteen thirty".split(),
-        (1, 2, 3, 4, 5, 10, 15, 30),
+        "one two three four five ten fifteen twenty thirty".split(),
+        (1, 2, 3, 4, 5, 10, 15, 20, 30),
         strict=True,
     )
 )
@@ -1772,6 +1772,16 @@ def ultron_presence_set(request: Request, body: dict[str, Any]) -> dict[str, Any
     return {"ok": True}
 
 
+class _ReminderReceipt(BaseModel):
+    receipt: str = Field(pattern=r"^[0-9a-f]{48}$")
+
+
+@ultron_router.post("/v1/ultron/events/received")
+def reminder_received(req: _ReminderReceipt, request: Request) -> dict[str, bool]:
+    _check(request, json_body=True)
+    return {"received": reminder_schedule.acknowledge(req.receipt)}
+
+
 @ultron_router.get("/v1/ultron/events")
 def ultron_events(
     request: Request, client: str = "hud", listening: bool = False, tips: bool = False
@@ -1786,7 +1796,8 @@ def ultron_events(
     if client == "hud" and listening:
         assistant_tools._HUD_LISTENING["at"] = _time.time()
     # A HUD tab that isn't listening leaves events for the desktop app to speak.
-    take = client != "hud" or listening
+    hud_active = _time.time() - assistant_tools._HUD_LISTENING["at"] < 8
+    take = (client == "hud" and listening) or (client == "desktop" and not hud_active)
     from ultron.server import sentinel_mode
 
     events = assistant_tools.pop_events() if take else []
