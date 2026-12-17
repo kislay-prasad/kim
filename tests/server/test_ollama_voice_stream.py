@@ -97,6 +97,100 @@ def test_incomplete_stream_reports_failure_without_retry(ollama):
     assert len(requests) == 2
 
 
+@pytest.fixture
+def restarting(monkeypatch):
+    calls = []
+    failures = ["/api/show"]
+    model = {"capabilities": ["completion"]}
+
+    def handle(request):
+        path = request.url.path
+        assert request.url.host == "127.0.0.1"
+        calls.append((path, json.loads(request.content)))
+        if failures and failures[0] == path:
+            failures.pop(0)
+            raise httpx.ConnectError("private") from ConnectionRefusedError()
+        if path == "/api/show":
+            return httpx.Response(200, json=model)
+        assert path == "/api/chat"
+        return httpx.Response(200, json={"message": {"content": "done"}, "done": True})
+
+    client = httpx.Client
+    monkeypatch.setattr(
+        voice_ollama.httpx,
+        "Client",
+        lambda **kw: client(transport=httpx.MockTransport(handle), **kw),
+    )
+    monkeypatch.setattr(ultron_brain, "LOCAL_URL", URL)
+    monkeypatch.setattr(
+        ultron_brain,
+        "_chat_stream",
+        lambda *_: pytest.fail("unexpected cloud fallback"),
+    )
+    return calls, failures, model
+
+
+def test_reconnect_only_repeats_metadata_and_keeps_context(restarting):
+    calls, _, _ = restarting
+    conversation = [{"role": "assistant", "content": "context"}, *MESSAGES]
+    events = list(ultron_brain.reply_events("resume", conversation, local_model="demo"))
+    assert events == ["done", {"type": "chat_complete"}]
+    assert calls[:2] == [("/api/show", {"model": "demo"})] * 2
+    assert len(calls) == 3 and calls[2][0] == "/api/chat"
+    assert calls[2][1]["messages"] == conversation
+
+
+def test_unavailable_ollama_stops_after_bounded_probes(restarting):
+    calls, failures, _ = restarting
+    failures.extend(["/api/show"] * 3)
+    events = list(ultron_brain.reply_events("offline", MESSAGES, local_model="demo"))
+    assert events[0] == {"type": "error"}
+    assert "run diagnostics" in events[1] and "private" not in events[1]
+    assert calls == [("/api/show", {"model": "demo"})] * 3
+    with voice_ollama.reserve_model():
+        pass
+
+
+def test_stop_while_waiting_prevents_another_probe(restarting, monkeypatch):
+    calls, _, _ = restarting
+    stop = threading.Event()
+
+    def wait(delay):
+        if delay:
+            stop.set()
+        return stop.is_set()
+
+    monkeypatch.setattr(stop, "wait", wait)
+    assert not list(voice_ollama.stream(MESSAGES, URL, "demo", stop))
+    assert calls == [("/api/show", {"model": "demo"})]
+
+
+def test_reconnected_service_must_still_prove_local_model(restarting):
+    calls, _, metadata = restarting
+    metadata["remote_host"] = "remote"
+    text, _ = ultron_brain.reply("changed", MESSAGES, local_model="demo")
+    assert "couldn't verify" in text
+    assert calls == [("/api/show", {"model": "demo"})] * 2
+
+
+def test_chat_connection_refusal_never_replays_the_question(restarting):
+    calls, failures, _ = restarting
+    failures[:] = ["/api/chat"]
+    text, _ = ultron_brain.reply("submitted", MESSAGES, local_model="demo")
+    assert "could not finish" in text
+    assert [path for path, _ in calls] == ["/api/show", "/api/chat"]
+
+
+def test_other_connection_errors_are_not_retried():
+    from unittest.mock import Mock
+
+    client = Mock()
+    client.post.side_effect = httpx.ConnectError("other connection failure")
+    with pytest.raises(httpx.ConnectError, match="other connection"):
+        voice_ollama._probe(client, URL, "demo", threading.Event())
+    client.post.assert_called_once()
+
+
 def test_busy_chat_never_queues_or_switches_providers(ollama):
     requests, _, _ = ollama
     with voice_ollama.reserve_model():

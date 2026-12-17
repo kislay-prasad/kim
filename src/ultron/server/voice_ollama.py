@@ -34,6 +34,37 @@ class LocalModelRequired(ValueError):
     """The selected model cannot be verified as local."""
 
 
+class LocalServiceUnavailable(httpx.ConnectError):
+    """Ollama refused the local metadata check before receiving any prompt."""
+
+
+def _refused(error: httpx.ConnectError) -> bool:
+    # HTTPX and httpcore wrap socket errors. Avoid matching localized messages.
+    cause: BaseException | None = error
+    for _ in range(4):
+        if isinstance(cause, ConnectionRefusedError):
+            return True
+        if cause is None:
+            break
+        cause = cause.__cause__ or cause.__context__
+    return False
+
+
+def _probe(
+    client: httpx.Client, url: str, model: str, cancelled: threading.Event
+) -> httpx.Response | None:
+    """Allow a brief local restart. Only the model name may be sent again."""
+    for delay in (0.0, 0.25, 0.75):
+        if cancelled.wait(delay):
+            return None
+        try:
+            return client.post(f"{url}/api/show", json={"model": model}, timeout=5)
+        except httpx.ConnectError as exc:
+            if not _refused(exc):
+                raise
+    raise LocalServiceUnavailable("Local Ollama unavailable")
+
+
 def stream(
     messages: list[dict[str, Any]],
     url: str,
@@ -48,7 +79,9 @@ def stream(
         reserve_model(),
         httpx.Client(trust_env=False, follow_redirects=False) as client,
     ):
-        info = client.post(f"{url}/api/show", json={"model": model}, timeout=5)
+        info = _probe(client, url, model, cancelled)
+        if info is None:
+            return
         info.raise_for_status()
         metadata = info.json()
         if (
