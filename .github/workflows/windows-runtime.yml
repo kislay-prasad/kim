@@ -1,0 +1,45 @@
+name: Windows runtime verification
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/windows-runtime.yml'
+      - 'deploy/windows/**'
+      - 'KIM_BACKEND'
+      - 'frontend/src-tauri/src/**'
+      - 'pyproject.toml'
+      - 'uv.lock'
+permissions:
+  contents: read
+jobs:
+  relocate:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: astral-sh/setup-uv@v10.3.3
+      - name: Build locked non-editable backend
+        run: >-
+          uv sync --locked --managed-python --python 3.12 --no-editable --no-dev
+          --extra server --extra desktop --extra inference-google --group desktop-native
+      - name: Stage and relocate the runtime
+        shell: pwsh
+        run: |
+          $stage = Join-Path $env:RUNNER_TEMP 'stage'
+          .\.venv\Scripts\python.exe -I -B deploy/windows/stage_runtime.py $stage
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $dest = Join-Path $env:RUNNER_TEMP 'KIM runtime test'
+          Move-Item -LiteralPath $stage -Destination $dest
+          Copy-Item deploy/windows/check_runtime.py $env:RUNNER_TEMP
+          Rename-Item -LiteralPath .venv -NewName .build-environment
+          Set-Location $env:RUNNER_TEMP
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $env:OPENJARVIS_HOME = Join-Path $env:RUNNER_TEMP 'isolated config'
+          & "$dest\python.exe" -I -B check_runtime.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "$dest\python.exe" -I -B -m ultron.cli --version
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "$dest\python.exe" -I -B -m ultron.cli --quiet serve --help
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
