@@ -255,11 +255,19 @@ def _read_lines(entry: File) -> list[str]:
 
 
 def _compare(first: File, second: File) -> str:
+    def current() -> bool:
+        return inspect_file(first.path) == first and inspect_file(second.path) == second
+
+    stale = "A file changed. Please search again."
+    if not current():
+        return stale
     try:
         before, after = _comparison_lines(first), _comparison_lines(second)
-        if inspect_file(first.path) != first or inspect_file(second.path) != second:
-            raise ValueError
+        if not current():
+            return stale
     except (OSError, ValueError):
+        if not current():
+            return stale
         if first.path.suffix.casefold() == ".docx":
             return (
                 "Cannot compare these Word files safely. Use simple text paragraphs "

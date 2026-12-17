@@ -234,7 +234,10 @@ def test_word_refuses_unsupported_or_sensitive_content(home, extra):
     assert "Cannot compare" in say("yes")[0]
 
 
-def test_word_rechecks_both_files_and_never_claims_full_document_equality(home):
+@pytest.mark.parametrize("position", [1, 2])
+def test_word_rechecks_both_files_and_never_claims_full_document_equality(
+    home, position, monkeypatch
+):
     say, file, _ = home
     body = "<w:p><w:r><w:t>Price</w:t></w:r></w:p>"
     second = file.with_name("second.docx")
@@ -244,8 +247,12 @@ def test_word_rechecks_both_files_and_never_claims_full_document_equality(home):
     assert say("compare files 1 and 2")[1]
     assert "Other content was not compared" in say("yes")[0]
     assert say("compare files 1 and 2")[1]
-    second.write_bytes(b"invalid")
-    assert "changed" in say("yes")[0]
+    selected = voice_files.lookup("files", position)
+    assert selected is not None
+    selected.path.write_bytes(b"invalid")
+    with monkeypatch.context() as patch:
+        patch.setattr(voice_files, "_checked_bytes", lambda *_: pytest.fail("stale"))
+        assert "changed" in say("yes")[0]
     say("find docx files in Documents")
     assert say("compare files 1 and 2")[1]
     assert "Cannot compare" in say("yes")[0]
