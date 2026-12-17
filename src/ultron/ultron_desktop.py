@@ -7,7 +7,7 @@ the voice window is listening. The local server handles voice commands.
 
 from __future__ import annotations
 
-import collections
+import collections.abc
 import ctypes
 import json
 import logging
@@ -19,6 +19,7 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 import uuid
 import webbrowser
 from pathlib import Path
@@ -257,7 +258,13 @@ AUDIO_LOCK = threading.Lock()
 
 
 def _words(text: str) -> list[str]:
-    return [w for w in re.findall(r"[a-z0-9']+", text.lower()) if len(w) > 2]
+    # Keep combining marks attached to their base letters in Tamil and Hindi.
+    normalized = unicodedata.normalize("NFC", text.lower())
+    words = "".join(
+        ch if ch.isalnum() or ch == "'" or unicodedata.category(ch)[0] == "M" else " "
+        for ch in normalized
+    )
+    return [word for word in words.split() if len(word) > 2]
 
 
 def is_echo(heard: str, said: list[str]) -> bool:
@@ -269,8 +276,14 @@ def is_echo(heard: str, said: list[str]) -> bool:
 class Mouth:
     """Speaks sentences in order on its own thread; stop() cuts it off at once."""
 
-    def __init__(self, settings: dict):
+    def __init__(
+        self,
+        settings: dict,
+        on_failure: collections.abc.Callable[[], None] | None = None,
+    ):
         self.s = settings
+        self.on_failure = on_failure
+        self._failed = False
         self.q: queue.Queue[tuple[int, str]] = queue.Queue()
         self.gen = 0
         self.busy = False
@@ -280,7 +293,7 @@ class Mouth:
         threading.Thread(target=self._loop, daemon=True, name="ultron-mouth").start()
 
     def say(self, text: str) -> None:
-        if re.search(r"[a-z0-9]", text, re.I):
+        if any(ch.isalnum() for ch in text):
             self.q.put((self.gen, text))
 
     def stop(self) -> None:
@@ -306,10 +319,38 @@ class Mouth:
         import comtypes.client
 
         if self._sapi is None:
-            self._sapi = comtypes.client.CreateObject("SAPI.SpVoice")
-        self._sapi.Speak(text, 1)  # async
+            try:
+                self._sapi = comtypes.client.CreateObject("SAPI.SpVoice")
+            except Exception:
+                # Activation failed before any words were submitted.
+                time.sleep(0.25)
+                if gen != self.gen:
+                    return
+                self._sapi = comtypes.client.CreateObject("SAPI.SpVoice")
+        if gen != self.gen:
+            return
+        self._sapi.Speak(text, 17)  # SVSFlagsAsync | SVSFIsNotXML
         while gen == self.gen and not self._sapi.WaitUntilDone(100):
             pass
+
+    def _deliver(self, text: str, gen: int) -> None:
+        try:
+            self._local(text, gen)
+        except Exception as exc:
+            # A playback error may occur after the sentence was spoken.
+            # Discard the broken handle, but never submit the sentence twice.
+            self._sapi = None
+            log.warning("Local speech failed: %s", type(exc).__name__)
+            if gen == self.gen and not self._failed:
+                self._failed = True
+                if self.on_failure:
+                    try:
+                        self.on_failure()
+                    except Exception:
+                        log.warning("Speech problem notification unavailable")
+        else:
+            if gen == self.gen:
+                self._failed = False
 
     def _loop(self) -> None:
         import comtypes
@@ -323,9 +364,7 @@ class Mouth:
             self.said.append((time.time(), text))
             try:
                 if gen == self.gen:
-                    self._local(text, gen)
-            except Exception:
-                log.warning("Speaking failed", exc_info=True)
+                    self._deliver(text, gen)
             finally:
                 self.busy = False
                 self.last_spoke = time.time()
@@ -950,7 +989,7 @@ class UltronApp:
 
     def __init__(self):
         self.s = load_settings()
-        self.mouth = Mouth(self.s)
+        self.mouth = Mouth(self.s, self._speech_failed)
         self.brain = Brain(self.mouth)
         self.ears = Ears(self)
         self.hud_listening = False
@@ -958,6 +997,14 @@ class UltronApp:
         self.state = ""
         self.icon = None
         self.done = False
+
+    def _speech_failed(self) -> None:
+        if self.icon is not None and not self.done:
+            self.icon.notify(
+                "Check Windows speech and audio output. "
+                "Verify any requested action before repeating it.",
+                "KIM could not finish speaking",
+            )
 
     def _image(self, rgb):
         from PIL import Image, ImageDraw
