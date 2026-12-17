@@ -29,6 +29,8 @@ _SEARCH = re.compile(
 )
 _WORDS = "one two three four five six seven eight nine ten".split()
 _NUMBER = r"(?:number )?([1-9]|10|" + "|".join(_WORDS) + ")"
+_BRIEF_GUARD = re.compile(r"(?:make|create|write) (?:a )?local research brief\b", re.I)
+_BRIEF = re.compile(_BRIEF_GUARD.pattern + " from file " + _NUMBER, re.I)
 _COMPARE = re.compile(
     "compare files? " + _NUMBER + " (?:with |and )(?:file )?" + _NUMBER, re.I
 )
@@ -69,7 +71,8 @@ def matches(text: str) -> bool:
     from ultron.server import audio_studio, video_tools
 
     return (
-        video_tools.requested(text)
+        bool(_BRIEF_GUARD.match(text))
+        or video_tools.requested(text)
         or audio_studio.requested(text)
         or text.casefold() != "open file explorer"
         and bool(_GUARD.match(text) or _BATCH.match(text) or _DECK_GUARD.match(text))
@@ -459,6 +462,24 @@ def _write_deck(entry: File, target: Path, parent: tuple[int, int]) -> str:
 def prepare(session: str, text: str) -> str | dict[str, Any]:
     from ultron.server import audio_studio, video_tools
 
+    if _BRIEF_GUARD.match(text):
+        match = _BRIEF.fullmatch(text)
+        entry = lookup(session, _number(match[1])) if match else None
+        if (
+            not entry
+            or entry.path.suffix.lower() not in {".txt", ".md"}
+            or entry.version[2] > 65536
+        ):
+            return "Try make a local research brief from file one."
+        return {
+            "confirm": (
+                f"Read {entry.label} with local Ollama? The research role selects "
+                "lines and the writer drafts a spoken brief. No web or saving. "
+                "Say yes or cancel."
+            ),
+            "action": "local_files",
+            "args": {"entry": entry, "brief": True},
+        }
     if video_tools.requested(text):
         return video_tools.preview(session, text)
     if audio_studio.requested(text):
@@ -517,6 +538,12 @@ def execute(args: dict[str, Any]) -> str:
     entry = args["entry"]
     if not isinstance(entry, File) or inspect_file(entry.path) != entry:
         return "That file changed. Please search again."
+    if "brief" in args:
+        from ultron.server import research_brief
+
+        return research_brief.execute(
+            entry, args["session"], args["model"], args["stop"]
+        )
     if "video" in args:
         from ultron.server import video_tools
 

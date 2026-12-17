@@ -610,7 +610,9 @@ def _announce(d: dict[str, Any]) -> str:
     )
 
 
-def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
+def _approved(
+    conv: str, draft: dict[str, Any], last: str, *, local_model: str | None = None
+) -> str | None:
     """Handle a pending draft/action. Returns the reply, or None to continue normally."""
     if draft.get("kind") == "pc":
         if _YES.match(last):
@@ -644,6 +646,18 @@ def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
                     "saved_workspace",
                 }:
                     args = {**args, "stop": _ACTIVE[conv]}
+                if draft["action"] == "local_files" and args.get("brief"):
+                    if not local_model or draft.get("model") != local_model:
+                        return "Local model changed. Request the brief again."
+                    args = {
+                        **args,
+                        "session": conv,
+                        "model": local_model,
+                        "stop": _ACTIVE[conv],
+                    }
+                    log_action(
+                        conv, "approved:research_brief", {}, "Select lines then write"
+                    )
                 result = mod.execute(draft["action"], args)
             except Exception as exc:
                 logger.warning(
@@ -1210,7 +1224,7 @@ def _turn(
     if draft is not None:
         if cancelled.is_set():
             return
-        done = _approved(conv, draft, last)
+        done = _approved(conv, draft, last, local_model=local_model)
         if done is not None:
             yield done
             return
@@ -1227,6 +1241,13 @@ def _turn(
         return
     quick = _instant(conv, last)
     if quick is not None:
+        pending = _DRAFTS.get(conv)
+        if (
+            pending
+            and pending.get("action") == "local_files"
+            and pending["args"].get("brief")
+        ):
+            pending["model"] = local_model
         yield quick
         return
 

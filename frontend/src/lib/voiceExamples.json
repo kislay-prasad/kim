@@ -10,6 +10,11 @@
     "examples": ["What do you remember about me?", "Remember that I prefer working on Spanish", "Remember that I prefer 25 minute focus sessions", "Edit memory 1 to I prefer working on drawing", "Delete memory 1"]
   },
   {
+    "title": "Local research brief",
+    "hint": "One text or Markdown source up to 6000 characters. Check the selected lines before relying on the draft. Requires local Ollama.",
+    "examples": ["Find txt files in Documents", "Make a local research brief from file one"]
+  },
+  {
     "title": "Windows files",
     "hint": "Search first. Numbers refer to your latest results for five minutes. Check every destination before confirming a batch.",
     "examples": ["Find files named report in Documents", "Find txt files in Downloads", "Open file one", "Compare file one with file two", "Move file one to Downloads", "Rename listed files with prefix May", "Move listed files to Downloads", "Undo file batch"]
