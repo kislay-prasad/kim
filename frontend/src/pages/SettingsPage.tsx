@@ -163,7 +163,7 @@ function ApiKeyInput({
           Remove
         </button>
       )}
-      {saved && <span className="text-[10px]" style={{ color: 'var(--color-success)' }}>Saved</span>}
+      {saved && <span className="text-[10px]" style={{ color: 'var(--color-success)' }}>{desktopKeyStorage ? 'Saved. Restart the local backend to apply.' : 'Saved'}</span>}
       {error && <span className="text-[10px]" style={{ color: 'var(--color-error)' }}>{error}</span>}
     </div>
   );

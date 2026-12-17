@@ -13,7 +13,6 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
-from ultron.core.paths import get_config_dir
 from ultron.core.types import Message, Role, ToolCall
 from ultron.server.model_capabilities import is_embed_only_model
 from ultron.server.models import (
@@ -1284,86 +1283,13 @@ async def delete_model(model_name: str, request: Request):
     return {"status": "deleted", "model": model_name}
 
 
-@router.post("/v1/cloud/reload")
-async def reload_cloud_engine(request: Request):
-    """Hot-reload cloud API keys and (re-)initialize the cloud engine.
-
-    Called by the desktop app immediately after the user saves a cloud API
-    key so that cloud models become available without a full app restart.
-    """
-    import os
-
-    submitted_keys: dict[str, str] | None = None
-    try:
-        body = await request.json()
-        raw_keys = body.get("keys") if isinstance(body, dict) else None
-        if isinstance(raw_keys, dict):
-            submitted_keys = {
-                str(k): str(v)
-                for k, v in raw_keys.items()
-                if str(k).endswith("_API_KEY")
-            }
-    except Exception:
-        submitted_keys = None
-
-    if submitted_keys is not None:
-        for key, value in submitted_keys.items():
-            if value:
-                os.environ[key] = value
-            else:
-                os.environ.pop(key, None)
-    else:
-        # Compatibility fallback for non-desktop/manual configurations.
-        keys_path = get_config_dir() / "cloud-keys.env"
-        if keys_path.exists():
-            for raw_line in keys_path.read_text(encoding="utf-8").splitlines():
-                line = raw_line.strip()
-                if line and not line.startswith("#") and "=" in line:
-                    k, v = line.split("=", 1)
-                    val = v.strip()
-                    if (val.startswith('"') and val.endswith('"')) or (
-                        val.startswith("'") and val.endswith("'")
-                    ):
-                        if len(val) >= 2:
-                            val = val[1:-1]
-                    os.environ[k.strip()] = val
-
-    # Try to build a fresh CloudEngine.
-    try:
-        from ultron.engine.cloud import CloudEngine
-        from ultron.engine.multi import MultiEngine
-
-        cloud = CloudEngine()
-        if not cloud.health():
-            return {
-                "status": "no_cloud",
-                "message": "No cloud models available (check API keys)",
-            }
-    except Exception as exc:
-        return {"status": "error", "message": str(exc)}
-
-    # Locate the innermost engine, working through InstrumentedEngine layers.
-    outer = request.app.state.engine
-    inner = getattr(outer, "_inner", outer)
-
-    if isinstance(inner, MultiEngine):
-        # Replace or insert the cloud entry in the existing MultiEngine.
-        new_engines = [(k, e) for k, e in inner._engines if k != "cloud"]
-        new_engines.append(("cloud", cloud))
-        inner._engines = new_engines
-        inner._refresh_map()
-    else:
-        # Wrap the existing engine (which may be security-wrapped) with a new
-        # MultiEngine that includes the cloud engine.
-        engine_name = getattr(request.app.state, "engine_name", "local")
-        new_multi = MultiEngine([(engine_name, inner), ("cloud", cloud)])
-        if hasattr(outer, "_inner"):
-            outer._inner = new_multi
-        else:
-            request.app.state.engine = new_multi
-        request.app.state.engine_name = "multi"
-
-    return {"status": "ok", "message": "Cloud engine reloaded"}
+@router.post("/v1/cloud/reload", include_in_schema=False)
+async def reload_cloud_engine():
+    """Retired. Credentials are managed by the native desktop application."""
+    raise HTTPException(
+        status_code=410,
+        detail="Restart the local backend to apply desktop credential changes.",
+    )
 
 
 @router.get("/v1/savings")
