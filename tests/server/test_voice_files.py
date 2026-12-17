@@ -272,3 +272,100 @@ def test_session_stop_halts_batch_and_forgets_paths(batch, monkeypatch):
     assert "Session stopped after 1" in say("yes")[0]
     assert file.exists() != second.exists()
     assert not say("undo file batch")[1]
+
+
+@pytest.fixture
+def atlas(home):
+    say, file, _ = home
+    source = file.parent / "Atlas"
+    (source / "notes").mkdir(parents=True)
+    (source / "empty").mkdir()
+    (source / "notes" / "one.txt").write_bytes(b"version one")
+    (source / "two.md").write_text("original")
+    return say, source
+
+
+def test_versioned_folder_copy_and_separate_restore(atlas):
+    from datetime import date
+
+    say, source = atlas
+    command = "Hey Kim, back up folder Atlas in Documents"
+    preview, pending = say(command)
+    assert pending and "2 files" in preview
+    say("cancel")
+    store = source.parent / "KIM Backups"
+    assert not store.exists()
+    assert say(command)[1]
+    assert "Verified backup 1" in say("yes")[0]
+    (source / "two.md").write_text("edited")
+    assert say(command)[1]
+    assert "Verified backup 2" in say("yes")[0]
+    versions = say(f"list backups on {date.today().isoformat()}")[0]
+    assert versions.index("Backup 2") < versions.index("Backup 1")
+    assert "one.txt" in say("inspect backup 1")[0]
+    restore = source.parent / "Atlas restored 1"
+    assert say("restore backup 1")[1]
+    say("cancel")
+    assert not restore.exists()
+    assert say("restore backup 1")[1]
+    assert "Verified restored" in say("yes")[0]
+    assert (restore / "two.md").read_text() == "original"
+    assert (source / "two.md").read_text() == "edited"
+    assert (restore / "notes" / "one.txt").read_bytes() == b"version one"
+    assert (restore / "empty").is_dir()
+    assert not say("restore backup 1")[1]
+    assert "Atlas" not in str(ultron_safety.recent_actions())
+
+
+def test_backup_tamper_and_stale_preview(atlas):
+    say, source = atlas
+    command = "back up folder Atlas in Documents"
+    assert say(command)[1]
+    (source / "three.txt").write_text("new")
+    assert "changed" in say("yes")[0]
+    assert say(command)[1]
+    assert "Verified backup" in say("yes")[0]
+    backup = next((source.parent / "KIM Backups").iterdir())
+    (backup / "three.txt").write_text("modified")
+    assert say("restore backup 1")[1]
+    assert "verification failed" in say("yes")[0]
+    assert not (source.parent / "Atlas restored 1").exists()
+
+
+def test_backup_boundary_and_unsupported_entries(atlas):
+    say, source = atlas
+    for folder in ("../Other", "KIM Backups", "..", "C:", "NUL"):
+        assert not say(f"back up folder {folder} in Documents")[1]
+    (source / "credentials.txt").write_text("fixture")
+    assert not say("back up folder Atlas in Documents")[1]
+    assert not (source.parent / "KIM Backups").exists()
+
+
+def test_restore_destination_appearing_after_approval(atlas):
+    say, source = atlas
+    assert say("back up folder Atlas in Documents")[1]
+    assert "Verified backup 1" in say("yes")[0]
+    assert say("restore backup 1")[1]
+    restore = source.parent / "Atlas restored 1"
+    restore.mkdir()
+    (restore / "two.md").write_text("existing")
+    assert "Nothing copied" in say("yes")[0]
+    assert (restore / "two.md").read_text() == "existing"
+
+
+def test_backup_stop_before_copy_never_registers_a_version(atlas, monkeypatch):
+    from ultron.server import voice_backups
+
+    say, source = atlas
+    original = voice_backups._manifest
+
+    def interrupted(tree, stop):
+        result = original(tree, stop)
+        stop.set()
+        return result
+
+    monkeypatch.setattr(voice_backups, "_manifest", interrupted)
+    assert say("back up folder Atlas in Documents")[1]
+    say("yes")
+    assert "No matching" in say("list backups", "new")[0]
+    assert (source / "two.md").read_text() == "original"
