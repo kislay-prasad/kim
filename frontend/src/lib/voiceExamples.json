@@ -10,6 +10,11 @@
     "examples": ["What do you remember about me?", "Remember that I prefer working on Spanish", "Remember that I prefer 25 minute focus sessions", "Edit memory 1 to I prefer working on drawing", "Delete memory 1"]
   },
   {
+    "title": "Written meeting and call notes",
+    "hint": "Use authorized text or Markdown notes marked Summary, Decision or Action followed by a colon. Recording and transcription are off.",
+    "examples": ["Summarize meeting notes from file one", "Review call notes from file one", "List follow-ups for call notes from file one"]
+  },
+  {
     "title": "Learn a conversion",
     "hint": "Use a text file with three or more examples like seconds(2) -> 120 on separate lines. Saving creates an unsigned proposal only.",
     "examples": ["Find md files in Documents", "Learn a conversion from file one"]

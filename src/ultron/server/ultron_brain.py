@@ -623,6 +623,7 @@ def _approved(
             try:
                 if draft["action"] in {
                     "sentinel_mode",
+                    "local_files",
                     "check_email",
                     "social_draft",
                 } and not voice_modes.allows(conv, draft["action"]):
