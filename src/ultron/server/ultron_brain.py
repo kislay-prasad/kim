@@ -16,6 +16,7 @@ import logging
 import os
 import re
 import smtplib
+import threading
 import time
 import uuid
 from datetime import datetime
@@ -973,7 +974,56 @@ def reply_stream(conv: str, messages: list[dict[str, Any]], *, local_only: bool 
             yield item
 
 
+_TURN_LOCK = threading.Lock()
+_ACTIVE: dict[str, threading.Event] = {}
+_STOPPED: dict[str, float] = {}
+
+
+def _discard(conv: str) -> None:
+    _DRAFTS.pop(conv, None)
+    _FINAL.pop(conv, None)
+    voice_modes.clear(conv)
+
+
+def stop_session(conv: str) -> None:
+    """Retire the session, including a request still on its way to the server."""
+    with _TURN_LOCK:
+        if active := _ACTIVE.get(conv):
+            active.set()
+        _STOPPED[conv] = time.monotonic() + _APPROVAL_TTL
+        _discard(conv)
+
+
 def reply_events(conv: str, messages: list[dict[str, Any]], *, local_only: bool = True):
+    with _TURN_LOCK:
+        now = time.monotonic()
+        for key in [k for k, expiry in _STOPPED.items() if expiry <= now]:
+            _STOPPED.pop(key)
+        unavailable = conv in _ACTIVE or conv in _STOPPED
+        if not unavailable:
+            cancelled = _ACTIVE[conv] = threading.Event()
+    if unavailable:
+        yield "That conversation is busy or stopped. No new request was started."
+        return
+    try:
+        for item in _turn(conv, messages, local_only=local_only, cancelled=cancelled):
+            if cancelled.is_set():
+                return
+            yield item
+    finally:
+        with _TURN_LOCK:
+            if cancelled.is_set():
+                _discard(conv)
+            _ACTIVE.pop(conv, None)
+
+
+def _turn(
+    conv: str,
+    messages: list[dict[str, Any]],
+    *,
+    local_only: bool,
+    cancelled: threading.Event,
+):
     """Like reply_stream, but also yields small status dicts for the HUD orb.
 
     Text comes as str. Status comes as dicts:
@@ -998,11 +1048,15 @@ def reply_events(conv: str, messages: list[dict[str, Any]], *, local_only: bool 
             return
         draft = None
     if draft is not None:
+        if cancelled.is_set():
+            return
         done = _approved(conv, draft, last)
         if done is not None:
             yield done
             return
 
+    if cancelled.is_set():
+        return
     quick = _instant(conv, last)
     if quick is not None:
         yield quick
@@ -1034,6 +1088,8 @@ def reply_events(conv: str, messages: list[dict[str, Any]], *, local_only: bool 
     convo = [guard, *messages]
     yield {"type": "effort", "level": "easy", "round": 0}
     try:
+        if cancelled.is_set():
+            return
         live = None if mode else _prefetch(conv, last)
     except Exception:  # live data is a bonus; never block the answer
         logger.exception("ultron prefetch failed")
@@ -1048,15 +1104,20 @@ def reply_events(conv: str, messages: list[dict[str, Any]], *, local_only: bool 
                 + live,
             }
         )
-    nudged = shown = False
+    shown = False
     rounds = 0
     for _ in range(
         12
     ):  # bounded tool rounds (the model often does one click per round)
+        if cancelled.is_set():
+            return
         gen = _chat_stream(convo, mode) if mode else _chat_stream(convo)
         buf, live, muted = "", False, False
         while True:
             try:
+                if cancelled.is_set():
+                    gen.close()
+                    return
                 delta = next(gen)
             except StopIteration as stop:
                 msg = stop.value or {}
@@ -1093,20 +1154,6 @@ def reply_events(conv: str, messages: list[dict[str, Any]], *, local_only: bool 
             if not live and text and not text.startswith("<"):
                 yield (" " if shown else "") + text
                 shown = True
-            # The model sometimes only *announces* an action ("Let me open it")
-            # and stops. Tell it once to actually do it.
-            if not nudged and re.search(
-                r"\b(let me|i'?ll|i will|i'?m going to|i am going to)\b", text, re.I
-            ):
-                nudged = True
-                convo += [
-                    {"role": "assistant", "content": text},
-                    {
-                        "role": "user",
-                        "content": "Go ahead and do it now with your tools, then tell me the result.",
-                    },
-                ]
-                continue
             return
         convo.append(
             {
@@ -1128,6 +1175,8 @@ def reply_events(conv: str, messages: list[dict[str, Any]], *, local_only: bool 
             except json.JSONDecodeError:
                 args = {}
             yield {"type": "tool", "name": fn.get("name", ""), "phase": "start"}
+            if cancelled.is_set():
+                return
             result = _run_tool(conv, fn.get("name", ""), args, last)
             yield {"type": "tool", "name": fn.get("name", ""), "phase": "end"}
             logger.debug("Assistant tool finished: %s", fn.get("name"))
@@ -1240,6 +1289,17 @@ def ultron_apps(request: Request, day: str = "today") -> dict[str, Any]:
     from ultron.server import app_tracker
 
     return app_tracker.usage(day, 5)
+
+
+class _StopRequest(BaseModel):
+    conversation_id: str = Field(min_length=1, max_length=128)
+
+
+@ultron_router.post("/v1/ultron/stop")
+def ultron_stop(req: _StopRequest, request: Request) -> dict[str, bool]:
+    _check(request, json_body=True)
+    stop_session(req.conversation_id)
+    return {"stopped": True}
 
 
 @ultron_router.post("/v1/ultron/reply")

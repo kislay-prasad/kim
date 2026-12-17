@@ -367,6 +367,23 @@ class Brain:
         self.conversation_id = uuid.uuid4().hex
         self.history: list[dict] = []
 
+    def cancel(self) -> None:
+        previous = self.conversation_id
+        self.reset_session()
+
+        def notify():
+            try:
+                httpx.post(
+                    f"{API}/v1/ultron/stop",
+                    json={"conversation_id": previous},
+                    timeout=3,
+                    trust_env=False,
+                ).raise_for_status()
+            except httpx.HTTPError:
+                log.warning("Server cancellation could not be verified")
+
+        threading.Thread(target=notify, daemon=True).start()
+
     def ask(self, text: str, on_text=None) -> str:
         session = self.conversation_id
         history = self.history
@@ -571,6 +588,8 @@ class Ears:
                 frames = [*pre, *frames]
                 pre.clear()
                 if self.is_wake(wake, audio) and voice_id.is_owner(audio):
+                    if mouth.speaking:
+                        self.app.brain.cancel()
                     mouth.stop()
                     self.app.set_state("hearing")
                     self._hear(stream, stt, frames, noise, wake_word=True)
@@ -628,7 +647,7 @@ class Ears:
             return
         if _STOP.match(text):
             self.app.mouth.stop()
-            self.app.brain.reset_session()
+            self.app.brain.cancel()
             self.app.conversing = False
             return
         self.app.conversing = True
@@ -923,6 +942,7 @@ class UltronApp:
             save_settings(self.s)
             if key == "listening" and not self.s[key]:
                 self.mouth.stop()
+                self.brain.cancel()
 
         return fn
 
