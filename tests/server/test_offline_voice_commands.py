@@ -320,3 +320,29 @@ def test_every_guide_example_routes_without_a_model(monkeypatch):
                 )
                 assert answer and answer != voice_modes.DENIED, example
     assert len(seen) >= 40
+
+
+def test_appearance_requires_confirmation_and_rechecks_setting(
+    say, monkeypatch, tmp_path
+):
+    from ultron.server import sentinel_mode
+
+    path = tmp_path / "look.json"
+    monkeypatch.setattr(sentinel_mode, "_FILE", path)
+    monkeypatch.setattr(
+        ultron_brain, "_modules", lambda: (assistant_tools, sentinel_mode)
+    )
+    assert say("Hey Kim, switch to the offline face")[1]
+    say("cancel")
+    assert not path.exists()
+    assert say("change to humanoid")[1]
+    assert "offline face" in say("yes")[0]
+    assert sentinel_mode.look() == "humanoid"
+    assert say("back to the orb")[1]
+    sentinel_mode.set_look("orb")
+    assert "changed" in say("yes")[0]
+    assert say("show avatar")[1]
+    monkeypatch.setattr(ultron_brain.voice_modes, "allows", lambda *_: False)
+    assert say("yes")[0] == ultron_brain.voice_modes.DENIED
+    assert sentinel_mode.look() == "orb"
+    assert ultron_brain._instant("voice-test", "please draw a face") is None

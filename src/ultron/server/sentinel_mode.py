@@ -1,9 +1,4 @@
-"""Ultron's look: the orb, or the humanoid 3D hologram (Sentinel mode).
-
-The choice is saved here; the Ultron window reads it and draws the hologram in place of
-the orb. The desktop app reports its voice state so the hologram also reacts to
-wake-word conversations.
-"""
+"""Persist the shared offline face or orb preference after explicit selection."""
 
 from __future__ import annotations
 
@@ -19,7 +14,7 @@ TOOLS = [
         "function": {
             "name": "sentinel_mode",
             "description": (
-                "Switch Ultron's look between the humanoid 3D hologram (Sentinel "
+                "Ask to switch KIM between the offline face (Sentinel "
                 "mode; also called humanoid, human version, hologram, avatar) and "
                 "the usual orb. on=true shows the humanoid, on=false the orb."
             ),
@@ -58,7 +53,28 @@ def presence() -> dict[str, Any]:
     return {"state": _presence["state"] if fresh else "idle", "look": look()}
 
 
-def run(name: str, args: dict[str, Any], said: str) -> str:
-    on = args.get("on") is not False
-    set_look("humanoid" if on else "orb")
-    return "Switching to my humanoid form." if on else "Back to the orb."
+def run(name: str, args: dict[str, Any], said: str) -> str | dict[str, Any]:
+    if name != "sentinel_mode" or not isinstance(args.get("on"), bool):
+        return "Choose the offline face or the orb."
+    target = "humanoid" if args["on"] else "orb"
+    previous = look()
+    label = "offline face" if args["on"] else "orb"
+    if previous == target:
+        return f"Already using the {label}."
+    return {
+        "confirm": f"Switch to the {label} and save this choice? Say yes or cancel.",
+        "action": name,
+        "args": {"previous": previous, "target": target},
+    }
+
+
+def execute(action: str, args: dict[str, Any]) -> str:
+    target = args.get("target")
+    if action != "sentinel_mode" or target not in ("humanoid", "orb"):
+        return "Choose the offline face or the orb."
+    if look() != args.get("previous"):
+        return "Appearance changed. Ask again."
+    set_look(target)
+    if look() != target:
+        return "Could not verify the saved appearance."
+    return "Using the offline face." if target == "humanoid" else "Using the orb."

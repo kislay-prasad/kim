@@ -634,6 +634,10 @@ def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
             if mod is None:
                 return "That action is disabled."
             try:
+                if draft["action"] == "sentinel_mode" and not voice_modes.allows(
+                    conv, "sentinel_mode"
+                ):
+                    return voice_modes.DENIED
                 if flow := draft.get("workflow"):
                     if (
                         not desktop_control_enabled()
@@ -798,25 +802,6 @@ _INSTANT: list[tuple[re.Pattern[str], Any]] = [
         re.compile(r"lock (my |the )?(pc|computer|laptop|screen|system)", re.I),
         lambda m: ("lock_pc", {}),
     ),
-    (
-        # Any short request naming the humanoid look ("change to humanoid", "humanoid version please",
-        # "turn off sentinel", "back to the orb"); questions about it go to the model.
-        re.compile(
-            r"(?!.*\b(what|why|how|who|when|is|are|does|do|can|explain|tell me about)\b)"
-            r"(?=.*\b(sentinel|humanoid|hologram|human (form|version|mode|look|avatar)|orb)\b).{0,70}",
-            re.I,
-        ),
-        lambda m: (
-            "sentinel_mode",
-            {
-                "on": not re.search(
-                    r"\b(off|close|stop|exit|quit|leave|disable|deactivate|hide|back)\b|\borb\b",
-                    m.group(0),
-                    re.I,
-                )
-            },
-        ),
-    ),
 ]
 
 
@@ -834,10 +819,22 @@ _NUMBERS = dict(
 )
 
 
+_APPEARANCE = re.compile(
+    r"(?:(change to|switch to|show|use|enable|disable|hide|turn on|turn off|back to) )?"
+    r"(?:(?:the|your|my) )?(sentinel|humanoid|hologram|human (?:form|version|mode|look|avatar)"
+    r"|(?:offline |kim )?face|avatar|orb)(?: mode| version)?(?: please)?",
+    re.I,
+)
+
+
 def _personal_command(conv: str, text: str) -> str | None:
     """Handle common requests locally through the existing tool and approval path."""
     args: dict[str, Any] = {}
-    if re.fullmatch(
+    if choice := _APPEARANCE.fullmatch(text):
+        name = "sentinel_mode"
+        disable = (choice[1] or "").lower() in {"disable", "hide", "turn off"}
+        args = {"on": (choice[2].lower() != "orb") != disable}
+    elif re.fullmatch(
         r"(?:check|diagnose) (?:my )?(?:internet|wi[ -]?fi|network)(?: connection)?"
         r"|(?:am i online|why is (?:my |the )?(?:internet|wi[ -]?fi) (?:slow|down|not working))",
         text,
@@ -948,6 +945,7 @@ def _personal_command(conv: str, text: str) -> str | None:
     if conv in _DRAFTS:
         return _announce(_DRAFTS[conv])
     if name in {
+        "sentinel_mode",
         "set_reminder",
         "cancel_reminder",
         "remember",
