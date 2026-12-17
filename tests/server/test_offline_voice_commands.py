@@ -531,3 +531,34 @@ def test_email_delivery_error_does_not_leak_or_retry(say, smtp, caplog):
     assert "private failure" not in result + caplog.text
     assert "voice-test" not in ultron_brain._DRAFTS
     smtp.assert_called_once()
+
+
+def test_legacy_channel_cannot_confirm_local_or_claim_pairing(say, monkeypatch):
+    from unittest.mock import Mock
+
+    from ultron.agents._stubs import AgentContext
+    from ultron.agents.ultron import UltronAgent
+
+    assert say("Remember that I like paper maps")[1]
+    engine = Mock()
+    agent = UltronAgent(engine, "unused")
+    context = AgentContext(metadata={"paired": True, "conversation_id": "voice-test"})
+    for text in ("yes", "send", "list reminders", "private remote content"):
+        response = agent.run(text, context, approved=True)
+        assert response.metadata["denied"] and not response.tool_results
+        assert "disabled" in response.content
+    assert not engine.mock_calls
+    assert "voice-test" in ultron_brain._DRAFTS
+    assert assistant_tools.memory_facts() == []
+    rows = [row for row in ultron_safety.recent_actions() if row["channel"] == "remote"]
+    assert len(rows) == 4
+    assert all(row["args"] == "{}" and row["result"] == "Denied" for row in rows)
+    assert "private remote content" not in str(rows)
+    monkeypatch.setattr(ultron_safety, "log_action", Mock(side_effect=OSError))
+    assert agent.run("yes").metadata["denied"]
+
+
+def test_remote_status_and_enable_requests_are_local_and_closed(say):
+    for cmd in ("Is remote access enabled?", "Turn on remote companion"):
+        response, pending = say(cmd)
+        assert "disabled" in response and not pending
