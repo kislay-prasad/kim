@@ -205,3 +205,19 @@ def test_sdist_omits_desktop_binaries_and_rebuilds_runtime_wheel(tmp_path) -> No
                     assert f"{destination}/{path.relative_to(project / source)}" in (
                         wheel_files
                     )
+
+
+def test_kim_backend_contract_and_source_isolation() -> None:
+    desktop = DESKTOP_LIB_RS.read_text(encoding="utf-8")
+    installer = WINDOWS_INSTALL_PS1.read_text(encoding="utf-8")
+    assert (ROOT / "KIM_BACKEND").read_text().strip() == "kim-desktop-v1"
+    assert 'include_str!("../../../KIM_BACKEND")' in desktop
+    assert "let Some(project_root) = find_project_root() else" in desktop
+    assert "find_project_root().ok_or_else" in desktop
+    assert 'resolve_bin("git")' not in desktop
+    assert "codeWithNitish01/OpenUltron.git" not in desktop + installer
+    assert "https://github.com/kislay-prasad/kim.git" in installer
+    assert installer.index("$origin -cne $repoUrl") < installer.index("pull --ff-only")
+    assert installer.index("'kim-desktop-v1'") < installer.index("& $uvExe sync")
+    assert "--extra server --locked" in installer
+    assert "uv run --no-sync --project" in installer
