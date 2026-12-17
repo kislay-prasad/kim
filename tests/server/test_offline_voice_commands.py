@@ -625,7 +625,7 @@ def test_guide_reaches_intended_action_with_wake_word(monkeypatch):
             "set_brightness",
             "lock_pc",
         ],
-        "Screen and clipboard": ["read_screen"] * 3 + ["read_clipboard"],
+        "Screen and clipboard": ["read_screen"] * 4 + ["read_clipboard"],
         "Activity recall": "local_activity",
         "Local calendar": "local_calendar",
         "Folder backups": "local_backup",

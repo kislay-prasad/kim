@@ -211,3 +211,74 @@ def test_competing_chat_prevents_capture_and_requires_fresh_approval(screen):
     assert say("yes") == ("ready", False)
     image.assert_called_once()
     assert post.call_args.kwargs["json"]["keep_alive"] == 0
+
+
+@pytest.mark.parametrize("side", ["left", "right", "top", "bottom"])
+@pytest.mark.parametrize("language", ["English", "Tamil"])
+def test_approved_window_translation(screen, monkeypatch, side, language):
+    pytest.importorskip("PIL")
+    from PIL import Image, ImageGrab
+
+    say, desktop, factory, post = screen
+    active = MagicMock(return_value=(62, 73))
+    monkeypatch.setattr(private_screen.voice_highlight, "_active", active)
+    window = Image.new("RGB", (101, 81), "black")
+    box = {
+        "left": (0, 0, 50, 81),
+        "right": (51, 0, 101, 81),
+        "top": (0, 0, 101, 40),
+        "bottom": (0, 41, 101, 81),
+    }[side]
+    window.paste("white", box)
+    grab = MagicMock(return_value=window)
+    monkeypatch.setattr(ImageGrab, "grab", grab)
+    command = f"Hey Kim, translate the {side} half of this window into {language}."
+    preview, pending = say(command)
+    assert pending and f"{side} half into {language}" in preview
+    say("cancel")
+    grab.assert_not_called()
+    factory.assert_not_called()
+    assert say(command)[1]
+    post.return_value.json.side_effect = [
+        {"capabilities": ["vision"]},
+        {"message": {"content": "Line one\nLine two"}},
+    ]
+    assert say("yes") == ("Line one\nLine two", False)
+    desktop.assert_not_called()
+    grab.assert_called_once_with(window=62)
+    msg = post.call_args.kwargs["json"]["messages"][-1]
+    assert language in msg["content"]
+    with Image.open(io.BytesIO(base64.b64decode(msg["images"][0]))) as crop:
+        assert crop.size == (box[2] - box[0], box[3] - box[1])
+        assert crop.getextrema() == ((255, 255),) * 3
+
+
+@pytest.mark.parametrize("failure", ["before", "during", "unsupported", "remote"])
+def test_window_capture_fails_closed(screen, monkeypatch, failure):
+    pytest.importorskip("PIL")
+    from PIL import Image, ImageGrab
+
+    say, desktop, _, post = screen
+    target = (62, 73)
+    active = MagicMock(
+        side_effect=[target, (62, 74) if failure == "before" else target, (63, 73)]
+    )
+    monkeypatch.setattr(private_screen.voice_highlight, "_active", active)
+    grab = MagicMock(return_value=Image.new("RGB", (64, 64)))
+    if failure == "unsupported":
+        grab.side_effect = TypeError("private")
+    monkeypatch.setattr(ImageGrab, "grab", grab)
+    assert say("Translate top half of my active window to English")[1]
+    metadata = {"capabilities": ["vision"]}
+    if failure == "remote":
+        metadata["remote_model"] = "remote"
+    post.return_value.json.return_value = metadata
+    text, pending = say("yes")
+    assert not pending and "private" not in text
+    assert "No screen" in text or "capture unavailable" in text
+    assert post.call_count == 1 and post.call_args.args[0].endswith("/api/show")
+    desktop.assert_not_called()
+    if failure in ("before", "remote"):
+        grab.assert_not_called()
+    else:
+        grab.assert_called_once_with(window=62)
