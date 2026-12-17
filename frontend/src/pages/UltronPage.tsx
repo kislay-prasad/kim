@@ -1,3 +1,5 @@
+import { KimFace } from '../components/KimFace';
+import { avatarPose } from '../lib/avatarPose';
 import { VoiceGuide } from '../components/VoiceGuide';
 import { VoiceProjects } from '../components/VoiceProjects';
 import { SavedMemories } from '../components/SavedMemories';
@@ -256,32 +258,23 @@ export function UltronPage() {
   };
 
   // The humanoid follows this window's voice, or the desktop app's wake-word voice when this window is idle.
-  // It runs from the other local host name, so the browser gives it its own process: its heavy start-up
-  // and rendering never stall this window.
-  const humanoidRef = useRef<HTMLIFrameElement>(null);
-  const humanoidOrigin = `${location.protocol}//${location.hostname === 'localhost' ? '127.0.0.1' : 'localhost'}:${location.port}`;
+  const faceRef = useRef<SVGSVGElement>(null);
+  const desktopPhase = useRef<Phase>('idle');
   useEffect(() => {
     if (look !== 'humanoid') return;
-    const DESKTOP: Record<string, string> = { hearing: 'listening', follow: 'listening', thinking: 'thinking', speaking: 'speaking' };
-    let desktop = 'idle';
-    let sent = '';
-    const push = (force = false) => {
-      const p = phaseRef.current;
-      const state = p !== 'idle' ? p : desktop;
-      if (state !== sent || force) {
-        sent = state;
-        humanoidRef.current?.contentWindow?.postMessage({ state }, '*'); // sandboxed: no origin to name; it only carries a state
-      }
-    };
-    const fast = setInterval(push, 150);
+    const states = new Map<string, Phase>([
+      ['hearing', 'listening'], ['follow', 'listening'], ['thinking', 'thinking'], ['speaking', 'speaking'],
+    ]);
+    let active = true;
     const slow = setInterval(() => {
+      if (document.hidden || phaseRef.current !== 'idle') return;
       voiceFetch('/v1/ultron/presence', { headers: authHeaders() })
         .then((r) => (r.ok ? r.json() : null))
-        .then((d) => { desktop = DESKTOP[d?.state] ?? 'idle'; push(true); })
-        .catch(() => undefined);
+        .then((d) => { if (active) desktopPhase.current = states.get(d?.state) ?? 'idle'; })
+        .catch(() => { if (active) desktopPhase.current = 'idle'; });
     }, 700);
-    return () => { clearInterval(fast); clearInterval(slow); };
-  }, [look, humanoidOrigin]);
+    return () => { active = false; clearInterval(slow); desktopPhase.current = 'idle'; };
+  }, [look]);
   // Which side panels are folded away, remembered between visits.
   const [folded, setFolded] = useState<Record<string, boolean>>(() => {
     try { return JSON.parse(localStorage.getItem('ultron.folded') || '{}'); } catch { return {}; }
@@ -860,9 +853,20 @@ export function UltronPage() {
       }
 
       // Browser voices expose no audio stream, so animate a synthetic level.
-      const speakingLevel = outAnalyserRef.current && sourceRef.current
-        ? rms(outAnalyserRef.current) * 4
+      const playback = p === 'speaking' && sourceRef.current ? outAnalyserRef.current : null;
+      const speakingLevel = playback
+        ? rms(playback) * 4
         : 0.35 + 0.25 * Math.sin(t / 90) * Math.sin(t / 233);
+      if (lookRef.current === 'humanoid') {
+        const face = faceRef.current;
+        if (face && !document.hidden) {
+          // rms() just filled buf from playback. Never pass microphone samples.
+          const pose = avatarPose(p, desktopPhase.current, playback ? buf : null);
+          if (face.dataset.state !== pose.state) face.dataset.state = pose.state;
+          if (face.dataset.mouth !== pose.mouth) face.dataset.mouth = pose.mouth;
+        }
+        return;
+      }
       const target = p === 'speaking' ? speakingLevel : p === 'listening' ? micLevel * 6 : 0;
       levelRef.current += (Math.min(target, 1) - levelRef.current) * 0.25;
       const lvl = levelRef.current;
@@ -873,7 +877,7 @@ export function UltronPage() {
         canvas.width = canvas.height = Math.round(size * dpr);
       }
 
-      if (orb && !orb.contextLost && lookRef.current !== 'humanoid') {
+      if (orb && !orb.contextLost) {
         const o = orbRef.current;
         const tour = orbDemo ? demoFrame(t / 1000) : null;
         const state = tour?.state ?? resolveOrbState({ phase: p, effort: o.effort, tools: o.tools, wakeAt: o.wakeAt, doneAt: o.doneAt, errorAt: o.errorAt, now: t });
@@ -937,9 +941,7 @@ export function UltronPage() {
     <div className={`jv jv-${phase} jv-look-${look}`} style={{ '--acc': accent } as React.CSSProperties}>
       {look === 'humanoid' && (
         <div className="jv-humanoid" aria-hidden>
-          <iframe ref={humanoidRef} src={`${humanoidOrigin}/sentinel/index.html`} title="Ultron humanoid" tabIndex={-1}
-            // its own opaque origin: code it loads from the CDN can never call Ultron's API
-            sandbox="allow-scripts" />
+          <KimFace ref={faceRef} />
         </div>
       )}
       <style>{CSS}</style>
@@ -1134,7 +1136,7 @@ export function UltronPage() {
               Look
               <select value={look} onChange={(e) => setLook(e.target.value as Look)}>
                 <option value="orb">Orb</option>
-                <option value="humanoid">Humanoid (Sentinel hologram, full screen)</option>
+                <option value="humanoid">KIM face (offline, reacts to Kokoro playback)</option>
               </select>
             </label>
 
@@ -1318,7 +1320,7 @@ const CSS = `
 .jv-rings g{transform-origin:200px 200px;will-change:transform}
 .jv-canvas{position:absolute;inset:0;width:100%;height:100%}
 .jv-humanoid{position:absolute;inset:0;z-index:0;pointer-events:none}
-.jv-humanoid iframe{width:100%;height:100%;border:0;display:block}
+.jv-humanoid .kim-face{position:absolute;top:45%;left:50%;transform:translate(-50%,-50%);height:min(60%,55vw);width:min(45%,480px);color:var(--acc)}
 .jv-look-humanoid .jv-grid{display:none}
 .jv-look-humanoid .jv-core{display:none}
 .jv-look-humanoid .jv-stage{grid-template-columns:minmax(220px,300px) 1fr minmax(220px,300px)}
