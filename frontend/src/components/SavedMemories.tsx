@@ -1,3 +1,4 @@
+import { voiceFetch } from '../lib/localVoice';
 import { useState } from 'react';
 import { authHeaders } from '../lib/api';
 
@@ -9,7 +10,7 @@ export function SavedMemories({ prepare }: { prepare: (text: string) => void }) 
   const load = async () => {
     setStatus('Reading local memories…');
     try {
-      const response = await fetch('/v1/ultron/memories', { headers: authHeaders(), cache: 'no-store' });
+      const response = await voiceFetch('/v1/ultron/memories', { headers: authHeaders(), cache: 'no-store' });
       if (!response.ok) throw new Error();
       const data = await response.json();
       setItems(data.memories);

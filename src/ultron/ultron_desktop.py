@@ -10,8 +10,7 @@ Privacy by design:
   after "Ultron" is sent, as text, to the Ultron server on 127.0.0.1.
 - After a reply Ultron listens for a follow-up for a few seconds only, so
   nearby conversation isn't transcribed and sent to the cloud.
-- "Private voice" in the tray speaks with the offline Windows voice, so reply
-  text isn't sent to Microsoft's online neural voice either.
+- The tray speaks through the local Windows speech engine.
 - The mic pauses while the HUD page is listening (no double answers), and
   "Listening" in the tray turns it off completely.
 """
@@ -56,9 +55,7 @@ log = logging.getLogger("ultron.desktop")
 
 _DEFAULTS = {
     "listening": True,
-    "private_voice": False,
     "mic": "",
-    "voice": "",  # "" = Ultron voice
     "wake_threshold": 0.5,
     "follow_up_s": 8,
     "pause_s": 1.1,
@@ -84,8 +81,8 @@ _VIRTUAL = re.compile(
 def load_settings() -> dict:
     try:
         s = {**_DEFAULTS, **json.loads(SETTINGS.read_text(encoding="utf-8"))}
-        if s["voice"] == "en-GB-RyanNeural":  # the old Ultron voice -> Ultron's
-            s["voice"] = ""
+        s.pop("private_voice", None)
+        s.pop("voice", None)
         return s
     except (OSError, ValueError):
         return dict(_DEFAULTS)
@@ -281,17 +278,11 @@ class Mouth:
     def __init__(self, settings: dict):
         self.s = settings
         self.q: queue.Queue[tuple[int, str]] = queue.Queue()
-        # Sentences are synthesized one ahead of playback, so there's no gap between them.
-        self.ready: queue.Queue[tuple[int, str, object]] = queue.Queue()
         self.gen = 0
         self.busy = False
         self.last_spoke = 0.0
         self.said: collections.deque = collections.deque(maxlen=8)  # (time, sentence)
         self._sapi = None
-        from ultron import ultron_voice
-
-        ultron_voice.warm()  # so the first reply isn't held up by scipy's import
-        threading.Thread(target=self._synth, daemon=True, name="ultron-voice").start()
         threading.Thread(target=self._loop, daemon=True, name="ultron-mouth").start()
 
     def say(self, text: str) -> None:
@@ -315,12 +306,7 @@ class Mouth:
 
     @property
     def speaking(self) -> bool:
-        return self.busy or not self.q.empty() or not self.ready.empty()
-
-    def _edge(self, text: str) -> np.ndarray | None:
-        from ultron import ultron_voice
-
-        return ultron_voice.synth(text, self.s.get("voice") or None)
+        return self.busy or not self.q.empty()
 
     def _local(self, text: str, gen: int) -> None:
         import comtypes.client
@@ -331,41 +317,19 @@ class Mouth:
         while gen == self.gen and not self._sapi.WaitUntilDone(100):
             pass
 
-    def _synth(self) -> None:
-        while True:
-            gen, text = self.q.get()
-            if gen != self.gen:
-                continue
-            audio = None
-            if not self.s["private_voice"]:
-                try:
-                    audio = self._edge(text)
-                except Exception as exc:
-                    log.warning(
-                        "Online voice failed (%s); using the offline voice",
-                        type(exc).__name__,
-                    )
-            self.ready.put((gen, text, audio))
-
     def _loop(self) -> None:
         import comtypes
-        import sounddevice as sd
 
         comtypes.CoInitialize()
         while True:
-            gen, text, audio = self.ready.get()
+            gen, text = self.q.get()
             if gen != self.gen:
                 continue
             self.busy = True
             self.said.append((time.time(), text))
             try:
                 if gen == self.gen:
-                    if audio is not None:
-                        with AUDIO_LOCK:
-                            sd.play(*audio)
-                            sd.wait()
-                    else:
-                        self._local(text, gen)
+                    self._local(text, gen)
             except Exception:
                 log.warning("Speaking failed", exc_info=True)
             finally:
@@ -984,21 +948,16 @@ class UltronApp:
             for n in list_mics()
         ]
         return pystray.Menu(
-            Item("Open Ultron", lambda *_: open_hud(), default=True),
+            Item("Open KIM", lambda *_: open_hud(), default=True),
             Item(
                 "Floating widget",
                 lambda *_: self.toggle_widget(),
                 checked=lambda _i: self.s.get("widget", True),
             ),
             Item(
-                'Listening ("Ultron")',
+                'Listening ("Hey Kim")',
                 self._toggle("listening"),
                 checked=lambda _i: self.s["listening"],
-            ),
-            Item(
-                "Private voice (offline, robotic)",
-                self._toggle("private_voice"),
-                checked=lambda _i: self.s["private_voice"],
             ),
             Item("Microphone", pystray.Menu(*mics)),
             Item(

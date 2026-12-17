@@ -7,7 +7,7 @@ other people) are ignored.
 
 Model: WeSpeaker ResNet34 trained on VoxCeleb (CC BY 4.0), run with onnxruntime.
 Input is 80-band Kaldi-style log-mel filterbanks, computed here with numpy.
-Without the model or a voiceprint, everyone is let through (the feature is off).
+Before enrollment the feature is off. Once enrolled, missing models deny a match.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ PRINT = DIR / "owner.npy"
 # Owner scored 0.36-0.54 live (enrolled in the window, heard by the desktop mic);
 # other voices ~0.1. ponytail: one global threshold; tune with ULTRON_VOICE_ID.
 THRESHOLD = float(os.environ.get("ULTRON_VOICE_ID", "0.3"))
-MIN_SECONDS = 0.8  # shorter clips ("yes", "stop") can't be judged: let them through
+MIN_SECONDS = 0.8
 SR = 16000
 # Read-aloud lines for learning a voice, like phone assistants use.
 LINES = [
@@ -144,12 +144,12 @@ def score(audio: np.ndarray) -> float | None:
 
 
 def is_owner(audio: np.ndarray) -> bool:
-    """True unless voice ID is on and this clearly isn't the owner speaking."""
-    try:
-        s = score(audio)
-    except Exception as exc:  # a broken model must never make Ultron deaf
-        log.warning("Voice ID failed: %s", exc)
+    """An enrolled voice requires a positive match, including on short phrases."""
+    if not PRINT.exists():
         return True
-    if s is not None:
-        log.info("Voice ID score %.2f (threshold %.2f)", s, THRESHOLD)
-    return s is None or s >= THRESHOLD
+    try:
+        result = score(audio)
+    except Exception as exc:
+        log.warning("Voice check failed (%s)", type(exc).__name__)
+        return False
+    return result is not None and result >= THRESHOLD

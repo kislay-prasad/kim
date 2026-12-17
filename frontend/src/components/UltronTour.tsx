@@ -1,3 +1,4 @@
+import { voiceFetch } from '../lib/localVoice';
 import { useEffect, useRef, useState } from 'react';
 import { Check, Mic, Square } from 'lucide-react';
 import { authHeaders } from '../lib/api';
@@ -11,20 +12,19 @@ type Voice = { lines: string[]; enrolled: boolean } | null;
 
 // What Ultron can do, grouped, with something to say for each (matches its tools).
 const SKILLS: Array<[string, string, string]> = [
-  ['Everyday', 'Weather, web search, news, reminders, your Google Calendar, a morning brief', '“Ultron, remind me at 6 to call mom”'],
-  ['Mail', 'Reads your unread Gmail and drafts replies; nothing is sent until you say yes', '“Ultron, any new email?”'],
-  ['Your PC', 'Opens and closes apps and sites, finds and moves files, music and volume, brightness, lock, sleep, startup apps, clean temp files', '“Ultron, open Spotify and turn the volume up”'],
-  ['Screen and browser', 'Reads what is on your screen, drives a browser (open, click, type, read pages)', '“Ultron, what is on my screen?”'],
-  ['Memory', 'Remembers facts you tell it, recalls or forgets them', '“Ultron, remember I live in Pune”'],
-  ['Security', 'Bug-bounty recon on programs you are authorized for, with findings and a report', '“Ultron, start a bug bounty on example.com”'],
-  ['Your voice', 'Answers only your voice once it has learned it. Reset it any time in Settings', '“Ultron, learn my voice” · “forget my voice”'],
+  ['Reminders', 'Review the time before confirming', '“Hey Kim, remind me in ten minutes to stretch”'],
+  ['Your PC', 'Check current CPU, memory and disk usage', '“Hey Kim, check my laptop health”'],
+  ['Memory', 'Save a fact after confirmation and review it in Settings', '“Hey Kim, remember that I live in Pune”'],
+  ['Goals', 'Track your progress and next steps', '“Hey Kim, add a goal to learn Spanish”'],
+  ['Voice modes', 'Change the tone and available tools for this session', '“Hey Kim, switch to secretary mode”'],
+  ['Morning brief', 'Hear your upcoming reminders and active goals', '“Hey Kim, read my morning brief”'],
 ];
 
 export function UltronTour({ start, onClose }: { start: number; onClose: () => void }) {
   const [step, setStep] = useState(start);
   const [voice, setVoice] = useState<Voice>(null);
   useEffect(() => {
-    fetch('/v1/ultron/voice', { headers: authHeaders() })
+    voiceFetch('/v1/ultron/voice', { headers: authHeaders() })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => d && setVoice(d))
       .catch(() => undefined);
@@ -43,20 +43,20 @@ export function UltronTour({ start, onClose }: { start: number; onClose: () => v
         <small className="jv-tour-count">Step {step + 1} of {steps.length} · {steps[step]}</small>
         {step === 0 && (
           <>
-            <h2>I'm Ultron</h2>
-            <p>Your assistant on this PC. I answer questions, run your PC, read your mail, set reminders and check on your system, all by voice.</p>
-            <p>This quick setup shows you around and learns your voice, so I only take orders from you. It takes about a minute.</p>
+            <h2>I'm KIM</h2>
+            <p>Use local commands for reminders, goals and system health. Chat with Ollama on this PC or choose Gemini in Settings to send chat text to Google.</p>
+            <p>Whisper processes speech locally. You can save a voiceprint on this PC to help filter out other speakers. Voice matching can make mistakes.</p>
           </>
         )}
         {step === 1 && (
           <>
             <h2>Talking to me</h2>
             <ul>
-              <li>Start with <b>“Ultron”</b>, then ask. For a minute after I answer, just keep talking.</li>
+              <li>Start with <b>“Hey Kim”</b>, then ask. For 30 seconds after I answer, just keep talking.</li>
               <li>Press <kbd>Space</kbd> or click the orb to turn listening on and off.</li>
-              <li>Talk over me, or say <b>“stop”</b>, to cut me off.</li>
+              <li>Press Space during a reply to interrupt it.</li>
               <li>Prefer typing? Use the box at the bottom.</li>
-              <li>Anything that sends, deletes, pays or posts waits for your <b>“yes”</b>.</li>
+              <li>Review each proposed change before saying <b>“yes”</b> or <b>“cancel”</b>.</li>
             </ul>
           </>
         )}
@@ -90,9 +90,9 @@ export function UltronTour({ start, onClose }: { start: number; onClose: () => v
             <h2>You're set</h2>
             <p>Try saying:</p>
             <ul>
-              <li>“Ultron, what's the weather?”</li>
-              <li>“Ultron, what's on my screen?”</li>
-              <li>“Ultron, remind me in ten minutes to stretch.”</li>
+              <li>“Hey Kim, what time is it?”</li>
+              <li>“Hey Kim, what can you do offline?”</li>
+              <li>“Hey Kim, remind me in ten minutes to stretch.”</li>
             </ul>
             <p>Press <kbd>Space</kbd> to start listening.</p>
           </>
@@ -157,23 +157,26 @@ function VoiceSetup({ voice, setVoice }: { voice: Voice; setVoice: (v: Voice) =>
   };
 
   const save = async () => {
+    if (!window.confirm(enrolled ? 'Replace your saved voiceprint on this PC?' : 'Save your voiceprint on this PC?')) return;
     const form = new FormData();
     clips.forEach((c, i) => c && form.append(`clip${i}`, c.blob, `clip${i}.webm`));
     setStatus('Learning your voice…');
     try {
-      const r = await fetch('/v1/ultron/voice', { method: 'POST', headers: authHeaders(), body: form });
+      const r = await voiceFetch('/v1/ultron/voice', { method: 'POST', headers: authHeaders(), body: form });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.detail || `error ${r.status}`);
       setEnrolled(true);
       setClips([null, null, null]);
-      setStatus('Done. From now on I only take orders from your voice.');
+      setStatus('Voiceprint saved. KIM will check incoming speech against it.');
     } catch (e) {
       setStatus(`Couldn't save it: ${(e as Error).message}`);
     }
   };
 
   const forget = async () => {
-    await fetch('/v1/ultron/voice', { method: 'DELETE', headers: authHeaders() }).catch(() => undefined);
+    if (!window.confirm('Delete your voiceprint? KIM will accept speech from any speaker.')) return;
+    const response = await voiceFetch('/v1/ultron/voice', { method: 'DELETE', headers: authHeaders() }).catch(() => null);
+    if (!response?.ok) return setStatus('Could not reset your voiceprint.');
     setEnrolled(false);
     setStatus('Forgotten. I answer any voice until you record again.');
   };

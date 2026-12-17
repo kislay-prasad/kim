@@ -382,3 +382,43 @@ def test_voice_id_not_reused_across_backends(mock_tts_backend):
 
     # Backend is mock_tts, not the configured kokoro, so bm_george must not leak.
     assert mock_tts_backend.synthesize.call_args.kwargs["voice_id"] != "bm_george"
+
+
+def test_local_hud_refuses_non_whisper(client, mock_speech_backend):
+    files = {"file": ("test.wav", b"audio", "audio/wav")}
+    url = "/v1/speech/transcribe?local_only=true"
+    assert client.post(url, files=files).status_code == 503
+    mock_speech_backend.transcribe.assert_not_called()
+    mock_speech_backend.backend_id = "faster-whisper"
+    assert client.post(url, files=files).json()["text"] == "Hello world"
+
+
+def test_local_hud_refuses_cloud_fallback(client, monkeypatch):
+    from ultron.speech import _tts_discovery as discovery
+
+    other = MagicMock(backend_id="other")
+    discover = MagicMock(return_value=other)
+    monkeypatch.setattr(discovery, "get_tts_backend", discover)
+    response = client.post(
+        "/v1/speech/synthesize?local_only=true", json={"text": "Hello"}
+    )
+    assert response.status_code == 503
+    discover.assert_called_once_with(
+        "kokoro", attempted=set(discovery.TTS_BACKEND_ORDER) - {"kokoro"}
+    )
+    other.synthesize.assert_not_called()
+
+
+def test_enrolled_but_no_model_denies_before_transcription(
+    client, mock_speech_backend, tmp_path, monkeypatch
+):
+    from ultron import voice_id
+
+    monkeypatch.setattr(voice_id, "PRINT", tmp_path / "owner.npy")
+    voice_id.PRINT.touch()
+    monkeypatch.setattr(voice_id, "MODEL", tmp_path / "missing.onnx")
+    result = client.post(
+        "/v1/speech/transcribe", files={"file": ("test.wav", b"audio", "audio/wav")}
+    )
+    assert result.json()["ignored"]
+    mock_speech_backend.transcribe.assert_not_called()

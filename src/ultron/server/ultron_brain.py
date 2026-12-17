@@ -1289,20 +1289,9 @@ class _SpeakRequest(BaseModel):
 
 @ultron_router.post("/v1/ultron/speak")
 def ultron_speak(req: _SpeakRequest, request: Request) -> Response:
-    """Ultron's voice for the HUD: Edge neural voice + metallic effect, as WAV."""
+    """Retired online voice route. Never transmit speech to an online TTS service."""
     _check(request, json_body=True)
-    from ultron import ultron_voice
-
-    try:
-        audio, sr = ultron_voice.synth(req.text)
-    except Exception as exc:
-        logger.warning("Ultron voice failed: %s", type(exc).__name__)
-        raise HTTPException(status_code=503, detail="voice unavailable") from exc
-    return Response(
-        ultron_voice.wav_bytes(audio, sr),
-        media_type="audio/wav",
-        headers={"Cache-Control": "no-store"},
-    )
+    raise HTTPException(status_code=410, detail="Select a local voice in Settings.")
 
 
 @ultron_router.get("/v1/ultron/actions")
@@ -1383,7 +1372,7 @@ async def ultron_voice_check(request: Request, rate: int = 16000) -> dict[str, A
     from ultron import voice_id
 
     if not voice_id.active():
-        return {"owner": True, "score": None}
+        return {"owner": not voice_id.PRINT.exists(), "score": None}
     if not 8000 <= rate <= 96000:
         raise HTTPException(
             status_code=400, detail="Sample rate must be between 8000 and 96000 Hz"
@@ -1409,15 +1398,17 @@ async def ultron_voice_check(request: Request, rate: int = 16000) -> dict[str, A
         body.extend(chunk)
 
     pcm = np.frombuffer(bytes(body[: len(body) // 2 * 2]), np.int16).astype(np.float32)
+    if not pcm.size:
+        return {"owner": False, "score": None}
     clip = np.interp(  # resample to 16 kHz
         np.arange(0, len(pcm), rate / voice_id.SR), np.arange(len(pcm)), pcm / 32768
     ).astype(np.float32)
     try:
         score = await asyncio.to_thread(voice_id.score, clip)
-    except Exception:  # a broken model must never make Ultron deaf
+    except Exception:
         logger.warning("Voice check failed", exc_info=True)
         score = None
-    owner = score is None or score >= voice_id.THRESHOLD
+    owner = score is not None and score >= voice_id.THRESHOLD
     return {"owner": owner, "score": score}
 
 
