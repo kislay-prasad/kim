@@ -102,3 +102,60 @@ def test_local_only_uses_command_then_loopback_ollama(say, monkeypatch):
         monkeypatch.setattr(ultron_brain, "LOCAL_URL", "https://example.invalid")
         assert "on this computer" in send("tell me another story")
         assert calls == ["tell me a story"]
+
+
+def test_slow_laptop_reports_evidence_without_logging_processes(say, monkeypatch):
+    from types import SimpleNamespace
+
+    from ultron.server import voice_health
+
+    sample = {
+        "cpu_pct": 14,
+        "ram_used_pct": 96,
+        "disk_c_free_gb": 2,
+        "top_apps_by_memory": [{"app": "PrivateAppName"}],
+    }
+    monkeypatch.setattr(pc_control, "run", lambda *_: sample)
+    monkeypatch.setattr(voice_health, "gpu_sample", lambda: (92, 95))
+    monkeypatch.setattr(
+        voice_health.psutil,
+        "sensors_battery",
+        lambda: SimpleNamespace(percent=78, power_plugged=False),
+    )
+    answer, pending = say("Hey Kim, why is my laptop slow?")
+    assert not pending
+    assert "High CPU" not in answer
+    assert "High memory" in answer and "Low free space" in answer
+    assert "High GPU" in answer and "Video memory nearly full" in answer
+    assert "Battery 78 percent, on battery" in answer
+    assert "PrivateAppName" not in answer + str(ultron_safety.recent_actions())
+
+
+def test_slow_laptop_does_not_guess_at_missing_metrics(say, monkeypatch):
+    from ultron.server import voice_health
+
+    sample = {"cpu_pct": 25, "ram_used_pct": 58, "disk_c_free_gb": 120}
+    monkeypatch.setattr(pc_control, "run", lambda *_: sample)
+    monkeypatch.setattr(voice_health, "gpu_sample", lambda: None)
+    monkeypatch.setattr(voice_health.psutil, "sensors_battery", lambda: None)
+    answer = say("Why is my PC running so slow?")[0]
+    assert "No clear cause" in answer and answer.count("unavailable") == 2
+    sample["cpu_pct"] = 95
+    assert "High CPU load" in say("Why is my computer slow?")[0]
+
+
+def test_gpu_sampling_releases_driver_on_read_failure(monkeypatch):
+    import sys
+    from unittest.mock import Mock
+
+    from ultron.server import voice_health
+
+    driver = Mock(NVMLError=RuntimeError)
+    monkeypatch.setitem(sys.modules, "pynvml", driver)
+    driver.nvmlDeviceGetUtilizationRates.return_value.gpu = 81
+    memory = driver.nvmlDeviceGetMemoryInfo.return_value
+    memory.used, memory.total = 6, 8
+    assert voice_health.gpu_sample() == (81, 75)
+    driver.nvmlDeviceGetMemoryInfo.side_effect = RuntimeError
+    assert voice_health.gpu_sample() is None
+    assert driver.nvmlShutdown.call_count == 2
