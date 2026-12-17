@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import difflib
 import os
 import re
 import stat
@@ -28,9 +29,14 @@ _SEARCH = re.compile(
 )
 _WORDS = "one two three four five six seven eight nine ten".split()
 _NUMBER = r"(?:number )?([1-9]|10|" + "|".join(_WORDS) + ")"
+_COMPARE = re.compile(
+    "compare files? " + _NUMBER + " (?:with |and )(?:file )?" + _NUMBER, re.I
+)
 _OPEN = re.compile("open file " + _NUMBER, re.I)
 _MOVE = re.compile("move file " + _NUMBER + r" to (?:my )?([\w ]+)", re.I)
-_GUARD = re.compile(r"(?:find (?:my )?(?:\w+ )?files?|(?:open|move) file)\b", re.I)
+_GUARD = re.compile(
+    r"(?:compare files?\b|find (?:my )?(?:\w+ )?files?|(?:open|move) file)\b", re.I
+)
 _HELP = "Try find files named report in Documents, then open file 1."
 _TTL = 300
 _lock = threading.Lock()
@@ -149,7 +155,84 @@ def lookup(session: str, number: int) -> File | None:
     return entry if inspect_file(entry.path) == entry else None
 
 
+def _number(label: str) -> int:
+    return int(label) if label.isdigit() else _WORDS.index(label.casefold()) + 1
+
+
+def _compare_preview(session: str, match: re.Match[str]) -> str | dict[str, Any]:
+    first, second = (lookup(session, _number(label)) for label in match.groups())
+    if not first or not second or first == second:
+        return "Choose two different files from the latest search."
+    for entry in (first, second):
+        if (
+            entry.path.suffix.casefold() not in {".txt", ".md"}
+            or entry.version[2] > 65536
+        ):
+            return "Choose UTF-8 text or Markdown files up to 64 KiB each."
+    return {
+        "confirm": (
+            f"Read {first.label} and {second.label} locally and read changes aloud? "
+            "Say yes or cancel."
+        ),
+        "action": "local_files",
+        "args": {"entry": first, "compare": second},
+    }
+
+
+def _read_lines(entry: File) -> list[str]:
+    if inspect_file(entry.path) != entry:
+        raise ValueError
+    with entry.path.open("rb") as stream:
+        raw = stream.read(65537)
+    if len(raw) > 65536 or inspect_file(entry.path) != entry:
+        raise ValueError
+    text = raw.decode("utf-8-sig")
+    lines = text.splitlines()
+    if len(lines) > 500 or any(not c.isprintable() and c not in "\t\r\n" for c in text):
+        raise ValueError
+    if looks_secret(text) or any(looks_secret(line) for line in lines):
+        raise ValueError
+    return lines
+
+
+def _compare(first: File, second: File) -> str:
+    try:
+        before, after = _read_lines(first), _read_lines(second)
+    except (OSError, ValueError):
+        return "Cannot compare changed or unsafe text. Check format and 500-line limit."
+    edits = [
+        edit
+        for edit in difflib.SequenceMatcher(
+            None, before, after, autojunk=False
+        ).get_opcodes()
+        if edit[0] != "equal"
+    ]
+    if not edits:
+        return (
+            "The text lines match. Line endings and a leading UTF-8 marker are ignored."
+        )
+    parts = [f"Changed sections: {len(edits)}."]
+    for _, start, end, new_start, new_end in edits:
+        detail = []
+        if end > start:
+            detail.append(
+                f"Original line {start + 1}: " + " / ".join(before[start:end])
+            )
+        if new_end > new_start:
+            detail.append(
+                f"New line {new_start + 1}: " + " / ".join(after[new_start:new_end])
+            )
+        part = ". ".join(detail) + "."
+        if sum(map(len, parts)) + len(part) > 1100 or len(parts) > 5:
+            parts.append("Further changes omitted. Review the originals.")
+            break
+        parts.append(part)
+    return " ".join(parts)
+
+
 def prepare(session: str, text: str) -> str | dict[str, Any]:
+    if match := _COMPARE.fullmatch(text):
+        return _compare_preview(session, match)
     if match := _SEARCH.fullmatch(text):
         clear(session)
         kind, name, folder = match.groups()
@@ -174,8 +257,7 @@ def prepare(session: str, text: str) -> str | dict[str, Any]:
     match = move or _OPEN.fullmatch(text)
     if not match:
         return _HELP
-    label = match[1].casefold()
-    entry = lookup(session, int(label) if label.isdigit() else _WORDS.index(label) + 1)
+    entry = lookup(session, _number(match[1]))
     if not entry:
         return "Search again. That file is missing, changed or expired."
     if move:
@@ -196,6 +278,8 @@ def execute(args: dict[str, Any]) -> str:
     entry = args["entry"]
     if not isinstance(entry, File) or inspect_file(entry.path) != entry:
         return "That file changed. Please search again."
+    if "compare" in args:
+        return _compare(entry, args["compare"])
     try:
         if args["destination"] is None:
             os.startfile(str(entry.path))

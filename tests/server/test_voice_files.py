@@ -112,3 +112,53 @@ def test_windows_move_only_after_confirmation(home, tmp_path):
     assert "File moved" in say("yes")[0]
     assert not file.exists()
     assert (tmp_path / "Downloads" / file.name).read_text() == "initial"
+
+
+def test_compare_requires_consent_and_excludes_log(home, monkeypatch):
+    say, file, start = home
+    file.write_text("Contract\nPrice 20\n")
+    other = file.with_name("second.md")
+    other.write_text("Contract\nPrice 30\n")
+    say("find files in documents")
+    with monkeypatch.context() as patch:
+        patch.setattr(voice_files, "_read_lines", lambda _: pytest.fail("early read"))
+        assert say("compare file one with file two")[1]
+        say("cancel")
+    assert say("compare files 1 and 2")[1]
+    result = say("yes")[0]
+    assert "Changed sections: 1" in result and "line 2" in result
+    assert "Price 20" in result and "Price 30" in result and "Contract" not in result
+    assert "Price" not in str(ultron_safety.recent_actions())
+    start.assert_not_called()
+
+
+def test_comparison_rejects_replacement_and_unsafe_content(home):
+    say, file, _ = home
+    second = file.with_name("second.txt")
+    second.write_text("version two")
+    say("find files in documents")
+    assert not say("compare file 1 with file 1")[1]
+    assert say("compare files 1 and 2")[1]
+    second.write_text("different")
+    assert "changed" in say("yes")[0]
+    for content in (b"\xff", b"abc\0", b"word\n" * 501, b"password: hunter2"):
+        second.write_bytes(content)
+        say("find files in Documents")
+        assert say("compare files 1 and 2")[1]
+        assert "Cannot compare" in say("yes")[0]
+
+
+def test_comparison_reports_limits_and_normalization(home):
+    say, file, _ = home
+    second = file.with_name("second.txt")
+    for content, expected in (
+        (b"initial\r\n", "lines match"),
+        (b"x" * 2000, "omitted"),
+    ):
+        second.write_bytes(content)
+        say("find files in documents")
+        assert say("compare files 1 and 2")[1]
+        assert expected in say("yes")[0]
+    second.write_bytes(b"x" * 65537)
+    say("find files in documents")
+    assert not say("compare files 1 and 2")[1]
