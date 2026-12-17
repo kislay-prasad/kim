@@ -324,20 +324,27 @@ class TestApplyPatchTool:
     def test_creation_preserves_file_created_by_another_writer(
         self, tmp_path, monkeypatch
     ):
-        from pathlib import Path
+        import ultron.tools.apply_patch as patch_module
 
         target = tmp_path / "raced.txt"
-        original_mkdir = Path.mkdir
+        attempts = []
 
-        def create_directory_and_racing_file(directory, *args, **kwargs):
-            original_mkdir(directory, *args, **kwargs)
-            target.write_text("another writer\n", encoding="utf-8")
+        # Interpose only on this module's open. Patching Path.mkdir globally
+        # allowed unrelated worker activity to truncate the competing file.
+        def race_at_open(path, mode, **kwargs):
+            if path == target:
+                attempts.append(mode)
+                with target.open("x", encoding="utf-8") as other:
+                    other.write("another writer\n")
+            return open(path, mode, **kwargs)
 
-        monkeypatch.setattr(Path, "mkdir", create_directory_and_racing_file)
+        monkeypatch.setattr(patch_module, "open", race_at_open, raising=False)
         patch = "--- /dev/null\n+++ b/raced.txt\n@@ -0,0 +1 @@\n+new content\n"
 
         result = ApplyPatchTool().execute(patch=patch, path=str(target))
 
+        assert attempts == ["x"]
+        assert result.content.startswith("Write failed:")
         assert result.success is False
         assert target.read_text(encoding="utf-8") == "another writer\n"
 
