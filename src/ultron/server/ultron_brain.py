@@ -39,6 +39,7 @@ from ultron.server import (
     voice_calendar,
     voice_clipboard,
     voice_diagnostics,
+    voice_expenses,
     voice_files,
     voice_health,
     voice_highlight,
@@ -458,6 +459,7 @@ def _run_tool(conv: str, name: str, args: dict[str, Any], said: str = "") -> str
             "local_projects",
             "local_files",
             "local_backup",
+            "local_expenses",
             "local_notifications",
             "highlight_control",
             "local_activity",
@@ -625,7 +627,7 @@ def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
                 return "That action is disabled."
             try:
                 args = draft["args"]
-                if draft["action"] == "local_backup":
+                if draft["action"] in {"local_backup", "local_expenses"}:
                     args = {**args, "stop": _ACTIVE[conv]}
                 result = mod.execute(draft["action"], args)
             except Exception as exc:
@@ -642,6 +644,7 @@ def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
                 "local_projects",
                 "local_files",
                 "local_backup",
+                "local_expenses",
                 "local_notifications",
                 "highlight_control",
                 "local_activity",
@@ -826,6 +829,8 @@ def _personal_command(conv: str, text: str) -> str | None:
         name = "local_notifications"
     elif voice_clipboard.requested(text):
         name = "read_clipboard"
+    elif voice_expenses.requested(text):
+        name = "local_expenses"
     elif voice_backups.requested(text):
         name = "local_backup"
     elif voice_files.matches(text):
@@ -896,6 +901,7 @@ def _personal_command(conv: str, text: str) -> str | None:
         "local_projects",
         "local_files",
         "local_backup",
+        "local_expenses",
         "local_notifications",
         "highlight_control",
         "local_activity",

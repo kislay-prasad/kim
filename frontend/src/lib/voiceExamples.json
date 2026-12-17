@@ -45,6 +45,11 @@
     "examples": ["Find files named outline in Documents", "Create a presentation from file one"]
   },
   {
+    "title": "Expenses",
+    "hint": "Use a local folder of text or image receipts. Include merchant, date in YYYY-MM-DD format and a total with currency. Review the workbook before using the amounts.",
+    "examples": ["Create an expense sheet from Receipts in Documents"]
+  },
+  {
     "title": "Conversation",
     "hint": "Special modes restrict tools. Return to standard mode to use all available commands.",
     "examples": ["What mode am I in?", "Switch to secretary mode", "Switch to developer mode", "Switch to researcher mode", "Switch to companion mode", "Standard mode"]
