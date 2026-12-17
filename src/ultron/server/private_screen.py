@@ -6,6 +6,7 @@ import base64
 import io
 import os
 import re
+import threading
 from typing import Any
 
 import httpx
@@ -82,10 +83,10 @@ def _image() -> str:
         return _encode(img)
 
 
-def _half(window: tuple[int, int], side: str) -> str:
+def _half(window: tuple[int, int], side: str, stop: threading.Event) -> str:
     from PIL import ImageGrab
 
-    if not window[0] or voice_highlight._active() != window:
+    if not window[0] or voice_highlight._active() != window or stop.is_set():
         raise OSError
     # Never fall back to a desktop grab if window capture is unavailable.
     with ImageGrab.grab(window=window[0]) as img:
@@ -114,6 +115,9 @@ def _encode(img: Any) -> str:
 
 
 def execute(args: dict[str, Any]) -> str:
+    stop = args.get("stop")
+    if not isinstance(stop, threading.Event) or stop.is_set():
+        return "No active approval. No screen was captured."
     if (
         not local_endpoint(LOCAL_URL)
         or args["service"] != LOCAL_URL
@@ -139,15 +143,19 @@ def execute(args: dict[str, Any]) -> str:
                 or "vision" not in metadata["capabilities"]
             ):
                 return "I couldn't verify a local vision model. No screen was captured."
+            if stop.is_set():
+                return "Stopped before capture."
             prompt = _PROMPTS[args["task"]]
             if "side" in args or "window" in args:
                 try:
-                    image = _half(args["window"], args["side"])
+                    image = _half(args["window"], args["side"], stop)
                 except (AttributeError, OSError, TypeError, ValueError, KeyError):
                     return "Window changed or capture unavailable. Ask again."
                 prompt += " Preserve line breaks and group related labels together."
             else:
                 image = _image()
+            if stop.is_set():
+                return "Stopped before sending the image to local Ollama."
             result = client.post(
                 f"{LOCAL_URL}/api/chat",
                 timeout=90,

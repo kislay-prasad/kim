@@ -623,6 +623,7 @@ def _approved(
             try:
                 if draft["action"] in {
                     "sentinel_mode",
+                    "read_screen",
                     "local_projects",
                     "local_files",
                     "check_email",
@@ -643,6 +644,7 @@ def _approved(
                     and ("audio" in args or "video" in args or "wallpaper" in args)
                 ) or draft["action"] in {
                     "local_backup",
+                    "read_screen",
                     "local_expenses",
                     "window_layout",
                     "saved_workspace",

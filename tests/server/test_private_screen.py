@@ -282,3 +282,62 @@ def test_window_capture_fails_closed(screen, monkeypatch, failure):
         grab.assert_not_called()
     else:
         grab.assert_called_once_with(window=62)
+
+
+@pytest.mark.parametrize("stage", ["metadata", "capture"])
+def test_stop_during_screen_request_prevents_model_input(screen, monkeypatch, stage):
+    say, image, _, post = screen
+    monkeypatch.setattr(ultron_brain, "_STOPPED", {})
+    assert say("read my screen")[1]
+
+    def metadata():
+        if stage == "metadata":
+            ultron_brain.stop_session("screen")
+        return {"capabilities": ["vision"]}
+
+    def capture():
+        ultron_brain.stop_session("screen")
+        return "private"
+
+    post.return_value.json.side_effect = metadata
+    image.side_effect = capture
+    assert say("yes") == ("", False)
+    assert image.call_count == int(stage == "capture")
+    assert post.call_count == 1 and post.call_args.args[0].endswith("/api/show")
+
+
+def test_stop_during_foreground_check_prevents_window_grab(screen, monkeypatch):
+    pytest.importorskip("PIL")
+    from PIL import ImageGrab
+
+    say, desktop, _, post = screen
+    monkeypatch.setattr(ultron_brain, "_STOPPED", {})
+    target = (45, 72)
+    active = MagicMock(return_value=target)
+    monkeypatch.setattr(private_screen.voice_highlight, "_active", active)
+    grab = MagicMock()
+    monkeypatch.setattr(ImageGrab, "grab", grab)
+    assert say("Translate left half of this window to Tamil")[1]
+
+    def stopped():
+        ultron_brain.stop_session("screen")
+        return target
+
+    active.side_effect = stopped
+    post.return_value.json.return_value = {"capabilities": ["vision"]}
+    assert say("yes") == ("", False)
+    assert post.call_count == 1
+    grab.assert_not_called()
+    desktop.assert_not_called()
+
+
+def test_screen_approval_rechecks_mode(screen, monkeypatch):
+    from ultron.server import voice_modes
+
+    say, image, factory, _ = screen
+    monkeypatch.setattr(voice_modes, "_sessions", {})
+    assert say("read my screen")[1]
+    voice_modes.command("screen", "companion mode")
+    assert say("yes") == (voice_modes.DENIED, False)
+    image.assert_not_called()
+    factory.assert_not_called()
