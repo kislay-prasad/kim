@@ -40,6 +40,11 @@
     "examples": ["Back up folder Atlas in Documents", "List backups", "Inspect backup 1", "Restore backup 1"]
   },
   {
+    "title": "PowerPoint outlines",
+    "hint": "Use a TXT or Markdown file. Start each slide with # and a space, followed by a heading and up to four short lines. The new deck goes in Documents.",
+    "examples": ["Find files named outline in Documents", "Create a presentation from file one"]
+  },
+  {
     "title": "Conversation",
     "hint": "Special modes restrict tools. Return to standard mode to use all available commands.",
     "examples": ["What mode am I in?", "Switch to secretary mode", "Switch to developer mode", "Switch to researcher mode", "Switch to companion mode", "Standard mode"]

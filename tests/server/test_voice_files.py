@@ -369,3 +369,81 @@ def test_backup_stop_before_copy_never_registers_a_version(atlas, monkeypatch):
     say("yes")
     assert "No matching" in say("list backups", "new")[0]
     assert (source / "two.md").read_text() == "original"
+
+
+def test_editable_ten_slide_outline_requires_consent(home, monkeypatch):
+    import zipfile
+
+    from pptx import Presentation
+
+    say, file, _ = home
+    file.write_text(
+        "\n".join(f"# Topic {n}\n- Cost & time\n- Item {n}" for n in range(1, 11)),
+        encoding="utf-8",
+    )
+    output = file.with_suffix(".pptx")
+    say("find files named report in Documents")
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            voice_files, "_read_lines", lambda *_: pytest.fail("unapproved read")
+        )
+        assert say("create a presentation from file one")[1]
+        say("cancel")
+        assert not output.exists()
+    assert say("make a slide deck from file 1")[1]
+    assert "Created 10 slides" in say("yes")[0]
+    with zipfile.ZipFile(output) as archive:
+        assert archive.testzip() is None
+        assert not any(name.endswith(".bin") for name in archive.namelist())
+        assert not any(
+            b'TargetMode="External"' in archive.read(name)
+            for name in archive.namelist()
+            if name.endswith(".rels")
+        )
+    deck = Presentation(str(output))
+    assert len(deck.slides) == 10
+    for n, page in enumerate(deck.slides, 1):
+        assert [s.text for s in page.shapes][1:] == [
+            f"Topic {n}",
+            "01",
+            "Cost & time",
+            "02",
+            f"Item {n}",
+        ]
+    assert "Topic" not in str(ultron_safety.recent_actions())
+    assert not say("create a PowerPoint from file one")[1]
+
+
+def test_outline_changed_or_destination_occupied(home):
+    say, file, _ = home
+    file.write_text("# First")
+    say("find files in Documents")
+    command = "build a presentation from file one"
+    assert say(command)[1]
+    file.write_text("# Changed after approval")
+    assert "changed" in say("yes")[0]
+    say("find files in Documents")
+    assert say(command)[1]
+    output = file.with_suffix(".pptx")
+    output.write_bytes(b"existing")
+    assert "Nothing overwritten" in say("yes")[0]
+    assert output.read_bytes() == b"existing"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "missing heading",
+        "# Title\npassword: hunter2",
+        "# Title\n" + "a" * 91,
+        "# Title\n" + "item\n" * 5,
+        "# Title\n" * 31,
+    ],
+)
+def test_unusable_outline_does_not_write_a_deck(home, body):
+    say, file, _ = home
+    file.write_text(body)
+    say("find txt files in documents")
+    assert say("create a presentation from file one")[1]
+    assert "Cannot use" in say("yes")[0]
+    assert not file.with_suffix(".pptx").exists()

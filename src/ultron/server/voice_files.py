@@ -32,6 +32,10 @@ _NUMBER = r"(?:number )?([1-9]|10|" + "|".join(_WORDS) + ")"
 _COMPARE = re.compile(
     "compare files? " + _NUMBER + " (?:with |and )(?:file )?" + _NUMBER, re.I
 )
+_DECK_GUARD = re.compile(
+    r"(?:make|create|build) (?:a )?(?:slide deck|presentation|power ?point)\b", re.I
+)
+_DECK = re.compile(_DECK_GUARD.pattern + r" from (?:outline )?file " + _NUMBER, re.I)
 _OPEN = re.compile("open file " + _NUMBER, re.I)
 _MOVE = re.compile("move file " + _NUMBER + r" to (?:my )?([\w ]+)", re.I)
 _GUARD = re.compile(
@@ -63,7 +67,7 @@ def clear(session: str) -> None:
 
 def matches(text: str) -> bool:
     return text.casefold() != "open file explorer" and bool(
-        _GUARD.match(text) or _BATCH.match(text)
+        _GUARD.match(text) or _BATCH.match(text) or _DECK_GUARD.match(text)
     )
 
 
@@ -396,7 +400,60 @@ def _apply(session: str, plan: Plan, undo: bool) -> str:
         return f"Applied {count} changes. Say undo file batch within five minutes."
 
 
+def _deck_preview(session: str, text: str) -> str | dict[str, Any]:
+    match = _DECK.fullmatch(text)
+    if not match:
+        return (
+            "Search for a text outline, then say create a presentation from file one."
+        )
+    entry = lookup(session, _number(match[1]))
+    if (
+        not entry
+        or entry.path.suffix.lower() not in {".txt", ".md"}
+        or entry.version[2] > 65536
+    ):
+        return "Choose a recent UTF-8 TXT or Markdown outline up to 64 KiB."
+    docs = _folder("Documents")
+    if docs is None:
+        return "Local Documents unavailable."
+    target = docs / (entry.path.stem + ".pptx")
+    parent = _parent_id(target)
+    if not parent or os.path.lexists(target):
+        return "Choose another name. Nothing overwritten."
+    return {
+        "confirm": (
+            f"Read {entry.label} locally and create Documents/{target.name} "
+            "with one slide per heading? Say yes or cancel."
+        ),
+        "action": "local_files",
+        "args": {"entry": entry, "deck": target, "parent": parent},
+    }
+
+
+def _write_deck(entry: File, target: Path, parent: tuple[int, int]) -> str:
+    from ultron.server import outline_deck
+
+    try:
+        slides = outline_deck.parse(_read_lines(entry))
+        payload = outline_deck.render(slides)
+        if _parent_id(target) != parent or inspect_file(entry.path) != entry:
+            return "Source or destination changed. Ask again."
+        with target.open("xb") as stream:
+            stream.write(payload)
+        if not inspect_file(target) or target.read_bytes() != payload:
+            return "Check the output manually. File verification failed."
+        return f"Created {len(slides)} slides in Documents/{target.name}."
+    except FileExistsError:
+        return "Destination already exists. Nothing overwritten."
+    except ValueError:
+        return "Cannot use that outline. " + outline_deck.HELP
+    except (ImportError, OSError):
+        return "Could not finish the presentation. Check Documents before retrying."
+
+
 def prepare(session: str, text: str) -> str | dict[str, Any]:
+    if _DECK_GUARD.match(text):
+        return _deck_preview(session, text)
     if _BATCH.match(text):
         return _preview(session, text)
     if match := _COMPARE.fullmatch(text):
@@ -449,6 +506,8 @@ def execute(args: dict[str, Any]) -> str:
     entry = args["entry"]
     if not isinstance(entry, File) or inspect_file(entry.path) != entry:
         return "That file changed. Please search again."
+    if "deck" in args:
+        return _write_deck(entry, args["deck"], args["parent"])
     if "compare" in args:
         return _compare(entry, args["compare"])
     try:

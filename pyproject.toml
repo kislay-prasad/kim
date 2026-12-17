@@ -97,12 +97,14 @@ memory-colbert = [
 memory-pdf = ["pdfplumber>=0.10"]
 memory-bm25 = ["rank-bm25>=0.2.2"]
 server = [
+    "python-pptx>=1.0.2,<2",
     "fastapi>=0.110",
     "uvicorn>=0.30",
     "pydantic>=2.0",
     "python-multipart>=0.0.9",
 ]
 desktop = [
+    "python-pptx>=1.0.2,<2",
     "winrt-Windows.Networking.Connectivity>=4!10.0.28000.3231; sys_platform == 'win32'",
     "winrt-Windows.UI.Notifications.Management>=4!10.0.28000.3231; sys_platform == 'win32'",
     "winrt-Windows.UI.Notifications>=4!10.0.28000.3231; sys_platform == 'win32'",
