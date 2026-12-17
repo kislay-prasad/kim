@@ -562,3 +562,110 @@ def test_remote_status_and_enable_requests_are_local_and_closed(say):
     for cmd in ("Is remote access enabled?", "Turn on remote companion"):
         response, pending = say(cmd)
         assert "disabled" in response and not pending
+
+
+def test_guide_reaches_intended_action_with_wake_word(monkeypatch):
+    import json
+    from pathlib import Path
+    from unittest.mock import Mock
+
+    from ultron.server import voice_diagnostics, voice_modes, voice_workflows
+
+    # A disabled desktop or missing workflow could otherwise mask a routing error.
+    monkeypatch.setattr(ultron_brain, "desktop_control_enabled", lambda: True)
+    monkeypatch.setattr(ultron_brain, "_DRAFTS", {})
+    monkeypatch.setattr(
+        voice_diagnostics, "report", lambda *_: {"status": "diagnostics"}
+    )
+    flow = voice_workflows.Workflow(1, "Atlas", 1, ("open Notepad",))
+    monkeypatch.setattr(
+        voice_workflows, "get", lambda name: flow if name == "Atlas" else None
+    )
+    tool = Mock(return_value="stub")
+    monkeypatch.setattr(ultron_brain, "_run_tool", tool)
+    for method in ("_local", "_chat_stream", "_prefetch"):
+        monkeypatch.setattr(
+            ultron_brain, method, lambda *_: pytest.fail("Unexpected provider")
+        )
+    groups = {
+        "Plan your day": [
+            "local_goals",
+            "local_notifications",
+            "list_reminders",
+            "set_reminder",
+        ]
+        + ["local_goals"] * 3
+        + ["local_projects"] * 3,
+        "Memory and preferences": [
+            "recall",
+            "remember",
+            "remember",
+            "revise_memory",
+            "revise_memory",
+        ],
+        "Written meeting and call notes": "local_files",
+        "Learn a conversion": "local_files",
+        "Signed conversions": "local_files",
+        "Landscape wallpapers": "local_files",
+        "Python tests": "local_files",
+        "Local research brief": "local_files",
+        "Windows files": "local_files",
+        "Email drafts": "draft_email",
+        "Inbox summary": "check_email",
+        "Social drafts": "social_draft",
+        "Voice appearance": "sentinel_mode",
+        "Remote access": "KIM remote access is disabled",
+        "Apps and device": [
+            "open_app",
+            "system_status",
+            "system_status",
+            "diagnostics",
+            "local_connectivity",
+            "media_control",
+            "set_brightness",
+            "lock_pc",
+        ],
+        "Screen and clipboard": ["read_screen"] * 3 + ["read_clipboard"],
+        "Activity recall": "local_activity",
+        "Local calendar": "local_calendar",
+        "Folder backups": "local_backup",
+        "PowerPoint outlines": "local_files",
+        "Expenses": "local_expenses",
+        "Arrange windows": "window_layout",
+        "Saved setups": "saved_workspace",
+        "App workflows": ["voice_workflow"] * 3 + ["open_app"] + ["voice_workflow"] * 2,
+        "Personal audio": "local_files",
+        "Personal video": "local_files",
+        "Conversation": [
+            "Standard mode",
+            "Secretary mode",
+            "Developer mode",
+            "Researcher mode",
+            "Companion mode",
+            "Standard mode",
+        ],
+    }
+    path = Path(__file__).resolve().parents[2] / "frontend/src/lib/voiceExamples.json"
+    guide = json.loads(path.read_text(encoding="utf-8"))
+    assert set(groups) == {section["title"] for section in guide}
+    for section in guide:
+        expected = groups[section["title"]]
+        if isinstance(expected, str):
+            expected = [expected] * len(section["examples"])
+        for example, target in zip(section["examples"], expected, strict=True):
+            voice_modes.clear("guide-routing")
+            tool.reset_mock()
+            command = "Hey Kim, " + example.rstrip(".?!") + "."
+            reply, _ = ultron_brain.reply(
+                "guide-routing", [{"role": "user", "content": command}]
+            )
+            if target == "diagnostics" or section["title"] in {
+                "Remote access",
+                "Conversation",
+            }:
+                tool.assert_not_called()
+                assert reply.startswith(target), example
+            else:
+                assert tool.call_count == 1, (example, reply)
+                assert tool.call_args.args[1] == target, example
+    voice_modes.clear("guide-routing")
