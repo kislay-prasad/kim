@@ -3,6 +3,9 @@
   "identifier": "com.kim.assistant",
   "bundle": {
     "targets": ["nsis"],
+    "windows": {
+      "nsis": { "installerHooks": "scripts/capture-test-launcher.nsh" }
+    },
     "resources": { "kim-runtime/": "kim-runtime/" },
     "shortDescription": "KIM desktop assistant with a local Python runtime",
     "longDescription": "KIM Windows test build for validating a bundled backend."
