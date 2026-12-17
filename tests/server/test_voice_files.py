@@ -631,3 +631,88 @@ def test_studio_model_requires_complete_offline_cache(monkeypatch, tmp_path):
     load.assert_called_once_with(
         str(tmp_path), device="cpu", compute_type="int8", local_files_only=True
     )
+
+
+def _movie(path, seconds=2):
+    from fractions import Fraction
+
+    import av
+    import numpy as np
+
+    with av.open(str(path), "w", format="mp4") as output:
+        video = output.add_stream("mpeg4", rate=10)
+        video.width, video.height = 96, 64
+        video.pix_fmt = "yuv420p"
+        audio = output.add_stream("aac", rate=16000)
+        audio.layout = "mono"
+        for n in range(seconds * 10):
+            frame = av.VideoFrame.from_ndarray(
+                np.full((64, 96, 3), n % 255, dtype=np.uint8), format="rgb24"
+            )
+            frame.pts = n
+            output.mux(video.encode(frame))
+            sound = np.sin(np.arange(1600) * 2 * np.pi * 440 / 16000) * 0.2
+            block = av.AudioFrame.from_ndarray(
+                sound.astype("float32")[None, :], format="flt", layout="mono"
+            )
+            block.sample_rate = 16000
+            block.pts = n * 1600
+            block.time_base = Fraction(1, 16000)
+            output.mux(audio.encode(block))
+        output.mux(video.encode())
+        output.mux(audio.encode())
+
+
+def test_subtitles_are_local_timed_and_approval_gated(home, monkeypatch):
+    import numpy as np
+
+    from ultron.server import audio_studio
+
+    say, file, _ = home
+    movie = file.with_name("demo.mp4")
+    _movie(movie)
+    original = movie.read_bytes()
+    subtitle = movie.with_suffix(".srt")
+
+    def recognize(samples, stop):
+        assert not stop.is_set()
+        assert len(samples) == 32000 and np.max(samples) > 0.1
+        return [(0.1, 0.9, "Private phrase"), (0.85, 2.01, "second line")]
+
+    recognizer = Mock(side_effect=recognize)
+    monkeypatch.setattr(audio_studio, "segments", recognizer)
+    say("find mp4 files in Documents")
+    command = "Add subtitles to video file one"
+    assert say(command)[1]
+    say("cancel")
+    recognizer.assert_not_called()
+    assert not subtitle.exists()
+    assert say(command)[1]
+    answer = say("yes")[0]
+    assert "Saved" in answer
+    recognizer.assert_called_once()
+    assert movie.read_bytes() == original
+    assert subtitle.read_text(encoding="utf8") == (
+        "1\n00:00:00,100 --> 00:00:00,900\nPrivate phrase\n\n"
+        "2\n00:00:00,900 --> 00:00:02,000\nsecond line\n"
+    )
+    assert "Private phrase" not in answer + str(ultron_safety.recent_actions())
+    assert not say(command)[1]
+
+
+def test_subtitles_reject_invalid_video_and_stale_reference(home, monkeypatch):
+    from ultron.server import audio_studio
+
+    say, file, _ = home
+    movie = file.with_name("demo.mp4")
+    movie.write_bytes(b"bad")
+    model = Mock()
+    monkeypatch.setattr(audio_studio, "segments", model)
+    say("find mp4 files in Documents")
+    assert say("subtitle video file 1")[1]
+    assert "Could not finish" in say("yes")[0]
+    assert say("subtitle video file 1")[1]
+    movie.write_bytes(b"new file")
+    assert "changed" in say("yes")[0]
+    assert not movie.with_suffix(".srt").exists()
+    model.assert_not_called()

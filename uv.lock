@@ -4888,6 +4888,7 @@ security-signing = [
     { name = "cryptography" },
 ]
 server = [
+    { name = "av" },
     { name = "fastapi" },
     { name = "numpy" },
     { name = "pydantic" },
@@ -4945,6 +4946,7 @@ requires-dist = [
     { name = "anthropic", marker = "extra == 'inference-cloud'", specifier = ">=0.30" },
     { name = "apple-fm-sdk", marker = "sys_platform == 'darwin' and extra == 'afm'", specifier = ">=0.2.1" },
     { name = "av", marker = "extra == 'desktop'", specifier = ">=11,<19" },
+    { name = "av", marker = "extra == 'server'", specifier = ">=11,<19" },
     { name = "av", marker = "extra == 'speech'", specifier = ">=11,<19" },
     { name = "click", specifier = ">=8" },
     { name = "colbert-ai", marker = "extra == 'memory-colbert'", specifier = ">=0.2" },

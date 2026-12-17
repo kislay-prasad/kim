@@ -70,6 +70,11 @@
     "examples": ["Find wav files in Music", "Clean audio file one", "Transcribe audio file one"]
   },
   {
+    "title": "Personal video",
+    "hint": "For a solo MP4 recording of up to ten minutes. Load the new SRT file alongside the original video.",
+    "examples": ["Find mp4 files in Videos", "Add subtitles to video file one"]
+  },
+  {
     "title": "Conversation",
     "hint": "Special modes restrict tools. Return to standard mode to use all available commands.",
     "examples": ["What mode am I in?", "Switch to secretary mode", "Switch to developer mode", "Switch to researcher mode", "Switch to companion mode", "Standard mode"]

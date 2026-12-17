@@ -643,9 +643,10 @@ def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
                     ):
                         return "Workflow or permissions changed. Review again."
                 args = draft["args"]
-                if (draft["action"] == "local_files" and "audio" in args) or draft[
-                    "action"
-                ] in {
+                if (
+                    draft["action"] == "local_files"
+                    and ("audio" in args or "video" in args)
+                ) or draft["action"] in {
                     "local_backup",
                     "local_expenses",
                     "window_layout",
