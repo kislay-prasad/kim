@@ -19,7 +19,14 @@ MODES = {
         "Use short, organised sentences with dates and next steps first.",
         "Try listing your reminders.",
         frozenset(
-            {"set_reminder", "list_reminders", "remember", "recall", "local_goals"}
+            {
+                "set_reminder",
+                "cancel_reminder",
+                "list_reminders",
+                "remember",
+                "recall",
+                "local_goals",
+            }
         ),
     ),
     "developer": Mode(

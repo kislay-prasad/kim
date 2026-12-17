@@ -1,0 +1,153 @@
+"""Local wall-clock reminders. One missed notification per series after restart."""
+
+from __future__ import annotations
+
+import re
+from datetime import datetime, timedelta
+from typing import Any
+
+from ultron.server.ultron_safety import _lock, db, looks_secret
+
+_DAYS = "monday tuesday wednesday thursday friday saturday sunday".split()
+_REPEAT = re.compile(
+    r"remind me (?:every (day|weekday|monday|tuesday|"
+    r"wednesday|thursday|friday|saturday|sunday)|"
+    r"(daily|weekdays)) at (\d{1,2})(?::(\d{2}))?\s*([ap]\.?m\.?)? to (.+)",
+    re.I,
+)
+_CANCEL = re.compile(
+    r"(?:cancel|remove|delete) (?:my )?reminder(?: number)? (\d{1,15})", re.I
+)
+EXAMPLE = "Try remind me every Monday at 9 AM to review my goals."
+
+
+def matches(text: str) -> bool:
+    return bool(re.match(r"remind me (?:every|daily|weekdays)\b", text, re.I))
+
+
+def next_time(now: datetime, pattern: str, hour: int, minute: int) -> datetime:
+    """Keep the requested wall time across DST. Skip nonexistent local times."""
+    for offset in range(15):
+        day = now.date() + timedelta(days=offset)
+        if pattern == "weekday" and day.weekday() > 4:
+            continue
+        if pattern not in {"day", "weekday"} and pattern != _DAYS[day.weekday()]:
+            continue
+        candidate = now.replace(
+            year=day.year,
+            month=day.month,
+            day=day.day,
+            hour=hour,
+            minute=minute,
+            second=0,
+            microsecond=0,
+            fold=0,
+        )
+        restored = datetime.fromtimestamp(candidate.timestamp(), tz=now.tzinfo)
+        if restored == candidate and candidate.timestamp() > now.timestamp():
+            return candidate
+    raise ValueError("No matching local time")
+
+
+def repeat(text: str) -> str | dict[str, Any]:
+    match = _REPEAT.fullmatch(text)
+    if not match:
+        return EXAMPLE
+    day, adverb, hour, minute, period, task = match.groups()
+    pattern = (
+        day.lower() if day else ("day" if adverb.lower() == "daily" else "weekday")
+    )
+    h, m = int(hour), int(minute or 0)
+    if h > 23 or m > 59 or (period and not 1 <= h <= 12):
+        return EXAMPLE
+    if period:
+        h = h % 12 + (12 if period[0].lower() == "p" else 0)
+    if len(task) > 200 or looks_secret(task):
+        return "Use a short reminder without passwords, codes or keys."
+    due = next_time(datetime.now(), pattern, h, m)
+    return {
+        "confirm": (
+            f"Every {pattern} at {h:02}:{m:02}, starting {due:%d %b}, "
+            f"remind you to {task}? Say yes or cancel."
+        ),
+        "action": "set_reminder",
+        "args": {"text": task, "due": due.timestamp(), "schedule": (pattern, h, m)},
+    }
+
+
+def cancel_preview(text: str) -> str | dict[str, Any]:
+    match = _CANCEL.fullmatch(text)
+    if not match:
+        return "Say list reminders, then cancel reminder followed by its number."
+    number = int(match[1])
+    with _lock, db() as con:
+        row = con.execute(
+            "SELECT r.text,r.due,s.pattern FROM reminders r "
+            "LEFT JOIN reminder_schedule s "
+            "ON r.id=s.reminder WHERE r.id=? AND done=0",
+            (number,),
+        ).fetchone()
+    if not row:
+        return "No matching reminder."
+    task, due, pattern = row
+    scope = f" and all future repeats every {pattern}" if pattern else ""
+    return {
+        "confirm": (
+            f"Cancel reminder {number}, {task}, due "
+            f"{datetime.fromtimestamp(due):%d %b %H:%M}{scope}? Say yes or cancel."
+        ),
+        "action": "cancel_reminder",
+        "args": {"id": number, "text": task, "due": due},
+    }
+
+
+def cancel(args: dict[str, Any]) -> str:
+    with _lock, db() as con:
+        result = con.execute(
+            "UPDATE reminders SET done=1 WHERE id=? AND text=? AND due=? AND done=0",
+            (args["id"], args["text"], args["due"]),
+        )
+        if not result.rowcount:
+            return "That reminder changed or already fired. Please review it again."
+        con.execute("DELETE FROM reminder_schedule WHERE reminder=?", (args["id"],))
+    return "Reminder cancelled."
+
+
+def collect_due(now: datetime) -> None:
+    """Advance the schedule and enqueue the local notice in the same transaction."""
+    with _lock, db() as con:
+        con.execute("BEGIN IMMEDIATE")
+        rows = con.execute(
+            "SELECT r.id,r.text,s.pattern,s.hour,s.minute FROM reminders r "
+            "LEFT JOIN reminder_schedule s ON r.id=s.reminder "
+            "WHERE r.done=0 AND r.due<=? ORDER BY r.due",
+            (now.timestamp(),),
+        ).fetchall()
+        for number, task, pattern, hour, minute in rows:
+            if pattern:
+                due = next_time(now, pattern, hour, minute)
+                con.execute(
+                    "UPDATE reminders SET due=? WHERE id=?", (due.timestamp(), number)
+                )
+            else:
+                con.execute("UPDATE reminders SET done=1 WHERE id=?", (number,))
+            con.execute(
+                "INSERT INTO reminder_notices(reminder,ts) VALUES (?,?)",
+                (number, now.timestamp()),
+            )
+
+
+def take_notices() -> list[dict[str, Any]]:
+    with _lock, db() as con:
+        con.execute("BEGIN IMMEDIATE")
+        rows = con.execute(
+            "SELECT n.id,r.text,n.ts FROM reminder_notices n JOIN reminders r "
+            "ON n.reminder=r.id ORDER BY n.id LIMIT 50"
+        ).fetchall()
+        con.executemany(
+            "DELETE FROM reminder_notices WHERE id=?", [(row[0],) for row in rows]
+        )
+    return [
+        {"kind": "reminder", "text": f"Reminder: {task}", "ts": stamp}
+        for _, task, stamp in rows
+    ]

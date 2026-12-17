@@ -29,7 +29,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from ultron.server import goal_briefing, voice_modes
+from ultron.server import goal_briefing, reminder_schedule, voice_modes
 from ultron.server.ultron_safety import log_action, recent_actions, redact
 
 logger = logging.getLogger(__name__)
@@ -448,6 +448,7 @@ def _run_tool(conv: str, name: str, args: dict[str, Any], said: str = "") -> str
         if name in {
             "remember",
             "set_reminder",
+            "cancel_reminder",
             "list_reminders",
             "recall",
             "forget",
@@ -618,6 +619,7 @@ def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
             if draft["action"] in {
                 "remember",
                 "set_reminder",
+                "cancel_reminder",
                 "revise_memory",
                 "local_goals",
                 "reset_voice",
@@ -791,6 +793,10 @@ def _personal_command(conv: str, text: str) -> str | None:
         name = "reset_voice"
     elif goal_briefing.matches(text):
         name = "local_goals"
+    elif reminder_schedule.matches(text):
+        name = "set_reminder"
+    elif re.match(r"(?:cancel|remove|delete) (?:my )?reminders?\b", text, re.I):
+        name = "cancel_reminder"
     elif match := _REMIND.fullmatch(text):
         amount, unit, task = match.groups()
         count = int(amount) if amount.isdigit() else _NUMBERS[amount.lower()]
@@ -833,6 +839,7 @@ def _personal_command(conv: str, text: str) -> str | None:
         return _announce(_DRAFTS[conv])
     if name in {
         "set_reminder",
+        "cancel_reminder",
         "remember",
         "revise_memory",
         "local_goals",
@@ -846,7 +853,8 @@ def _personal_command(conv: str, text: str) -> str | None:
             if not rows:
                 return "You have no upcoming reminders."
             return "Your next reminders: " + ". ".join(
-                f"{item['when']}, {item['text']}" for item in rows[:5]
+                f"Reminder {item['id']}, {item['when']}, {item['text']}"
+                for item in rows[:5]
             )
         if name == "recall":
             return ". ".join(data["remembered"][:5]) or "You have no saved memories."
