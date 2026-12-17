@@ -124,6 +124,9 @@ def db() -> sqlite3.Connection:
         CREATE TABLE IF NOT EXISTS reminder_notices (
             id INTEGER PRIMARY KEY, reminder INTEGER NOT NULL, ts REAL NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS activity_totals (
+            day TEXT, app TEXT, seconds INTEGER, PRIMARY KEY(day, app)
+        );
         CREATE TABLE IF NOT EXISTS projects (
             id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE UNIQUE,
             details TEXT NOT NULL DEFAULT '{}', revision INTEGER NOT NULL DEFAULT 0

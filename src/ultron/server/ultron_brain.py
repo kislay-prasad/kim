@@ -31,6 +31,7 @@ from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from ultron.server import (
+    app_tracker,
     goal_briefing,
     private_screen,
     reminder_schedule,
@@ -102,22 +103,6 @@ TOOLS = [
                     }
                 },
                 "required": ["location"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "app_usage",
-            "description": "How long the user used each app on their Windows PC (minutes per app) and which app is open now.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "day": {
-                        "type": "string",
-                        "description": "'today', 'yesterday' or YYYY-MM-DD",
-                    }
-                },
             },
         },
     },
@@ -339,7 +324,7 @@ def web_search(query: str) -> list[dict[str, str]]:
 
 _GUARD_INTRO = (
     "You have tools for live data (get_weather, web_search), Gmail (check_email, draft_email) and "
-    "the user's PC app usage (app_usage), and PC control (open_app, open_website, system_status, close_app, "
+    "PC control (open_app, open_website, system_status, close_app, "
     "clean_temp_files, startup_apps, set_startup_app), and Ultron's own browser (browser_open, browser_read, "
     "browser_click, browser_type, browser_key, browser_devtools) for clicking and typing on websites. "
 )
@@ -472,6 +457,7 @@ def _run_tool(conv: str, name: str, args: dict[str, Any], said: str = "") -> str
             "local_files",
             "local_notifications",
             "highlight_control",
+            "local_activity",
             "reset_voice",
             "open_app",
             "read_screen",
@@ -524,10 +510,6 @@ def _run_tool_raw(conv: str, name: str, args: dict[str, Any], said: str = "") ->
                 }
                 return "Prepared but NOT done yet; the user must confirm."
             return result if isinstance(result, str) else json.dumps(result)
-        if name == "app_usage":
-            from ultron.server import app_tracker
-
-            return json.dumps(app_tracker.usage(args.get("day", "today")))
         if name == "web_search":
             return untrusted.format(
                 "web search", json.dumps(web_search(args.get("query", "")))
@@ -651,6 +633,7 @@ def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
                 "local_files",
                 "local_notifications",
                 "highlight_control",
+                "local_activity",
                 "reset_voice",
                 "open_app",
                 "read_screen",
@@ -809,7 +792,9 @@ _NUMBERS = dict(
 def _personal_command(conv: str, text: str) -> str | None:
     """Handle common requests locally through the existing tool and approval path."""
     args: dict[str, Any] = {}
-    if voice_highlight.requested(text):
+    if app_tracker.requested(text):
+        name = "local_activity"
+    elif voice_highlight.requested(text):
         if not desktop_control_enabled():
             return "Windows desktop access is disabled."
         name = "highlight_control"
@@ -886,6 +871,7 @@ def _personal_command(conv: str, text: str) -> str | None:
         "local_files",
         "local_notifications",
         "highlight_control",
+        "local_activity",
         "reset_voice",
         "read_screen",
         "read_clipboard",
@@ -1386,11 +1372,15 @@ def review_memories(request: Request, response: Response) -> dict[str, Any]:
 
 
 @ultron_router.get("/v1/ultron/apps")
-def ultron_apps(request: Request, day: str = "today") -> dict[str, Any]:
+def ultron_apps(
+    request: Request, response: Response, day: str = "today"
+) -> dict[str, Any]:
     _check(request)
-    from ultron.server import app_tracker
-
-    return app_tracker.usage(day, 5)
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return app_tracker.usage(day, 5)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid activity date") from exc
 
 
 class _StopRequest(BaseModel):

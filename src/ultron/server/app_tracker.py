@@ -1,26 +1,20 @@
-"""Windows app-usage tracker for Ultron ("what apps did I use today?").
-
-Every 5 s, records which app is in the foreground, unless the user has been
-idle for 2+ minutes. Only app names are stored (never window titles: they can
-hold email subjects or document names that would then reach the cloud model).
-Data stays in ~/.openjarvis/app_usage.db as seconds per app per day.
-"""
+"""Opt-in Windows foreground totals. Never read titles, files or browser tabs."""
 
 from __future__ import annotations
 
 import logging
-import sqlite3
+import re
 import sys
 import threading
 import time
 from datetime import date, timedelta
 from typing import Any
 
-from ultron.core.paths import get_config_dir
+from ultron.server.ultron_safety import _lock, db
 
 logger = logging.getLogger(__name__)
 
-DB_PATH = get_config_dir() / "app_usage.db"
+
 INTERVAL_S = 5
 IDLE_LIMIT_S = 120
 
@@ -63,26 +57,32 @@ _NAMES = {
     "afterfx": "After Effects",
     "premiere": "Premiere Pro",
 }
-_IGNORE = {
-    "lockapp",
-    "searchhost",
-    "shellexperiencehost",
-    "startmenuexperiencehost",
-    "applicationframehost",
-}
-
+_EXCLUDED = {"msedge", "chrome", "firefox", "brave"}
 _started = False
-_lock = threading.Lock()
+_enabled = False
+_revision = 0
 _current = ""
+_RETENTION = 7
+_CONTROL = re.compile(
+    r"(enable|start|resume|pause|stop|disable) (?:my )?(?:app |activity )tracking",
+    re.I,
+)
+_RECALL = re.compile(
+    r"(?:what was i working on|what apps did i use|show my activity) (today|yesterday)",
+    re.I,
+)
+_STATUS = re.compile(r"(?:is activity tracking on|activity tracking status)", re.I)
 
 
-def _db() -> sqlite3.Connection:
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(DB_PATH, timeout=10)
-    con.execute(
-        "CREATE TABLE IF NOT EXISTS usage (day TEXT, app TEXT, seconds INTEGER, PRIMARY KEY (day, app))"
+def requested(text: str) -> bool:
+    return bool(
+        _CONTROL.fullmatch(text) or _RECALL.fullmatch(text) or _STATUS.fullmatch(text)
     )
-    return con
+
+
+def _allowed(exe: str) -> str | None:
+    key = exe.casefold().removesuffix(".exe")
+    return None if key in _EXCLUDED else _NAMES.get(key)
 
 
 def _foreground_app() -> str | None:
@@ -98,9 +98,11 @@ def _foreground_app() -> str | None:
         _fields_ = [("cbSize", w.UINT), ("dwTime", w.DWORD)]
 
     info = LASTINPUTINFO(cbSize=ctypes.sizeof(LASTINPUTINFO))
-    if user32.GetLastInputInfo(ctypes.byref(info)):
-        if (kernel32.GetTickCount() - info.dwTime) / 1000 > IDLE_LIMIT_S:
-            return None
+    if not user32.GetLastInputInfo(ctypes.byref(info)):
+        return None
+    elapsed = (kernel32.GetTickCount() - info.dwTime) & 0xFFFFFFFF
+    if elapsed >= IDLE_LIMIT_S * 1000:
+        return None
     hwnd = user32.GetForegroundWindow()
     if not hwnd:
         return None
@@ -110,63 +112,141 @@ def _foreground_app() -> str | None:
         exe = psutil.Process(pid.value).name()
     except (psutil.Error, ValueError):
         return None
-    key = exe.lower().removesuffix(".exe")
-    if key in _IGNORE:
-        return None
-    return _NAMES.get(key, key.replace("_", " ").title())
+    return _allowed(exe)
+
+
+def _prune(con: Any, today: date) -> None:
+    oldest = today - timedelta(days=_RETENTION - 1)
+    con.execute(
+        "DELETE FROM activity_totals WHERE day < ? OR day > ?",
+        (oldest.isoformat(), today.isoformat()),
+    )
+
+
+def _sample(today: date) -> None:
+    global _current
+    with _lock:
+        if not _enabled:
+            return
+        revision = _revision
+    app = _foreground_app()
+    with _lock:
+        if not _enabled or _revision != revision:
+            return
+        _current = app or ""
+        if app:
+            with db() as con:
+                con.execute(
+                    "INSERT INTO activity_totals VALUES (?,?,?) "
+                    "ON CONFLICT(day,app) DO UPDATE SET seconds=seconds+excluded.seconds",
+                    (today.isoformat(), app, INTERVAL_S),
+                )
 
 
 def _loop() -> None:
-    global _current
-    con = _db()
+    last = None
     while True:
         try:
-            app = _foreground_app()
-            _current = app or ""
-            if app:
-                con.execute(
-                    "INSERT INTO usage VALUES (?, ?, ?) ON CONFLICT(day, app) DO UPDATE SET seconds = seconds + ?",
-                    (date.today().isoformat(), app, INTERVAL_S, INTERVAL_S),
-                )
-                con.commit()
+            today = date.today()
+            if today != last:
+                with _lock, db() as con:
+                    _prune(con, today)
+                last = today
+            _sample(today)
         except Exception:
-            logger.debug("App tracker sample failed", exc_info=True)
+            logger.debug("Activity sample unavailable")
         time.sleep(INTERVAL_S)
 
 
 def start() -> None:
-    """Start the background sampler once (Windows only)."""
+    """Start retention maintenance. Sampling stays off until approved."""
     global _started
     with _lock:
         if _started or sys.platform != "win32":
             return
+        threading.Thread(target=_loop, name="kim-activity", daemon=True).start()
         _started = True
-    threading.Thread(target=_loop, name="ultron-app-tracker", daemon=True).start()
 
 
 def usage(day: str = "today", top: int = 10) -> dict[str, Any]:
-    """Minutes per app for 'today', 'yesterday' or an ISO date (YYYY-MM-DD)."""
-    d = {"today": date.today(), "yesterday": date.today() - timedelta(days=1)}.get(
-        str(day).lower().strip()
+    today = date.today()
+    requested_day = {"today": today, "yesterday": today - timedelta(days=1)}.get(
+        day.casefold()
     )
-    if d is None:
-        try:
-            d = date.fromisoformat(str(day).strip())
-        except ValueError:
-            d = date.today()
-    with _db() as con:
+    if requested_day is None:
+        requested_day = date.fromisoformat(day)
+    with _lock, db() as con:
+        _prune(con, today)
         rows = con.execute(
-            "SELECT app, seconds FROM usage WHERE day = ? ORDER BY seconds DESC LIMIT ?",
-            (d.isoformat(), max(1, min(int(top or 10), 30))),
+            "SELECT app,seconds FROM activity_totals WHERE day=? ORDER BY seconds DESC,app",
+            (requested_day.isoformat(),),
         ).fetchall()
+        return {
+            "day": requested_day.isoformat(),
+            "total_minutes": round(sum(seconds for _, seconds in rows) / 60, 1),
+            "apps": [
+                {"app": app, "minutes": round(seconds / 60, 1)}
+                for app, seconds in rows[: max(1, min(top, 30))]
+            ],
+            "current_app": _current if _enabled and requested_day == today else None,
+            "enabled": _enabled,
+        }
+
+
+def prepare(text: str) -> str | dict[str, Any]:
+    if _STATUS.fullmatch(text):
+        return "Activity tracking is on." if _enabled else "Activity tracking is off."
+    if match := _RECALL.fullmatch(text):
+        day = match[1].lower()
+        return {
+            "confirm": f"Read local app totals for {day} aloud? Say yes or cancel.",
+            "action": "local_activity",
+            "args": {"day": day, "date": date.today().isoformat()},
+        }
+    control = _CONTROL.fullmatch(text)
+    if not control or sys.platform != "win32":
+        return "Activity tracking requires Windows."
+    enable = control[1].casefold() in {"enable", "start", "resume"}
+    with _lock:
+        if _enabled == enable:
+            return "Tracking is already on." if enable else "Tracking is already off."
+        revision = _revision
+    prompt = (
+        "Track known foreground app names and time until paused or KIM restarts? "
+        "Keep local daily totals for seven days. Browsers and titles are excluded."
+        if enable
+        else "Pause app tracking? Existing totals expire after seven days."
+    )
     return {
-        "day": d.isoformat(),
-        "total_minutes": round(sum(s for _, s in rows) / 60),
-        "apps": [{"app": a, "minutes": round(s / 60, 1)} for a, s in rows],
-        "current_app": _current or None,
+        "confirm": prompt + " Say yes or cancel.",
+        "action": "local_activity",
+        "args": {"enabled": enable, "revision": revision},
     }
 
 
-if __name__ == "__main__":  # self-check: one sample, then today's totals
-    print("foreground now:", _foreground_app())
-    print(usage("today", 5))
+def execute(args: dict[str, Any]) -> str:
+    global _enabled, _revision, _current
+    if "day" in args:
+        if date.today().isoformat() != args["date"]:
+            return "The date changed. Ask again."
+        data = usage(args["day"], 5)
+        if not data["apps"]:
+            return f"No recorded app activity for {args['day']}."
+        details = ". ".join(
+            f"{row['app']}, {row['minutes']} minutes" for row in data["apps"]
+        )
+        return (
+            f"Estimated foreground time {args['day']}, {data['total_minutes']} minutes. "
+            f"Top apps: {details}. I did not record specific tasks."
+        )
+    with _lock:
+        if sys.platform != "win32" or args["revision"] != _revision:
+            return "Tracking settings changed. Ask again."
+        _enabled = args["enabled"]
+        _revision += 1
+        _current = ""
+        return (
+            "Tracking enabled until pause or restart."
+            if _enabled
+            else "Tracking paused."
+        )

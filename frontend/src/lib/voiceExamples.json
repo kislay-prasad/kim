@@ -25,6 +25,11 @@
     "examples": ["Describe my screen", "Translate my screen into Tamil", "Translate my screen into English", "What did I just copy?"]
   },
   {
+    "title": "Activity recall",
+    "hint": "Off by default. Tracking lasts until paused or restarted. Local app totals expire after seven days. Browsers and window titles are excluded.",
+    "examples": ["Enable activity tracking", "Is activity tracking on?", "What was I working on yesterday?", "Pause activity tracking"]
+  },
+  {
     "title": "Conversation",
     "hint": "Special modes restrict tools. Return to standard mode to use all available commands.",
     "examples": ["What mode am I in?", "Switch to secretary mode", "Switch to developer mode", "Switch to researcher mode", "Switch to companion mode", "Standard mode"]

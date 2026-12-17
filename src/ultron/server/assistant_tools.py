@@ -136,6 +136,7 @@ NAMES = {t["function"]["name"] for t in TOOLS} | {
     "local_projects",
     "local_files",
     "local_notifications",
+    "local_activity",
     "reset_voice",
 }
 
@@ -334,6 +335,10 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             "action": "reset_voice",
             "args": {"version": version},
         }
+    if name == "local_activity":
+        from ultron.server import app_tracker
+
+        return app_tracker.prepare(said)
     if name == "local_notifications":
         from ultron.server import voice_notifications
 
@@ -631,6 +636,10 @@ def execute(action: str, args: dict[str, Any]) -> str:
         repeat = f", every {schedule[0]}" if schedule else ""
         return f"Reminder set for {_nice(when)}{repeat}: {text}"
 
+    if action == "local_activity":
+        from ultron.server import app_tracker
+
+        return app_tracker.execute(args)
     if action == "local_notifications":
         from ultron.server import voice_notifications
 
