@@ -646,6 +646,24 @@ def _approved(
                     "saved_workspace",
                 }:
                     args = {**args, "stop": _ACTIVE[conv]}
+                if draft["action"] == "local_files" and "skill" in args:
+                    if not voice_modes.allows(conv, "local_files"):
+                        return voice_modes.DENIED
+                    from ultron.server import signed_skills
+
+                    log_action(conv, "approved:skill_" + args["skill"], {}, "Approved")
+                    if args["skill"] == "review":
+                        reviewed = signed_skills.review(args["entry"])
+                        if isinstance(reviewed, str):
+                            return reviewed
+                        prompt, install = reviewed
+                        _DRAFTS[conv] = {
+                            **draft,
+                            "args": install,
+                            "say": prompt,
+                            "expires": time.monotonic() + _APPROVAL_TTL,
+                        }
+                        return prompt
                 if draft["action"] == "local_files" and "sources" in args:
                     if not voice_modes.allows(conv, "local_files"):
                         return voice_modes.DENIED

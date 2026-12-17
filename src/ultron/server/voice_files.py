@@ -68,10 +68,11 @@ def clear(session: str) -> None:
 
 
 def matches(text: str) -> bool:
-    from ultron.server import audio_studio, developer_tests, video_tools
+    from ultron.server import audio_studio, developer_tests, signed_skills, video_tools
 
     return (
-        developer_tests.requested(text)
+        signed_skills.requested(text)
+        or developer_tests.requested(text)
         or bool(_BRIEF_GUARD.match(text))
         or video_tools.requested(text)
         or audio_studio.requested(text)
@@ -465,8 +466,10 @@ def _write_deck(entry: File, target: Path, parent: tuple[int, int]) -> str:
 
 
 def prepare(session: str, text: str) -> str | dict[str, Any]:
-    from ultron.server import audio_studio, developer_tests, video_tools
+    from ultron.server import audio_studio, developer_tests, signed_skills, video_tools
 
+    if signed_skills.requested(text):
+        return signed_skills.prepare(session, text)
     if developer_tests.requested(text):
         return developer_tests.prepare(session, text)
     if _BRIEF_GUARD.match(text):
@@ -540,6 +543,10 @@ def prepare(session: str, text: str) -> str | dict[str, Any]:
 
 
 def execute(args: dict[str, Any]) -> str:
+    if "skill" in args:
+        from ultron.server import signed_skills
+
+        return signed_skills.execute(args)
     if "plan" in args:
         return _apply(**args)
     entry = args["entry"]

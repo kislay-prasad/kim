@@ -968,3 +968,89 @@ def test_unittest_real_container_pass_and_failure(python_project):
     assert "assertion failed" in say("yes")[0]
     assert (folder / "sample.py").read_bytes() == original
     assert not (folder / "__pycache__").exists()
+
+
+@pytest.fixture
+def conversion(home, monkeypatch, tmp_path):
+    import base64
+    import json
+
+    from ultron.security.signing import generate_keypair, sign_b64
+    from ultron.server import signed_skills
+
+    say, file, _ = home
+    monkeypatch.setattr(signed_skills, "get_config_dir", lambda: tmp_path)
+    keys = generate_keypair()
+    trust = tmp_path / "skill-publishers.json"
+    trust.write_text(json.dumps({"studio": base64.b64encode(keys.public_key).decode()}))
+    package = file.with_name("minutes.kimskill")
+
+    def stage(*, unsigned=False, tamper=False, **fields):
+        data = {
+            "name": "seconds",
+            "version": 1,
+            "publisher": "studio",
+            "format": "kim.linear.v1",
+            "permissions": [],
+            "factor": 60,
+            "offset": 0,
+            "test": [2, 120],
+            **fields,
+        }
+        canonical = json.dumps(data, sort_keys=True, separators=(",", ":")).encode()
+        doc = {"manifest": data}
+        if not unsigned:
+            doc["signature"] = sign_b64(canonical, keys.private_key)
+        if tamper:
+            data["factor"] = 42
+            data["test"] = [2, 84]
+        package.write_text(json.dumps(doc))
+        say("Find kimskill files in Documents")
+        assert say("install skill file one")[1]
+        return say("yes")
+
+    return say, stage, trust
+
+
+def test_signed_conversion_approval_update_and_revocation(conversion):
+    say, stage, trust = conversion
+    prompt, pending = stage()
+    assert pending and "studio" in prompt and "No extra permissions" in prompt
+    say("cancel")
+    assert not say("run skill seconds on 2")[1]
+    assert stage()[1]
+    assert "Installed" in say("yes")[0]
+    assert say("run skill seconds on 1.25")[1]
+    assert "75.00" in say("yes")[0]
+    assert not stage()[1]
+    assert stage(version=2)[1]
+    assert "version 2" in say("yes")[0]
+    assert not stage(version=1)[1]
+    assert stage(version=3)[1]
+    trust.write_text("{}")
+    assert "unavailable" in say("yes")[0]
+    assert say("run skill seconds on 2")[1]
+    assert "unavailable" in say("yes")[0]
+    assert say("remove skill seconds")[1]
+    assert "removed" in say("yes")[0]
+    assert not say("run skill seconds on 2")[1]
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"unsigned": True},
+        {"tamper": True},
+        {"publisher": "unknown"},
+        {"permissions": ["network"]},
+        {"test": [2, 1]},
+        {"code": "unsupported"},
+        {"format": "script"},
+        {"version": True},
+    ],
+)
+def test_reject_untrusted_or_unexpected_conversion(conversion, options):
+    say, stage, _ = conversion
+    msg, pending = stage(**options)
+    assert "unavailable" in msg and not pending
+    assert not say("run skill seconds on 2")[1]
