@@ -35,6 +35,11 @@
     "examples": ["Add appointment design review tomorrow at 3 pm for 30 minutes", "List appointments tomorrow", "Cancel appointment 1", "Draft a meeting proposal tomorrow for 30 minutes between 9 and 17"]
   },
   {
+    "title": "Folder backups",
+    "hint": "Choose a local Documents subfolder. Copies stay unencrypted in Documents on the same drive. Restore creates a separate folder. Use the number from List backups.",
+    "examples": ["Back up folder Atlas in Documents", "List backups", "Inspect backup 1", "Restore backup 1"]
+  },
+  {
     "title": "Conversation",
     "hint": "Special modes restrict tools. Return to standard mode to use all available commands.",
     "examples": ["What mode am I in?", "Switch to secretary mode", "Switch to developer mode", "Switch to researcher mode", "Switch to companion mode", "Standard mode"]

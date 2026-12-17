@@ -183,13 +183,31 @@ def test_one_clipboard_read_only_after_current_consent(say, monkeypatch):
     "value", ["OTP 123456", "password: hunter2", "x" * 501, "4291"]
 )
 def test_sensitive_clipboard_is_not_spoken(value, say, monkeypatch):
+    from types import SimpleNamespace
+
     from ultron.server import voice_clipboard
+
+    # Regression: this CI timestamp contains the same digits as the test PIN.
+    stamp = 1797466546.142917
+    monkeypatch.setattr(ultron_safety, "time", SimpleNamespace(time=lambda: stamp))
 
     monkeypatch.setattr(voice_clipboard, "_sequence", lambda: 481)
     monkeypatch.setattr(voice_clipboard, "_read", lambda _: value)
     assert say("what is on my clipboard")[1]
     assert "cannot safely" in say("yes")[0]
-    assert value not in str(ultron_safety.recent_actions())
+    assert ultron_safety.recent_actions() == [
+        {
+            "ts": stamp,
+            "channel": "voice-test",
+            "tool": tool,
+            "args": "{}",
+            "result": result,
+        }
+        for tool, result in (
+            ("approved:read_clipboard", "Approved"),
+            ("read_clipboard", "Pending approval"),
+        )
+    ]
 
 
 @pytest.mark.parametrize("changed", [True, False])
