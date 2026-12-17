@@ -145,10 +145,6 @@ class TestTerminalConfirm:
 # Static scan: no always-True confirmation callback anywhere in src/ultron.
 # ---------------------------------------------------------------------------
 
-# The only allowed always-yes callback is the explicit, person-chosen
-# ``ultron agents ask --auto-approve`` flag, inside ``if auto_approve:``.
-_ALLOWED = {("cli/agent_cmd.py", "ask")}
-
 
 def _is_always_true_lambda(node: ast.AST) -> bool:
     return (
@@ -175,8 +171,7 @@ def _find_auto_approvals(root: Path = SRC) -> list[tuple[str, str, int]]:
 
             def _hit(self, node):
                 fn = func_stack[-1] if func_stack else "<module>"
-                if (rel, fn) not in _ALLOWED:
-                    hits.append((rel, fn, node.lineno))
+                hits.append((rel, fn, node.lineno))
 
             def visit_keyword(self, node):  # noqa: N802
                 if node.arg == "confirm_callback" and _is_always_true_lambda(
@@ -294,3 +289,110 @@ def test_live_stream_path_executor_refuses_gated_tools(tmp_path, monkeypatch):
     for kw in built:
         assert kw.get("interactive", False) is False
         assert kw.get("confirm_callback") is None
+
+
+@pytest.mark.parametrize("options", [[], ["--no-yes"]])
+def test_agent_ask_denies_piped_approval(monkeypatch, options):
+    from click.testing import CliRunner
+
+    from ultron.cli import agent_cmd
+
+    manager = MagicMock()
+    executor = MagicMock()
+    monkeypatch.setattr(agent_cmd, "_get_manager", lambda: manager)
+    monkeypatch.setattr(
+        agent_cmd, "_get_scheduler_and_executor", lambda: (None, executor, None)
+    )
+    decisions = []
+
+    def run_tick(ex, *_):
+        decisions.append(ex._confirm_callback("Allow action?"))
+
+    monkeypatch.setattr(agent_cmd, "_run_tick_with_live_trace", run_tick)
+    result = CliRunner().invoke(agent_cmd.ask, [*options, "id", "task"], input="yes\n")
+    assert result.exit_code == 0, result.output
+    assert decisions == [False]
+
+
+def test_agent_ask_rejects_blanket_approval_before_queueing(monkeypatch):
+    from click.testing import CliRunner
+
+    from ultron.cli import agent_cmd
+
+    manager = MagicMock()
+    monkeypatch.setattr(agent_cmd, "_get_manager", lambda: manager)
+    result = CliRunner().invoke(agent_cmd.ask, ["--yes", "id", "task"])
+    assert result.exit_code == 2
+    manager.send_message.assert_not_called()
+
+
+@pytest.mark.skipif(not HAS_FASTAPI, reason="fastapi not installed")
+@pytest.mark.parametrize("route", ["deep_research", "imessage", "sendblue"])
+def test_managed_research_executor_denies_gated_tools(tmp_path, monkeypatch, route):
+    from fastapi import FastAPI
+
+    from ultron.agents.deep_research import DeepResearchAgent
+    from ultron.agents.manager import AgentManager
+    from ultron.server import agent_manager_routes as routes
+
+    _Counter.calls = 0
+    results = []
+    real_init = DeepResearchAgent.__init__
+
+    def init(self, *args, **kwargs):
+        real_init(self, *args, **kwargs)
+        results.append(
+            self._executor.execute(ToolCall(id="1", name="dangerous", arguments="{}"))
+        )
+
+    monkeypatch.setattr(DeepResearchAgent, "__init__", init)
+    monkeypatch.setattr(
+        DeepResearchAgent,
+        "run",
+        MagicMock(return_value=MagicMock(content="finished", metadata={})),
+    )
+    tools = [_DangerousTool()]
+    monkeypatch.setattr(routes, "_build_deep_research_tools", lambda **kw: tools)
+    monkeypatch.setattr(
+        routes,
+        "resolve_agent_tools",
+        lambda *a, **kw: MagicMock(instances=tools, mcp_clients=[]),
+    )
+    monkeypatch.setattr("ultron.channels.imessage_daemon.is_running", lambda: False)
+    monkeypatch.setattr("ultron.channels.imessage_daemon.run_daemon", MagicMock())
+    monkeypatch.setattr("ultron.channels.sendblue.SendBlueChannel", MagicMock())
+    monkeypatch.setattr("ultron.server.session_store.SessionStore", MagicMock())
+    monkeypatch.setattr("ultron.server.channel_bridge.ChannelBridge", MagicMock())
+    mgr = AgentManager(db_path=str(tmp_path / "agents.db"))
+    try:
+        app = FastAPI()
+        app.state.engine = MagicMock(engine_id="mock", _model="test-model")
+        app.state.bus = None
+        for router in routes.create_agent_manager_router(mgr):
+            app.include_router(router)
+        agent = mgr.create_agent(name="researcher", agent_type="deep_research")
+        url = f"/v1/managed-agents/{agent['id']}"
+        with TestClient(app) as client:
+            if route == "deep_research":
+                response = client.post(
+                    url + "/messages", json={"content": "test", "stream": True}
+                )
+            else:
+                response = client.post(
+                    url + "/channels",
+                    json={
+                        "channel_type": route,
+                        "config": {
+                            "identifier": "fixture",
+                            "api_key_id": "fake",
+                            "api_secret_key": "fake",
+                        },
+                    },
+                )
+        assert response.is_success, response.text
+        assert len(results) == 1
+        assert not results[0].success
+        assert "requires confirmation" in results[0].content
+        assert _Counter.calls == 0
+    finally:
+        mgr.close()
