@@ -7,6 +7,7 @@ on:
       - 'KIM_BACKEND'
       - 'frontend/src-tauri/src/**'
       - 'frontend/src-tauri/Cargo.toml'
+      - 'frontend/src-tauri/scripts/capture-test-launcher.nsh'
       - 'frontend/src-tauri/tauri.kim-runtime.conf.json'
       - 'pyproject.toml'
       - 'uv.lock'
@@ -59,12 +60,17 @@ jobs:
         shell: pwsh
         run: |
           Move-Item -LiteralPath "$env:RUNNER_TEMP\KIM runtime test" -Destination src-tauri/kim-runtime
+          $referenceDir = Join-Path $env:RUNNER_TEMP 'NSIS reference'
+          New-Item -ItemType Directory -Path $referenceDir -ErrorAction Stop | Out-Null
+          $env:KIM_LAUNCHER_INPUT = Join-Path $PWD 'src-tauri\target\release\openjarvis-desktop.exe'
+          $env:KIM_LAUNCHER_REFERENCE = Join-Path $referenceDir 'openjarvis-desktop.exe'
           npx --no-install tauri build --features kim-runtime --bundles nsis --config src-tauri/tauri.kim-runtime.conf.json
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $release = Resolve-Path src-tauri/target/release
           $installer = @(Get-ChildItem "$release\bundle\nsis\*.exe" -File)
           if ($installer.Count -ne 1 -or $installer[0].Length -eq 0) { throw 'Expected one NSIS installer' }
           Get-FileHash $installer[0].FullName -Algorithm SHA256
+          Get-FileHash -LiteralPath $env:KIM_LAUNCHER_REFERENCE -Algorithm SHA256 -ErrorAction Stop
           Set-Location $env:RUNNER_TEMP
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
           $env:OPENJARVIS_HOME = Join-Path $env:RUNNER_TEMP 'packaged config'
@@ -80,7 +86,8 @@ jobs:
           & 7z x -tNsis -aou -bso0 "-o$payload" $installer.FullName
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $original = Resolve-Path frontend/src-tauri/kim-runtime
-          & "$original\python.exe" -I -B deploy/windows/check_payload.py $original "$release\openjarvis-desktop.exe" $payload
+          $launcher = Join-Path $env:RUNNER_TEMP 'NSIS reference\openjarvis-desktop.exe'
+          & "$original\python.exe" -I -B deploy/windows/check_payload.py $original $launcher $payload
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Set-Location $env:RUNNER_TEMP
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
