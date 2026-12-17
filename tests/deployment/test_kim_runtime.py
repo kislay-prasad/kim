@@ -5,9 +5,11 @@ from pathlib import Path
 
 import pytest
 
-stage = runpy.run_path(
+runtime = runpy.run_path(
     str(Path(__file__).resolve().parents[2] / "deploy/windows/stage_runtime.py")
-)["stage"]
+)
+stage = runtime["stage"]
+managed_base = runtime["managed_base"]
 
 
 @pytest.fixture
@@ -73,3 +75,28 @@ def test_runtime_rejects_redirect(layout):
     with pytest.raises(ValueError, match="redirected"):
         stage(*layout)
     assert not (out / "KIM_BACKEND").exists()
+
+
+def test_managed_base_binds_to_exact_version(tmp_path):
+    exact = tmp_path / "cpython-3.12.12-windows-x86_64-none"
+    exact.mkdir()
+    assert managed_base(exact, "3.12.12") == exact
+    other = tmp_path / "different"
+    other.mkdir()
+    with pytest.raises(ValueError, match="Unexpected"):
+        managed_base(other, "3.12.12")
+
+
+def test_managed_base_never_follows_redirected_version(tmp_path):
+    exact = tmp_path / "cpython-3.12.12-windows-x86_64-none"
+    exact.mkdir()
+    alias = tmp_path / "cpython-3.12-windows-x86_64-none"
+    redirected = tmp_path / "cpython-3.12.11-windows-x86_64-none"
+    try:
+        alias.symlink_to(exact, target_is_directory=True)
+        redirected.symlink_to(exact, target_is_directory=True)
+    except OSError:
+        pytest.skip("Symlink creation unavailable")
+    assert managed_base(alias, "3.12.12") == exact
+    with pytest.raises(ValueError, match="redirected"):
+        managed_base(alias, "3.12.11")

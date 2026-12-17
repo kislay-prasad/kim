@@ -57,6 +57,15 @@ def stage(base: Path, packages: Path, output: Path, marker: Path) -> None:
     _copy(marker, output / "KIM_BACKEND")
 
 
+def managed_base(prefix: Path, version: str) -> Path:
+    """Use the exact uv install, never copy from its moving minor-version link."""
+    exact = prefix.parent / f"cpython-{version}-windows-x86_64-none"
+    _reject_redirect(exact)
+    if not prefix.samefile(exact):
+        raise ValueError("Unexpected managed interpreter location")
+    return exact
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("destination", type=Path)
@@ -68,7 +77,7 @@ def main() -> None:
     ):
         raise SystemExit("Run using the locked Windows x64 Python 3.12 environment")
     stage(
-        Path(sys.base_prefix),
+        managed_base(Path(sys.base_prefix), ".".join(map(str, sys.version_info[:3]))),
         Path(sysconfig.get_path("purelib")),
         args.destination,
         Path(__file__).resolve().parents[2] / "KIM_BACKEND",
