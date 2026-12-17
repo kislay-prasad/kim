@@ -21,7 +21,63 @@ _SHOW = re.compile(
 _BRIEF = re.compile(
     r"(?:(?:give|read|tell) me )?(?:my |the )?morning brief(?:ing)?", re.I
 )
+_FOCUS = re.compile(
+    r"what should i (?:work on|focus on)(?: next)?|suggest (?:a |my )?next task", re.I
+)
+_TOPIC = re.compile(r"i prefer working on (.{2,60})", re.I)
+_DURATION = re.compile(r"i prefer (\d{1,3})[ -]minute focus sessions", re.I)
 HELP = "Try add a goal to study Spanish. Then say set goal 1 next step to read."
+
+
+def focus_request(text: str) -> bool:
+    return bool(_FOCUS.fullmatch(text))
+
+
+def _suggest() -> str:
+    """Apply explicit preferences to active goals without creating a second profile."""
+    with _lock, db() as con:
+        goals = con.execute(
+            "SELECT id,title,next_step FROM goals WHERE progress<100 ORDER BY id"
+        ).fetchall()
+        facts = con.execute(
+            "SELECT id,fact FROM memory WHERE fact LIKE 'I prefer %' "
+            "ORDER BY ts DESC,id DESC"
+        ).fetchall()
+    if not goals:
+        return "No active goals. Try add a goal to learn Spanish."
+    topic = duration = None
+    for number, fact in facts:
+        if looks_secret(fact):
+            continue
+        if topic is None and (match := _TOPIC.fullmatch(fact)):
+            topic = (number, match[1].casefold())
+        if duration is None and (match := _DURATION.fullmatch(fact)):
+            if 5 <= int(match[1]) <= 120:
+                duration = (number, int(match[1]))
+        if topic and duration:
+            break
+    eligible = goals
+    reasons = []
+    if topic:
+        pattern = re.compile(r"(?<!\w)" + re.escape(topic[1]) + r"(?!\w)")
+        matches = [
+            row
+            for row in goals
+            if pattern.search(f"{row[1]} {row[2] or ''}".casefold())
+        ]
+        if matches:
+            eligible = matches
+            reasons.append(f"Topic matched memory {topic[0]}.")
+        else:
+            reasons.append(f"No active goal matched the topic in memory {topic[0]}.")
+    number, title, step = next((row for row in eligible if row[2]), eligible[0])
+    action = step or "choose the first step"
+    suggestion = f"Goal {number}, {title}. Try this: {action}."
+    if duration:
+        reasons.append(f"Try {duration[1]} minutes, based on memory {duration[0]}.")
+    if not reasons:
+        reasons.append("I used your active goal list. No focus preferences applied.")
+    return " ".join([suggestion, *reasons])
 
 
 def matches(text: str) -> bool:
@@ -81,6 +137,8 @@ def summary(brief: bool, page: int = 1) -> str:
 
 
 def prepare(text: str) -> str | dict[str, Any]:
+    if focus_request(text):
+        return _suggest()
     if _BRIEF.fullmatch(text):
         return summary(True)
     if show := _SHOW.fullmatch(text):
