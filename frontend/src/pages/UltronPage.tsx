@@ -1,3 +1,4 @@
+import { installedVoices, localVoice, speakLocal } from '../lib/systemSpeech';
 import { KimFace } from '../components/KimFace';
 import { avatarPose } from '../lib/avatarPose';
 import { VoiceGuide } from '../components/VoiceGuide';
@@ -144,19 +145,6 @@ function cleanForSpeech(text: string, creator = ''): string {
     .trim();
 }
 
-function pickBrowserVoice(name: string): SpeechSynthesisVoice | undefined {
-  const voices = speechSynthesis.getVoices().filter((v) => v.localService);
-  if (name) return voices.find((v) => v.name === name);
-  // Edge ships natural neural voices; prefer a British male, then any en-GB.
-  return (
-    voices.find((v) => /Ryan.*Natural|Thomas.*Natural/i.test(v.name)) ||
-    voices.find((v) => /en-GB/i.test(v.lang) && /Natural/i.test(v.name)) ||
-    voices.find((v) => /George|Ryan/i.test(v.name)) ||
-    voices.find((v) => /en-GB/i.test(v.lang)) ||
-    voices.find((v) => /^en/i.test(v.lang))
-  );
-}
-
 export function UltronPage() {
   const navigate = useNavigate();
   const [settings, setSettings] = useState<Settings>(loadSettings);
@@ -204,6 +192,8 @@ export function UltronPage() {
   };
 
   const [now, setNow] = useState(() => new Date());
+  const [speechIssue, setSpeechIssue] = useState('');
+  const speechRef = useRef<AbortController | null>(null);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -395,27 +385,18 @@ export function UltronPage() {
     sourceRef.current = null;
   }, []);
 
-  const playBrowser = useCallback(
-    (text: string, runId: number) =>
-      new Promise<void>((resolve) => {
-        if (runId !== runIdRef.current) return resolve();
-        const u = new SpeechSynthesisUtterance(text);
-        const s = settingsRef.current;
-        // Hindi needs a Hindi voice: an English one mangles it
-        const hindi = /[\u0900-\u097f]/.test(text);
-        const v = hindi ? speechSynthesis.getVoices().filter((v) => v.localService).find((x) => x.lang === 'hi-IN') : pickBrowserVoice(s.browserVoice);
-        if (!v) {
-          say({ role: 'system', text: 'No compatible local system voice. Select Kokoro or install a system voice.' });
-          return resolve();
-        }
-        u.voice = v;
-        if (hindi) u.lang = 'hi-IN';
-        u.rate = s.rate;
-        u.onend = u.onerror = () => resolve();
-        speechSynthesis.speak(u);
-      }),
-    [say],
-  );
+  const playBrowser = useCallback(async (text: string, runId: number) => {
+    if (runId !== runIdRef.current) return;
+    const controller = new AbortController();
+    speechRef.current = controller;
+    const s = settingsRef.current;
+    const result = await speakLocal(text, s.browserVoice, s.rate, controller.signal);
+    if (speechRef.current === controller) speechRef.current = null;
+    if (runId !== runIdRef.current || result === 'stopped') return;
+    setSpeechIssue(result === 'done' ? '' : result === 'unavailable'
+      ? 'No compatible local voice. Install one or choose another voice in Settings.'
+      : 'System speech failed. Your message is in the transcript.');
+  }, []);
 
   const stopSession = useCallback(() => {
     const previous = conversation.current;
@@ -438,7 +419,8 @@ export function UltronPage() {
     spokeAtRef.current = Date.now(); // keep filtering echo of the cut-off reply
     abortRef.current?.abort();
     abortRef.current = null;
-    speechSynthesis.cancel();
+    speechRef.current?.abort();
+    speechRef.current = null;
     try {
       sourceRef.current?.stop();
     } catch {
@@ -482,7 +464,9 @@ export function UltronPage() {
           if (runId !== runIdRef.current) return;
           if (phaseRef.current !== 'speaking') go('speaking');
           if (s.engine === 'browser') await playBrowser(clean, runId);
-          else if (blob) await playKokoro(blob, runId);
+          else if (blob) {
+            try { await playKokoro(blob, runId); } catch { audioMissing = true; }
+          }
           else audioMissing = true;
         });
       };
@@ -548,7 +532,9 @@ export function UltronPage() {
       await playing;
 
       if (runId !== runIdRef.current) return;
-      if (audioMissing) say({ role: 'system', text: 'Kokoro is unavailable. Your reply is in the transcript.' });
+      if (s.engine === 'kokoro' && full) {
+        setSpeechIssue(audioMissing ? 'Kokoro is unavailable. Your reply is in the transcript.' : '');
+      }
       if (full && !failed) orbBeat('doneAt');
       orbRef.current.effort = 'easy';
       // History goes back to the cloud, so store it without the creator's name.
@@ -575,8 +561,14 @@ export function UltronPage() {
         if (runId !== runIdRef.current) return;
         if (s.engine !== 'browser') {
           const blob = await synthesizeSpeech(part, { voiceId: s.kokoroVoice, speed: s.rate }).catch(() => null);
-          if (blob) await playKokoro(blob, runId);
-          else say({ role: 'system', text: 'Kokoro is unavailable. Your notification is in the transcript.' });
+          if (runId !== runIdRef.current) return;
+          try {
+            if (!blob) throw new Error();
+            await playKokoro(blob, runId);
+          } catch {
+            if (runId === runIdRef.current) setSpeechIssue('Kokoro is unavailable. Your notification is in the transcript.');
+            break;
+          }
         } else await playBrowser(part, runId);
       }
       spokeAtRef.current = Date.now();
@@ -785,12 +777,13 @@ export function UltronPage() {
 
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 1000);
-    const loadVoices = () => setVoices(speechSynthesis.getVoices().filter((v) => v.localService));
+    const loadVoices = () => setVoices(installedVoices());
     loadVoices();
-    speechSynthesis.addEventListener('voiceschanged', loadVoices);
+    globalThis.speechSynthesis?.addEventListener('voiceschanged', loadVoices);
     return () => {
       clearInterval(id);
-      speechSynthesis.removeEventListener('voiceschanged', loadVoices);
+      speechRef.current?.abort();
+      globalThis.speechSynthesis?.removeEventListener('voiceschanged', loadVoices);
     };
   }, []);
 
@@ -1029,6 +1022,20 @@ export function UltronPage() {
             {/* remounted when the orb style changes: a canvas keeps its first context type */}
             <canvas key={settings.orb} ref={canvasRef} className="jv-canvas" />
           </button>
+          {speechIssue && (
+            <div className="jv-diagnostics" role="status">
+              <p>{speechIssue}</p>
+              {settings.engine === 'kokoro' && localVoice(voices, '', settings.lang === 'hi-IN') && (
+                <button type="button" className="jv-reset jv-check-services"
+                  onClick={() => {
+                    update({ engine: 'browser', browserVoice: '' });
+                    setSpeechIssue('');
+                  }}>
+                  Use local system voice for future replies
+                </button>
+              )}
+            </div>
+          )}
           <div className="jv-status" role="status">
             <span className="jv-dot" />
             {statusText}
@@ -1047,7 +1054,7 @@ export function UltronPage() {
             <dt>Ears</dt>
             <dd>Whisper · local</dd>
             <dt>Voice</dt>
-            <dd>{settings.engine === 'browser' ? pickBrowserVoice(settings.browserVoice)?.name.replace(/^Microsoft /, '') || 'Browser' : `Kokoro · ${settings.kokoroVoice}`}</dd>
+            <dd>{settings.engine === 'browser' ? localVoice(voices, settings.browserVoice)?.name.replace(/^Microsoft /, '') || 'Unavailable' : `Kokoro · ${settings.kokoroVoice}`}</dd>
           </dl>
           <button className="jv-reset jv-check-services" onClick={() => void checkServices()} disabled={checking}>
             {checking ? 'Checking…' : 'Check local services'}
@@ -1179,7 +1186,7 @@ export function UltronPage() {
 
             <label>
               Voice engine
-              <select value={settings.engine} onChange={(e) => update({ engine: e.target.value as Settings['engine'] })}>
+              <select value={settings.engine} onChange={(e) => { setSpeechIssue(''); update({ engine: e.target.value as Settings['engine'] }); }}>
                 <option value="browser">Local system voice</option>
                 <option value="kokoro">Kokoro (local, ~3 s per sentence)</option>
               </select>
