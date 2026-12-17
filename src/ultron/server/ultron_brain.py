@@ -1,4 +1,4 @@
-"""Assistant: local Ollama or explicit Gemini with Gmail tools, shared by voice + Telegram.
+"""Assistant: local Ollama or explicit Gemini with Gmail tools, for local voice sessions.
 
 The model may request approved inbox counts and draft mail. It can never send: a draft is
 held per conversation, and plain code sends it only when the user's very next
@@ -1043,6 +1043,13 @@ def _command_text(said: str) -> str:
 
 def _instant(conv: str, said: str) -> str | None:
     command = _command_text(said)
+    if re.fullmatch(
+        r"(?:(?:is |enable |start |turn on |disable |stop |turn off |check )?"
+        r"(?:kim )?remote (?:access|companion)(?: on| enabled| status)?)",
+        command.rstrip("?.!"),
+        re.I,
+    ):
+        return "KIM remote access is disabled. Remote pairing is unavailable."
     if response := voice_modes.command(conv, command.rstrip("?.!")):
         return response
     if _MAIL_GUARD.match(command):
