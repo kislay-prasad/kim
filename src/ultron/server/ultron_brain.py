@@ -646,6 +646,13 @@ def _approved(
                     "saved_workspace",
                 }:
                     args = {**args, "stop": _ACTIVE[conv]}
+                if draft["action"] == "local_files" and "sources" in args:
+                    if not voice_modes.allows(conv, "local_files"):
+                        return voice_modes.DENIED
+                    args = {**args, "session": conv, "stop": _ACTIVE[conv]}
+                    log_action(
+                        conv, "approved:isolated_unittest", {}, "Python snapshot"
+                    )
                 if draft["action"] == "local_files" and args.get("brief"):
                     if not local_model or draft.get("model") != local_model:
                         return "Local model changed. Request the brief again."

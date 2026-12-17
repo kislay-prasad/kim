@@ -10,6 +10,11 @@
     "examples": ["What do you remember about me?", "Remember that I prefer working on Spanish", "Remember that I prefer 25 minute focus sessions", "Edit memory 1 to I prefer working on drawing", "Delete memory 1"]
   },
   {
+    "title": "Python tests",
+    "hint": "Requires local Docker and the pinned Python image. Select a project subfolder with at most ten Python files. Only standard library unittest is supported.",
+    "examples": ["Find py files in Documents", "Run tests beside file one"]
+  },
+  {
     "title": "Local research brief",
     "hint": "One text or Markdown source up to 6000 characters. Check the selected lines before relying on the draft. Requires local Ollama.",
     "examples": ["Find txt files in Documents", "Make a local research brief from file one"]

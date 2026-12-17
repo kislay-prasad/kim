@@ -68,10 +68,11 @@ def clear(session: str) -> None:
 
 
 def matches(text: str) -> bool:
-    from ultron.server import audio_studio, video_tools
+    from ultron.server import audio_studio, developer_tests, video_tools
 
     return (
-        bool(_BRIEF_GUARD.match(text))
+        developer_tests.requested(text)
+        or bool(_BRIEF_GUARD.match(text))
         or video_tools.requested(text)
         or audio_studio.requested(text)
         or text.casefold() != "open file explorer"
@@ -194,7 +195,7 @@ def _compare_preview(session: str, match: re.Match[str]) -> str | dict[str, Any]
     }
 
 
-def _read_lines(entry: File) -> list[str]:
+def _checked_text(entry: File) -> bytes:
     if inspect_file(entry.path) != entry:
         raise ValueError
     with entry.path.open("rb") as stream:
@@ -207,7 +208,11 @@ def _read_lines(entry: File) -> list[str]:
         raise ValueError
     if looks_secret(text) or any(looks_secret(line) for line in lines):
         raise ValueError
-    return lines
+    return raw
+
+
+def _read_lines(entry: File) -> list[str]:
+    return _checked_text(entry).decode("utf-8-sig").splitlines()
 
 
 def _compare(first: File, second: File) -> str:
@@ -460,8 +465,10 @@ def _write_deck(entry: File, target: Path, parent: tuple[int, int]) -> str:
 
 
 def prepare(session: str, text: str) -> str | dict[str, Any]:
-    from ultron.server import audio_studio, video_tools
+    from ultron.server import audio_studio, developer_tests, video_tools
 
+    if developer_tests.requested(text):
+        return developer_tests.prepare(session, text)
     if _BRIEF_GUARD.match(text):
         match = _BRIEF.fullmatch(text)
         entry = lookup(session, _number(match[1])) if match else None
@@ -538,6 +545,10 @@ def execute(args: dict[str, Any]) -> str:
     entry = args["entry"]
     if not isinstance(entry, File) or inspect_file(entry.path) != entry:
         return "That file changed. Please search again."
+    if "sources" in args:
+        from ultron.server import developer_tests
+
+        return developer_tests.execute(args)
     if "brief" in args:
         from ultron.server import research_brief
 

@@ -858,3 +858,113 @@ def test_research_cannot_continue_after_revocation(home, monkeypatch, reason):
     assert say("make a local research brief from file one")[1]
     assert "Draft from" not in say("yes")[0]
     model.assert_called_once()
+
+
+@pytest.fixture
+def python_project(home):
+    say, file, _ = home
+    folder = file.parent / "demo"
+    folder.mkdir()
+    (folder / "sample.py").write_text("def add(a,b): return a + b\n")
+    (folder / "notes.txt").write_text("Do not copy")
+    (folder / "test_demo.py").write_text(
+        "import unittest, sample, os\n"
+        "class Demo(unittest.TestCase):\n"
+        "    def test_sum(self):\n"
+        "        self.assertEqual(os.getuid(),65534)\n"
+        "        self.assertEqual(os.listdir('/sys/class/net'),['lo'])\n"
+        "        self.assertEqual(sample.add(1,2),3)\n"
+    )
+    say("Find py files in Documents")
+    return say, folder, "Run tests beside file one"
+
+
+def test_unittest_preview_bounds_snapshot_and_never_runs_shell(
+    python_project, monkeypatch
+):
+    import json
+    import sys
+
+    from ultron.server import developer_tests
+
+    say, folder, command = python_project
+    docker = Mock()
+    monkeypatch.setitem(sys.modules, "docker", docker)
+    runner = Mock(return_value="Fixture result")
+    monkeypatch.setattr(developer_tests, "_run", runner)
+    assert not say(command + " and deploy")[1]
+    prompt, pending = say(command)
+    assert pending and all(
+        name in prompt for name in ("sample.py", "test_demo.py", "Docker")
+    )
+    say("cancel")
+    docker.DockerClient.assert_not_called()
+    assert say(command)[1]
+    assert say("yes")[0] == "Fixture result"
+    payload = json.loads(runner.call_args.args[1])
+    assert set(payload) == {"sample.py", "test_demo.py"}
+    assert payload["sample.py"].encode() == (folder / "sample.py").read_bytes()
+    assert "sample.py" not in str(ultron_safety.recent_actions())
+    assert say(command)[1]
+    (folder / "extra.py").write_text("print('new')")
+    assert "changed" in say("yes")[0]
+    runner.assert_called_once()
+
+
+def test_unittest_unavailable_is_closed(python_project, monkeypatch):
+    import sys
+
+    say, _, command = python_project
+    monkeypatch.setitem(sys.modules, "docker", None)
+    assert say(command)[1]
+    assert "No host fallback" in say("yes")[0]
+
+
+def test_unittest_container_constraints_and_output_bound(monkeypatch):
+    import threading
+
+    from ultron.server import developer_tests as dev
+
+    client = Mock()
+    box = client.containers.create.return_value
+    monkeypatch.setattr(dev, "_copy", lambda *_: True)
+    client.api.exec_create.return_value = {"Id": "test"}
+    client.api.exec_start.return_value = [b"X" * 65537]
+    assert "limit" in dev._run(client, b"{}", threading.Event())
+    props = client.containers.create.call_args.kwargs
+    assert props["network_mode"] == "none" and props["read_only"]
+    assert props["cap_drop"] == ["ALL"] and props["user"] == "65534:65534"
+    assert not props["use_config_proxy"] and "volumes" not in props
+    assert props["command"] == ["sleep", "30"]
+    assert client.api.exec_create.call_args.args[1] == [
+        "/usr/local/bin/python",
+        "-I",
+        "-S",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "/tmp",
+    ]
+    box.remove.assert_called_once_with(force=True)
+    assert "nonempty" in dev._result(0, b"Ran 0 tests in 0.01s\nOK")
+    assert "passing" not in dev._result(1, b"Ran 1 test in 0.01s\nOK")
+
+
+@pytest.mark.docker
+@pytest.mark.skipif(
+    os.environ.get("KIM_TEST_DOCKER") != "1", reason="Requires local pinned image"
+)
+def test_unittest_real_container_pass_and_failure(python_project):
+    say, folder, command = python_project
+    assert say(command)[1]
+    assert "1 passing test" in say("yes")[0]
+    original = (folder / "sample.py").read_bytes()
+    test = folder / "test_demo.py"
+    test.write_text(test.read_text().replace("(1,2),3", "(1,2),4"))
+    say("find py files in Documents")
+    assert say(command)[1]
+    assert "assertion failed" in say("yes")[0]
+    assert (folder / "sample.py").read_bytes() == original
+    assert not (folder / "__pycache__").exists()
