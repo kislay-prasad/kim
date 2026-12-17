@@ -1,3 +1,4 @@
+import { requestMicrophone, requestsMicOff } from '../lib/voiceMicrophone';
 import { installedVoices, localVoice, speakLocal } from '../lib/systemSpeech';
 import { KimFace } from '../components/KimFace';
 import { avatarPose } from '../lib/avatarPose';
@@ -208,6 +209,8 @@ export function UltronPage() {
   }, []);
 
   const ctxRef = useRef<AudioContext | null>(null);
+  const micRequest = useRef<AbortController | null>(null);
+  const [requestingMic, setRequestingMic] = useState(false);
   const streamRef = useRef<MediaStream | null>(null);
   const micAnalyserRef = useRef<AnalyserNode | null>(null);
 
@@ -288,8 +291,9 @@ export function UltronPage() {
     if (!stream) return;
     const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : '';
     const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
-    chunksRef.current = [];
-    rec.ondataavailable = (e) => e.data.size && chunksRef.current.push(e.data);
+    const chunks: Blob[] = [];
+    chunksRef.current = chunks;
+    rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
     rec.start();
     recorderRef.current = rec;
     Object.assign(vadRef.current, { speech: false, aboveSince: 0, belowSince: 0, recStart: performance.now() });
@@ -301,7 +305,8 @@ export function UltronPage() {
         const rec = recorderRef.current;
         recorderRef.current = null;
         if (!rec || rec.state === 'inactive') return resolve(null);
-        rec.onstop = () => resolve(new Blob(chunksRef.current, { type: rec.mimeType || 'audio/webm' }));
+        const chunks = chunksRef.current;
+        rec.onstop = () => resolve(new Blob(chunks, { type: rec.mimeType || 'audio/webm' }));
         rec.stop();
       }),
     [],
@@ -617,6 +622,26 @@ export function UltronPage() {
     return () => { active = false; clearInterval(id); };
   }, [announce, say]);
 
+  const stopMic = useCallback(() => {
+    void stopRecorder();
+    micRequest.current?.abort();
+    micRequest.current = null;
+    setRequestingMic(false);
+    streamRef.current = null;
+    micAnalyserRef.current = null;
+    if (phaseRef.current === 'listening') go('idle');
+  }, [go, stopRecorder]);
+
+  const shutdown = useCallback(() => {
+    stopSession();
+    interrupt();
+    stopMic();
+    void ctxRef.current?.close();
+    ctxRef.current = null;
+    outAnalyserRef.current = null;
+    go('idle');
+  }, [go, interrupt, stopMic, stopSession]);
+
   /** Shared by both ears: filter noise, apply the wake word, then answer. */
   const handleHeard = useCallback(
     async (raw: string) => {
@@ -652,9 +677,14 @@ export function UltronPage() {
         if (STOP_WORDS.test(command)) return stop();
         said = command;
       }
+      if (requestsMicOff(said)) {
+        shutdown();
+        say({ role: 'system', text: 'Voice window microphone off. Tray listening is controlled separately.' });
+        return;
+      }
       await respond(said);
     },
-    [interrupt, orbBeat, respond, resume, say, stopSession],
+    [interrupt, orbBeat, respond, resume, say, shutdown, stopSession],
   );
   const finishUtterance = useCallback(async () => {
     const run = ++runIdRef.current;
@@ -681,55 +711,44 @@ export function UltronPage() {
     }
   }, [go, handleHeard, isEcho, orbBeat, resume, say, stopRecorder, stripEcho]);
 
-  // ---------------------------------------------------------------- session
   const startMic = useCallback(async () => {
+    if (micRequest.current) return;
+    const controller = new AbortController();
+    micRequest.current = controller;
+    setRequestingMic(true);
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      await requestMicrophone(controller.signal, async (stream) => {
+        const ctx = ctxRef.current ?? new AudioContext();
+        ctxRef.current = ctx;
+        await ctx.resume();
+        if (controller.signal.aborted) return;
+        const mic = ctx.createAnalyser();
+        mic.fftSize = 1024;
+        ctx.createMediaStreamSource(stream).connect(mic);
+        streamRef.current = stream;
+        micAnalyserRef.current = mic;
+        vadRef.current.floor = 0.01;
+        if (phaseRef.current === 'idle') resume();
       });
-      const ctx = ctxRef.current ?? new AudioContext();
-      ctxRef.current = ctx;
-      await ctx.resume().catch(() => undefined); // created suspended in some browsers
-      const mic = ctx.createAnalyser();
-      mic.fftSize = 1024;
-      const src = ctx.createMediaStreamSource(stream);
-      src.connect(mic);
-      streamRef.current = stream;
-      micAnalyserRef.current = mic;
-      vadRef.current.floor = 0.01;
-      if (phaseRef.current === 'idle') resume();
     } catch (e) {
+      if (controller.signal.aborted) return;
+      stopMic();
       orbBeat('errorAt');
       say({ role: 'system', text: `Microphone unavailable: ${(e as Error).message}` });
+    } finally {
+      if (micRequest.current === controller) setRequestingMic(false);
     }
-  }, [orbBeat, resume, say]);
-
-  const stopMic = useCallback(() => {
-    void stopRecorder();
-    streamRef.current?.getTracks().forEach((t) => t.stop());
-    streamRef.current = null;
-    micAnalyserRef.current = null;
-    if (phaseRef.current === 'listening') go('idle');
-  }, [go, stopRecorder]);
-
-  const shutdown = useCallback(() => {
-    stopSession();
-    interrupt();
-    stopMic();
-    void ctxRef.current?.close();
-    ctxRef.current = null;
-    outAnalyserRef.current = null;
-    go('idle');
-  }, [go, interrupt, stopMic, stopSession]);
+  }, [orbBeat, resume, say, stopMic]);
 
   /** Core / Space: start listening, stop listening, or interrupt a reply. */
   const onCore = useCallback(() => {
     const p = phaseRef.current;
+    if (micRequest.current && !streamRef.current) return stopMic();
     if (p === 'thinking' || p === 'speaking') {
       stopSession();
       interrupt();
       resume();
-    } else if (streamRef.current) { stopSession(); stopMic(); }
+    } else if (micRequest.current) { stopSession(); stopMic(); }
     else void startMic();
   }, [interrupt, resume, startMic, stopMic, stopSession]);
 
@@ -738,6 +757,11 @@ export function UltronPage() {
     const t = draft.trim();
     if (!t) return;
     setDraft('');
+    if (requestsMicOff(t)) {
+      shutdown();
+      say({ role: 'system', text: 'Voice window microphone off. Tray listening is controlled separately.' });
+      return;
+    }
     if (abortRef.current || STOP_WORDS.test(t)) stopSession();
     interrupt();
     void stopRecorder();
@@ -929,7 +953,7 @@ export function UltronPage() {
   const accent = ACCENTS[settings.accent].c;
   const listening = !!streamRef.current && phase !== 'idle';
   const statusText = {
-    idle: 'Standby',
+    idle: requestingMic ? 'Waiting for microphone permission' : 'Standby',
     listening:
       settings.wakeWord && now.getTime() >= awakeUntil
         ? 'Listening for “Hey Kim”'
@@ -1008,7 +1032,7 @@ export function UltronPage() {
         </aside>
 
         <div className="jv-core-wrap">
-          <button className="jv-core" onClick={onCore} aria-label={phase === 'idle' ? 'Start listening' : phase === 'listening' ? 'Stop listening' : 'Interrupt'}>
+          <button className="jv-core" onClick={onCore} aria-label={requestingMic ? 'Cancel microphone request' : phase === 'idle' ? 'Start listening' : phase === 'listening' ? 'Stop listening' : 'Interrupt'}>
             <svg viewBox="0 0 400 400" className="jv-rings" aria-hidden>
               <g className="r1"><circle cx="200" cy="200" r="192" strokeWidth="9" strokeDasharray="1.4 5.3" opacity=".55" /></g>
               <g className="r1"><circle cx="200" cy="200" r="192" strokeWidth="16" strokeDasharray="2.5 98" /></g>
@@ -1067,7 +1091,7 @@ export function UltronPage() {
       </main>
 
       <form className="jv-bar" onSubmit={sendTyped}>
-        <button type="button" className={`jv-mic ${listening ? 'on' : ''}`} onClick={onCore} aria-label={listening ? 'Stop listening' : 'Start listening'}>
+        <button type="button" className={`jv-mic ${listening ? 'on' : ''}`} onClick={micRequest.current ? shutdown : onCore} aria-label={requestingMic ? 'Cancel microphone request' : listening ? 'Stop listening' : 'Start listening'}>
           {phase === 'speaking' || phase === 'thinking' ? <Square size={18} /> : listening ? <Mic size={20} /> : <MicOff size={20} />}
         </button>
         <label className="sr-only" htmlFor="jv-input">Message KIM</label>
