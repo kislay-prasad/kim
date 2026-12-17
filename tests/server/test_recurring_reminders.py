@@ -223,3 +223,27 @@ def test_connected_calendar_requires_preview_for_read_and_browser(say, monkeypat
     assert "A%20%26%20B" in browser.call_args.args[0]
     assert browser.call_count == events.call_count == 1
     assert "A & B" not in str(ultron_safety.recent_actions())
+
+
+def test_proposal_shows_free_intervals_without_sending_or_leaking_details(say):
+    assert say("add event private meeting tomorrow at 9:15 am for 45 minutes")[1]
+    say("yes")
+    draft, pending = say(
+        "draft a meeting proposal tomorrow for 30 minutes between 9 and 11"
+    )
+    assert not pending and "Unsent draft" in draft
+    assert "10:00–10:30" in draft and "10:30–11:00" in draft
+    assert "09:00–" not in draft and "private meeting" not in draft
+    assert "UTC" in draft
+    with ultron_safety.db() as con:
+        assert con.execute("SELECT COUNT(*) FROM appointments").fetchone() == (1,)
+    assert "10:30" not in str(ultron_safety.recent_actions())
+
+
+def test_proposal_constraints_no_opening_and_bad_input(say):
+    assert say("add appointment workshop tomorrow at 9 am for 480 minutes")[1]
+    say("yes")
+    assert "No suitable openings" in say("find free times tomorrow for 30 minutes")[0]
+    for bad in ("between 11 and 9", "between 25 and 27", "between 9:61 and 11"):
+        assert "Try" in say("find meeting times tomorrow for 30 minutes " + bad)[0]
+    assert "Try" in say("draft a meeting proposal tomorrow for 0 minutes")[0]

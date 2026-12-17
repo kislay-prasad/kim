@@ -28,11 +28,24 @@ _GUARD = re.compile(
     r"|(?:list|read|show)(?: me)? (?:my )?(?:calendar|events|appointments))\b",
     re.I,
 )
+_PROPOSE = re.compile(
+    r"(?:find (?:free |available )?(?:meeting )?times|"
+    r"draft (?:a |an )?(?:meeting|appointment) proposal)"
+    r"(?: for)? " + _DAY + r" for (\d{1,3}) minutes?"
+    r"(?: between (\d{1,2})(?::(\d\d))? and (\d{1,2})(?::(\d\d))?)?",
+    re.I,
+)
+_PROPOSAL_GUARD = re.compile(
+    r"(?:find (?:free |available )?(?:meeting )?times|"
+    r"draft (?:a |an )?(?:meeting|appointment) proposal)\b",
+    re.I,
+)
+_EXAMPLE = "Try draft a meeting proposal tomorrow for 30 minutes between 9 and 17."
 _HELP = "Try add appointment design review tomorrow at 3 pm for 30 minutes."
 
 
 def requested(text: str) -> bool:
-    return bool(_GUARD.match(text))
+    return bool(_GUARD.match(text) or _PROPOSAL_GUARD.match(text))
 
 
 def day(raw: str) -> date:
@@ -69,8 +82,59 @@ def agenda(target: date) -> list[str]:
     ]
 
 
+def _proposal(text: str) -> str:
+    match = _PROPOSE.fullmatch(text)
+    if not match:
+        return _EXAMPLE
+    raw, length, h1, m1, h2, m2 = match.groups()
+    target = day(raw)
+    minutes = int(length)
+    midnight = datetime.combine(target, datetime.min.time())
+    first = midnight.replace(hour=int(h1 or 9), minute=int(m1 or 0))
+    last = midnight.replace(hour=int(h2 or 17), minute=int(m2 or 0))
+    if not 5 <= minutes <= 240 or first >= last or target < date.today():
+        return _EXAMPLE
+    start, end = stamp(first), stamp(last)
+    if end - start != (last - first).total_seconds():
+        return "Choose a window without a clock change."
+    with _lock, db() as con:
+        busy = con.execute(
+            "SELECT start,finish FROM appointments "
+            "WHERE start<? AND finish>? ORDER BY start",
+            (end, start),
+        ).fetchall()
+    now = time.time()
+    cursor = first
+    duration = timedelta(minutes=minutes)
+    options = []
+    while cursor + duration <= last and len(options) < 3:
+        a, b = stamp(cursor), stamp(cursor + duration)
+        if a > now and all(b <= booked or a >= finish for booked, finish in busy):
+            options.append(f"{cursor:%H:%M}–{cursor + duration:%H:%M}")
+            cursor += duration
+        else:
+            cursor += timedelta(minutes=5)
+    note = (
+        f"Checked only KIM’s local calendar for {target:%d %b %Y}, "
+        f"{first:%H:%M} to {last:%H:%M}, at five-minute intervals."
+    )
+    if not options:
+        return note + " No suitable openings found."
+    times = ", ".join(options)
+    zone = first.astimezone().strftime("UTC%z")
+    return (
+        f"{note} Unsent draft: Would any of these times on {target:%d %b %Y} "
+        f"work for you? {times} ({zone}). Nothing reserved or sent."
+    )
+
+
 def prepare(text: str) -> str | dict[str, Any]:
     try:
+        if _PROPOSAL_GUARD.match(text):
+            try:
+                return _proposal(text)
+            except (ValueError, OverflowError, OSError):
+                return _EXAMPLE
         if match := _SHOW.fullmatch(text):
             rows = agenda(day(match[1] or "today"))
             return "Local calendar. " + (" ".join(rows) or "No appointments.")

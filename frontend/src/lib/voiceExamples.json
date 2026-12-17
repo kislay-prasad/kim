@@ -32,7 +32,7 @@
   {
     "title": "Local calendar",
     "hint": "Appointments stay on this computer. Use a local date or say tomorrow. These commands do not send invitations.",
-    "examples": ["Add appointment design review tomorrow at 3 pm for 30 minutes", "List appointments tomorrow", "Cancel appointment 1"]
+    "examples": ["Add appointment design review tomorrow at 3 pm for 30 minutes", "List appointments tomorrow", "Cancel appointment 1", "Draft a meeting proposal tomorrow for 30 minutes between 9 and 17"]
   },
   {
     "title": "Conversation",
