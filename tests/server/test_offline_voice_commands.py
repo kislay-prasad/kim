@@ -237,3 +237,38 @@ def test_clipboard_unicode_and_release(monkeypatch):
     assert "காலை வணக்கம்" in voice_clipboard.execute(481)
     kernel.GlobalUnlock.assert_called_once()
     user.CloseClipboard.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("command", "preview", "action"),
+    [
+        ("Hey Kim, lock my PC", "Lock this computer", "lock_pc"),
+        ("volume down", "Lower volume", "media_control"),
+        ("mute", "may turn sound on", "media_control"),
+        ("pause", "may start media", "media_control"),
+        ("set volume to 40%", "about 40%", "media_control"),
+        ("brightness 70", "70%", "set_brightness"),
+    ],
+)
+def test_device_changes_require_approval(say, monkeypatch, command, preview, action):
+    from unittest.mock import Mock
+
+    device = Mock(return_value="Device request submitted.")
+    monkeypatch.setattr(assistant_tools, "_device", device)
+    prompt, pending = say(command)
+    assert pending and preview in prompt
+    say("cancel")
+    device.assert_not_called()
+    assert say(command)[1]
+    assert say("confirm")[0] == "Device request submitted."
+    device.assert_called_once()
+    assert device.call_args.args[0] == action
+
+
+def test_invalid_device_levels_do_not_create_approvals(say):
+    assert not say("brightness 120")[1]
+    assert not say("volume 999")[1]
+    for value in (True, -1, None, "45", 50.5):
+        assert "percentage" in assistant_tools.run(
+            "set_brightness", {"level": value}, ""
+        )

@@ -917,6 +917,8 @@ def _instant(conv: str, said: str) -> str | None:
             return out
         name, args = out
         result = _run_tool(conv, name, args, said)
+        if conv in _DRAFTS:
+            return _announce(_DRAFTS[conv])
         return _FINAL.pop(conv, result)  # read_screen's private answer
     return None
 
