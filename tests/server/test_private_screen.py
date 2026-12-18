@@ -94,6 +94,17 @@ def test_nonlocal_or_changed_target_never_captures(screen, monkeypatch):
     factory.assert_not_called()
 
 
+def test_memory_pressure_consumes_approval_without_capture(screen, monkeypatch):
+    say, image, factory, _ = screen
+    assert say("read my screen")[1]
+    monkeypatch.setattr(private_screen.voice_ollama, "_available_ram", lambda: 0)
+    answer, pending = say("yes")
+    assert "RAM" in answer and "No screen was captured" in answer
+    assert not pending and "screen" not in ultron_brain._DRAFTS
+    image.assert_not_called()
+    factory.assert_not_called()
+
+
 def test_synthetic_capture_encoded_in_memory(monkeypatch):
     pytest.importorskip("PIL")
     from PIL import Image, ImageGrab

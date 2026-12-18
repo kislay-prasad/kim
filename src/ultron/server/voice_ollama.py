@@ -9,10 +9,37 @@ from contextlib import contextmanager
 from typing import Any
 
 import httpx
+import psutil
 
 from ultron.server.voice_diagnostics import local_endpoint
 
 _inference = threading.Lock()
+# Initial floor for the 16 GiB laptop, pending device measurements. This is
+# available system RAM, not a forecast of model size or free GPU memory.
+_MIN_AVAILABLE = 2 * 1024**3
+
+
+class MemoryPressure(ValueError):
+    """The local service cannot safely begin another inference."""
+
+
+def _available_ram() -> int:
+    return psutil.virtual_memory().available
+
+
+def _check_ram() -> None:
+    try:
+        available = _available_ram()
+        if type(available) is not int or available < 0:
+            raise ValueError
+    except (psutil.Error, OSError, ValueError, NotImplementedError):
+        raise MemoryPressure(
+            "I couldn't check available RAM. Check Task Manager and try again."
+        ) from None
+    if available < _MIN_AVAILABLE:
+        raise MemoryPressure(
+            "Less than 2 GiB of RAM is available. Free some memory and ask again."
+        )
 
 
 class ModelBusy(ValueError):
@@ -25,6 +52,7 @@ def reserve_model() -> Iterator[None]:
     if not _inference.acquire(blocking=False):
         raise ModelBusy
     try:
+        _check_ram()
         yield
     finally:
         _inference.release()
