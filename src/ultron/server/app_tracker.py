@@ -102,7 +102,39 @@ def _foreground_app() -> str | None:
 
     import psutil
 
-    user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
+    user32, kernel32 = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32")
+    # HWND and HDESK are pointer-sized on both Windows x64 and ARM64.
+    user32.GetThreadDesktop.argtypes = [w.DWORD]
+    user32.GetThreadDesktop.restype = w.HANDLE
+    user32.GetUserObjectInformationW.argtypes = [
+        w.HANDLE,
+        ctypes.c_int,
+        w.LPVOID,
+        w.DWORD,
+        ctypes.POINTER(w.DWORD),
+    ]
+    user32.GetForegroundWindow.restype = w.HWND
+    user32.GetWindowThreadProcessId.argtypes = [w.HWND, ctypes.POINTER(w.DWORD)]
+    desktop = user32.GetThreadDesktop(kernel32.GetCurrentThreadId())
+
+    def receiving_input() -> bool:
+        # UOI_IO checks the thread desktop without opening or switching desktops.
+        active = w.BOOL()
+        needed = w.DWORD()
+        return bool(
+            desktop
+            and user32.GetUserObjectInformationW(
+                desktop,
+                6,
+                ctypes.byref(active),
+                ctypes.sizeof(active),
+                ctypes.byref(needed),
+            )
+            and active.value
+        )
+
+    if not receiving_input():
+        return None
 
     class LASTINPUTINFO(ctypes.Structure):
         _fields_ = [("cbSize", w.UINT), ("dwTime", w.DWORD)]
@@ -117,10 +149,13 @@ def _foreground_app() -> str | None:
     if not hwnd:
         return None
     pid = w.DWORD()
-    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    if not user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid)) or not pid.value:
+        return None
     try:
         exe = psutil.Process(pid.value).name()
     except (psutil.Error, ValueError):
+        return None
+    if user32.GetForegroundWindow() != hwnd or not receiving_input():
         return None
     return _allowed(exe)
 
@@ -176,7 +211,10 @@ def _sample(today: date) -> None:
         if not _enabled:
             return
         revision = _revision
-    app = _foreground_app()
+    try:
+        app = _foreground_app()
+    except OSError:
+        app = None
     with _lock:
         if not _enabled or _revision != revision:
             return
@@ -236,7 +274,9 @@ def usage(day: str = "today", top: int = 10) -> dict[str, Any]:
                 {"app": app, "minutes": round(seconds / 60, 1)}
                 for app, seconds in rows[: max(1, min(top, 30))]
             ],
-            "current_app": _current if _enabled and requested_day == today else None,
+            "current_app": (_current or None)
+            if _enabled and requested_day == today
+            else None,
             "enabled": _enabled,
         }
 
