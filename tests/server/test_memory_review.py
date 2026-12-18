@@ -76,3 +76,128 @@ def test_new_memory_does_not_erase_an_old_one(client):
     say(client, "remember that I like green tea")
     say(client, "yes")
     assert len(client.get("/v1/ultron/memories").json()["memories"]) == 201
+
+
+def test_numbered_memory_read_and_source_are_private(client, monkeypatch):
+    def forbidden(*args, **kwargs):
+        pytest.fail("Private memory request reached a provider")
+
+    monkeypatch.setattr(ultron_brain, "_chat_stream", forbidden)
+    monkeypatch.setattr(ultron_brain, "_prefetch", forbidden)
+    for i in range(7):
+        say(client, f"remember that Item {i} is violet")
+        say(client, "yes")
+    prompt = say(client, "Hey Kim, read memory one.")
+    assert "Say yes" in prompt and "violet" not in prompt
+    say(client, "cancel")
+    assert "Say yes" in say(client, "Read memory number 1")
+    assert "Item 0 is violet" in say(client, "yes")
+    assert "Say yes" in say(client, "Where did memory one come from?")
+    source = say(client, "yes")
+    assert "approved save" in source and "violet" not in source
+    assert "violet" not in str(ultron_safety.recent_actions())
+    assert "number" in say(client, "read memory zero")
+    assert "number" in say(client, "read memory one and two")
+
+
+def test_source_survives_edits_without_retaining_old_text(client):
+    path = "/v1/ultron/memories"
+    say(client, "remember that I enjoy hiking")
+    say(client, "cancel")
+    with ultron_safety.db() as con:
+        assert not con.execute("SELECT * FROM memory_source").fetchall()
+    say(client, "remember that I enjoy hiking")
+    say(client, "yes")
+    (original,) = client.get(path).json()["memories"]
+    assert original["created_at"] == original["timestamp"]
+    assert original["source"] == "approved_save"
+    assert "Say yes" in say(client, "Edit memory one to I enjoy walking")
+    say(client, "yes")
+    (edited,) = client.get(path).json()["memories"]
+    assert edited["created_at"] == original["created_at"]
+    assert edited["source"] == "approved_edit"
+    say(client, "remember that I enjoy walking")
+    say(client, "yes")
+    assert client.get(path).json()["memories"] == [edited]
+    say(client, "where did memory 1 come from")
+    text = say(client, "yes")
+    assert "approved edit" in text and "hiking" not in text and "walking" not in text
+    assert "Say yes" in say(client, "Delete memory one")
+    say(client, "yes")
+    with ultron_safety.db() as con:
+        assert not con.execute("SELECT * FROM memory_source").fetchall()
+
+
+def test_legacy_memory_never_invents_provenance(client):
+    with ultron_safety.db() as con:
+        con.execute("INSERT INTO memory VALUES(7,'An older entry',123)")
+    path = "/v1/ultron/memories"
+    (row,) = client.get(path).json()["memories"]
+    assert row["source"] == "unknown" and row["created_at"] is None
+    say(client, "Where did memory seven come from?")
+    assert "unknown" in say(client, "yes")
+    say(client, "Edit memory seven to New approved entry")
+    assert "updated" in say(client, "yes")
+    (row,) = client.get(path).json()["memories"]
+    assert row["source"] == "approved_edit" and row["created_at"] is None
+    say(client, "Where did memory 7 come from?")
+    assert "unknown" in say(client, "yes")
+
+
+def test_memory_read_rechecks_record_and_mode(client, monkeypatch):
+    from ultron.server import voice_modes
+
+    monkeypatch.setattr(voice_modes, "_sessions", {})
+    say(client, "remember that My hobby is sailing")
+    say(client, "yes")
+    assert "Say yes" in say(client, "read memory one")
+    say(client, "edit memory 1 to My hobby is skiing", "b")
+    say(client, "yes", "b")
+    assert "changed" in say(client, "yes")
+    assert "Say yes" in say(client, "read memory one")
+    voice_modes.command("a", "companion mode")
+    assert say(client, "yes") == voice_modes.DENIED
+    assert say(client, "read memory one") == voice_modes.DENIED
+    assert "skiing" not in str(ultron_safety.recent_actions())
+
+
+def test_stale_approval_and_source_rejected_even_when_timestamp_reused(client):
+    say(client, "remember that I enjoy cycling")
+    say(client, "yes")
+    assert "Say yes" in say(client, "read memory one")
+    with ultron_safety.db() as con:
+        con.execute("UPDATE memory SET fact='Different private entry' WHERE id=1")
+    assert "changed" in say(client, "yes")
+    (row,) = client.get("/v1/ultron/memories").json()["memories"]
+    assert row["source"] == "unknown" and row["created_at"] is None
+
+
+def test_failed_edit_does_not_change_attribution(client):
+    for fact in ("River", "Forest"):
+        say(client, f"remember that {fact}")
+        say(client, "yes")
+    path = "/v1/ultron/memories"
+    before = client.get(path).json()
+    say(client, "edit memory number one to Forest")
+    assert "No change" in say(client, "yes")
+    assert client.get(path).json() == before
+
+
+@pytest.mark.parametrize(
+    "request_text",
+    [
+        "remember that I like coffee",
+        "edit memory one to I like coffee",
+        "delete memory 1",
+    ],
+)
+def test_pending_memory_writes_recheck_mode(client, monkeypatch, request_text):
+    from ultron.server import voice_modes
+
+    monkeypatch.setattr(voice_modes, "_sessions", {})
+    say(client, "remember that I like tea")
+    say(client, "yes")
+    assert "Say yes" in say(client, request_text)
+    voice_modes.command("a", "companion mode")
+    assert say(client, "yes") == voice_modes.DENIED
+    assert assistant_tools.memory_facts() == ["I like tea"]

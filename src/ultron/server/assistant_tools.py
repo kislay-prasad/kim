@@ -32,7 +32,13 @@ from urllib.parse import quote
 
 import httpx
 
-from ultron.server import private_screen, reminder_schedule, voice_files, voice_projects
+from ultron.server import (
+    memory_review,
+    private_screen,
+    reminder_schedule,
+    voice_files,
+    voice_projects,
+)
 from ultron.server.ultron_safety import _lock, db, looks_secret
 
 logger = logging.getLogger(__name__)
@@ -416,11 +422,11 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         }
 
     if name in {"forget", "revise_memory"}:
-        from ultron.server.memory_review import preview
-
-        return preview(said)
+        return memory_review.preview(said)
 
     if name == "recall":
+        if memory_review.requested(said):
+            return memory_review.preview_read(said)
         return {"remembered": memory_facts(200)}
 
     if name == "set_reminder":
@@ -659,17 +665,14 @@ def execute(action: str, args: dict[str, Any]) -> str:
         return change_goal(args)
 
     if action == "revise_memory":
-        from ultron.server.memory_review import apply_change
+        return memory_review.apply_change(args)
 
-        return apply_change(args)
+    if action == "recall":
+        return memory_review.read(args)
 
     if action == "remember":
         fact = args["fact"]
-        with _lock, db() as con:
-            con.execute(
-                "INSERT OR IGNORE INTO memory (fact, ts) VALUES (?,?)",
-                (fact, time.time()),
-            )
+        memory_review.save(fact)
         return f"Remembered: {fact}"
 
     if action == "cancel_reminder":
