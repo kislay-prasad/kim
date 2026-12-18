@@ -1323,6 +1323,12 @@ def _turn(
         except voice_ollama.ModelBusy:
             yield {"type": "error"}
             yield "The local model is busy. Try again when the current task finishes."
+        except voice_ollama.LocalServiceUnavailable:
+            yield {"type": "error"}
+            yield (
+                "Ollama is not accepting local connections. Start Ollama and say "
+                "run diagnostics. Your question was not sent to a model."
+            )
         except voice_ollama.LocalModelRequired:
             yield {"type": "error"}
             yield "I couldn't verify an on-device Ollama chat model. Check local services."
