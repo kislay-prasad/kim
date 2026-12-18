@@ -472,17 +472,23 @@ class Ears:
     def _models(self):
         from faster_whisper import WhisperModel
 
-        # No ready-made offline "Ultron" detector exists, so a tiny Whisper model checks the
-        # first moment of every burst of speech (~0.3 s on an idle CPU), then base.en hears the rest.
+        from ultron.whisper_cache import cached_whisper
+
+        # Check both caches before allocating either model or opening the mic.
+        wake_path = cached_whisper("tiny.en")
+        configured = os.environ.get("ULTRON_DESKTOP_STT")
+        speech_path = cached_whisper(
+            configured or "base.en", allow_directory=bool(configured)
+        )
         wake = WhisperModel(
-            "tiny.en",
+            wake_path,
             device="cpu",
             compute_type="int8",
             cpu_threads=2,
             local_files_only=True,
         )
         stt = WhisperModel(
-            os.environ.get("ULTRON_DESKTOP_STT", "base.en"),
+            speech_path,
             device="cpu",
             compute_type="int8",
             local_files_only=True,

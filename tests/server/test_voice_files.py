@@ -627,6 +627,11 @@ def test_studio_model_requires_complete_offline_cache(monkeypatch, tmp_path):
     local.assert_called_once_with("base", local_files_only=True)
     for name in ("tokenizer.json", "model.bin", "config.json"):
         (tmp_path / name).touch()
+    with pytest.raises(FileNotFoundError):
+        audio_studio._model()
+    load.assert_not_called()
+    for name in ("tokenizer.json", "model.bin", "config.json"):
+        (tmp_path / name).write_bytes(b"fixture")
     audio_studio._model()
     load.assert_called_once_with(
         str(tmp_path), device="cpu", compute_type="int8", local_files_only=True

@@ -84,14 +84,69 @@ def test_capture_context_exits_after_interruption(tray, monkeypatch, reason):
     tray.brain.ask.assert_not_called()
 
 
-def test_models_are_cache_only_and_missing_assets_keep_device_closed(tray, monkeypatch):
+@pytest.fixture
+def snapshots(monkeypatch, tmp_path):
+    monkeypatch.delenv("ULTRON_DESKTOP_STT", raising=False)
+    for name in ("tiny.en", "base.en"):
+        folder = tmp_path / name
+        folder.mkdir()
+        for asset in ("tokenizer.json", "model.bin", "config.json"):
+            (folder / asset).write_bytes(b"fixture")
     model = MagicMock()
+    lookup = MagicMock(side_effect=lambda name, **kwargs: str(tmp_path / name))
     device = MagicMock()
     monkeypatch.setitem(sys.modules, "sounddevice", device)
     monkeypatch.setitem(
         sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=model)
     )
+    monkeypatch.setitem(
+        sys.modules, "faster_whisper.utils", SimpleNamespace(download_model=lookup)
+    )
+    return model, lookup, device
+
+
+@pytest.mark.parametrize("name", ["tiny.en", "base.en"])
+@pytest.mark.parametrize("asset", ["tokenizer.json", "model.bin", "config.json"])
+def test_partial_cache_pauses_before_loading_either_model(
+    tray, snapshots, tmp_path, name, asset
+):
+    model, lookup, device = snapshots
+    (tmp_path / name / asset).unlink()
+    tray.set_listening(True)
+    tray.ears.restart.wait = lambda timeout: setattr(tray, "done", True)
+    tray.ears.run()
+    assert not tray.s["listening"]
+    assert lookup.called
+    assert all(c.kwargs["local_files_only"] for c in lookup.call_args_list)
+    model.assert_not_called()
+    device.InputStream.assert_not_called()
+    tray.icon.notify.assert_called_once()
+
+
+def test_configured_local_directory_skips_speech_lookup(
+    tray, snapshots, tmp_path, monkeypatch
+):
+    model, lookup, _ = snapshots
+    monkeypatch.setenv("ULTRON_DESKTOP_STT", str(tmp_path / "base.en"))
     tray.ears._models()
+    lookup.assert_called_once_with("tiny.en", local_files_only=True)
+    assert model.call_args.args == (str(tmp_path / "base.en"),)
+
+
+def test_remote_speech_path_is_rejected(tray, snapshots, monkeypatch):
+    model, lookup, _ = snapshots
+    monkeypatch.setenv("ULTRON_DESKTOP_STT", "//host/share")
+    with pytest.raises(ValueError):
+        tray.ears._models()
+    lookup.assert_called_once_with("tiny.en", local_files_only=True)
+    model.assert_not_called()
+
+
+def test_models_are_cache_only_and_missing_assets_keep_device_closed(tray, snapshots):
+    model, lookup, device = snapshots
+    tray.ears._models()
+    assert [c.args for c in lookup.call_args_list] == [("tiny.en",), ("base.en",)]
+    assert all(c.kwargs["local_files_only"] for c in lookup.call_args_list)
     assert model.call_count == 2
     assert all(c.kwargs["local_files_only"] for c in model.call_args_list)
     model.side_effect = OSError("no model")
