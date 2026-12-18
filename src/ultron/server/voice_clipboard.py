@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes
 import re
+import unicodedata
 from ctypes import wintypes
 from typing import Any
 
@@ -15,6 +16,11 @@ _REQUEST = re.compile(
     r"(?:read|check|show)(?: me)? (?:my |the )?clipboard(?: aloud)?"
     r"|what(?:'s| is) (?:on|in) (?:my |the )?clipboard"
     r"|what did i (?:just )?copy",
+    re.I,
+)
+_CATEGORY = re.compile(
+    r"classify (?:my |the )?clipboard(?: text)?"
+    r"|what (?:kind|type) of text did i (?:just )?copy",
     re.I,
 )
 _EXCLUDED = (
@@ -31,7 +37,7 @@ _SENSITIVE = re.compile(
 
 
 def requested(text: str) -> bool:
-    return _REQUEST.fullmatch(text) is not None
+    return bool(_REQUEST.fullmatch(text) or _CATEGORY.fullmatch(text))
 
 
 def _sequence() -> int:
@@ -47,11 +53,19 @@ def preview(text: str) -> dict[str, Any] | str:
         sequence = 0
     if not sequence:
         return "Windows clipboard unavailable."
+    category = bool(_CATEGORY.fullmatch(text))
     return {
-        "confirm": "Read the current clipboard text aloud once? "
-        "Others may hear it. Say yes or cancel.",
+        "confirm": (
+            "Check the clipboard once and say only its text type? Say yes or cancel."
+            if category
+            else "Read the current clipboard text aloud once? "
+            "Others may hear it. Say yes or cancel."
+        ),
         "action": "read_clipboard",
-        "args": {"sequence": sequence},
+        "args": {
+            "sequence": sequence,
+            "operation": "category" if category else "aloud",
+        },
     }
 
 
@@ -124,11 +138,35 @@ def _read(sequence: int) -> str:
         user.CloseClipboard()
 
 
-def execute(sequence: int) -> str:
+def _category(text: str) -> str:
+    """Return fixed labels only. Do not open URLs, paths or applications."""
+    if re.fullmatch(r"https?://[^\s/?#@]+(?:[/?#]\S*)?", text, re.I):
+        return "It looks like a web link."
+    if re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", text):
+        return "It looks like an email address."
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if len(lines) > 1 and all(re.match(r"(?:[-*•]|\d+[.)])\s+", s) for s in lines):
+        return "It looks like a list."
+    return "It looks like plain text."
+
+
+def execute(sequence: int, *, operation: str = "aloud") -> str:
+    if operation not in ("aloud", "category"):
+        return "Please ask again to check the clipboard."
     try:
         text = _read(sequence)
     except (OSError, ValueError, AttributeError):
         return "Clipboard changed, protected, unavailable or too large."
-    if not text or len(text) > 500 or _SENSITIVE.search(text) or looks_secret(text):
+    normalized = unicodedata.normalize("NFKC", text)
+    if (
+        not text
+        or len(text) > 500
+        or any(unicodedata.category(ch) == "Cf" for ch in text)
+        or re.search(r"(?<!\d)\d(?:[\s-]?\d){3,7}(?!\d)", normalized)
+        or re.search(r"https?://[^/?#\s]*@", normalized, re.I)
+        or any(_SENSITIVE.search(s) or looks_secret(s) for s in (text, normalized))
+    ):
         return "I cannot safely read that clipboard text aloud."
+    if operation == "category":
+        return _category(text)
     return f"Clipboard text: {text}"
