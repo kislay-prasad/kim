@@ -877,13 +877,15 @@ def _personal_command(conv: str, text: str) -> str | None:
         name = "sentinel_mode"
         disable = (choice[1] or "").lower() in {"disable", "hide", "turn off"}
         args = {"on": (choice[2].lower() != "orb") != disable}
-    elif re.fullmatch(
+    elif voice_diagnostics.dns_requested(text) or re.fullmatch(
         r"(?:check|diagnose) (?:my )?(?:internet|wi[ -]?fi|network)(?: connection)?"
         r"|(?:am i online|why is (?:my |the )?(?:internet|wi[ -]?fi) (?:slow|down|not working))",
         text,
         re.I,
     ):
         name = "local_connectivity"
+    elif re.match(r"(?:check|diagnose|test|look up) (?:my )?d ?n ?s\b", text, re.I):
+        return "I can check recent Windows timeouts locally. Say check my DNS."
     elif inbox_summary.requested(text):
         name = "check_email"
     elif voice_calendar.requested(text):
