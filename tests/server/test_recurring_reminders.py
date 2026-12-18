@@ -1,5 +1,6 @@
 """Offline reminders with real SQLite and a simulated wall clock."""
 
+from collections import deque
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -279,7 +280,10 @@ def test_receipt_retries_order_and_stale_acknowledgement(say, monkeypatch):
     assert not reminder_schedule.claim_notices()
 
 
-def test_receipt_requires_local_origin_and_active_listener(say, monkeypatch):
+@pytest.mark.parametrize("with_brief", [False, True])
+def test_receipt_requires_local_origin_and_active_listener(
+    say, monkeypatch, with_brief
+):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
@@ -288,17 +292,25 @@ def test_receipt_requires_local_origin_and_active_listener(say, monkeypatch):
     monkeypatch.setattr(sentinel_mode, "look", lambda: "orb")
     monkeypatch.setattr(social_drafts, "take_reviews", lambda: [])
     monkeypatch.setattr(assistant_tools, "_HUD_LISTENING", {"at": 0})
-    monkeypatch.setattr(assistant_tools, "_EVENTS", [])
+    monkeypatch.setattr(assistant_tools, "_EVENTS", deque(maxlen=50))
     say("remind me in ten minutes to stretch")
     say("yes")
     reminder_schedule.collect_due(datetime.now() + timedelta(hours=1))
     app = FastAPI()
     app.include_router(ultron_brain.ultron_router)
+    if with_brief:
+        assistant_tools.push_event("brief", "Morning brief ready")
     path = "/v1/ultron/events"
     with TestClient(app, base_url="http://127.0.0.1") as client:
         for query in ("?client=hud", "?client=unknown&listening=true"):
             assert not client.get(path + query).json()["events"]
-        (event,) = client.get(path + "?client=hud&listening=1").json()["events"]
+        events = client.get(path + "?client=hud&listening=1").json()["events"]
+        if with_brief:
+            event, brief = events
+            assert brief["kind"] == "brief" and brief["text"] == "Morning brief ready"
+        else:
+            (event,) = events
+        assert not client.get(path + "?client=hud&listening=1").json()["events"]
         assert not client.get(path + "?client=desktop").json()["events"]
         payload = {"receipt": event["receipt"]}
         ack = path + "/received"
@@ -312,3 +324,35 @@ def test_receipt_requires_local_origin_and_active_listener(say, monkeypatch):
         assert client.post(ack, json=payload).json() == {"received": True}
         assert client.post(ack, json=payload).json() == {"received": False}
         assert not reminder_schedule.claim_notices()
+
+
+def test_reminder_worker_lives_only_during_server_lifespan(monkeypatch, tmp_path):
+    import threading
+    from unittest.mock import Mock
+
+    from fastapi.testclient import TestClient
+
+    from ultron.server import app_tracker
+    from ultron.server.app import create_app
+
+    monkeypatch.setattr(ultron_safety, "DB_PATH", tmp_path / "worker.sqlite")
+    monkeypatch.setenv("ULTRON_BRIEF_TIME", "")
+    monkeypatch.setattr(app_tracker, "start", lambda: None)
+    started = threading.Event()
+    workers = []
+
+    def collect(now):
+        workers.append(threading.current_thread())
+        started.set()
+
+    monkeypatch.setattr(reminder_schedule, "collect_due", collect)
+    app = create_app(Mock(), "test")
+    assert not workers
+    for _ in range(2):
+        started.clear()
+        with TestClient(app):
+            assert started.wait(3)
+            assert workers[-1].is_alive()
+        assert not workers[-1].is_alive()
+    assert len(workers) == 2
+    assert workers[0] is not workers[1]

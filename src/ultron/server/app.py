@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import pathlib
@@ -487,7 +488,20 @@ def create_app(
 
     app.include_router(ultron_router)
     app_tracker.start()  # Windows app-usage sampler (app names only, local DB)
-    assistant_tools.start()  # reminders + daily morning brief
+
+    @app.on_event("startup")
+    async def _start_reminders() -> None:
+        app.state.reminder_worker = assistant_tools.start()
+
+    @app.on_event("shutdown")
+    async def _stop_reminders() -> None:
+        worker = getattr(app.state, "reminder_worker", None)
+        if worker is not None:
+            stop, thread = worker
+            stop.set()
+            await asyncio.to_thread(thread.join)
+            app.state.reminder_worker = None
+
     include_all_routes(app)
 
     # Restore SendBlue channel bindings from database on startup
