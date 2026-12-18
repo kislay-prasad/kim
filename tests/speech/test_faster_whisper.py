@@ -1,5 +1,6 @@
 """Tests for Faster-Whisper speech backend."""
 
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -20,7 +21,7 @@ def test_faster_whisper_backend_registers():
     assert SpeechRegistry.contains("faster-whisper")
 
 
-def test_faster_whisper_transcribe():
+def test_faster_whisper_transcribe(cached_model):
     """Transcribe returns a TranscriptionResult."""
     from ultron.speech._stubs import TranscriptionResult
 
@@ -53,7 +54,7 @@ def test_faster_whisper_transcribe():
         assert result.duration_seconds == 1.5
 
 
-def test_faster_whisper_transcribe_temp_file_reopenable_and_removed():
+def test_faster_whisper_transcribe_temp_file_reopenable_and_removed(cached_model):
     """The temp file must be closed before the model reads it, and gone after.
 
     On Windows, an open NamedTemporaryFile holds an exclusive handle, so
@@ -90,7 +91,7 @@ def test_faster_whisper_transcribe_temp_file_reopenable_and_removed():
     assert not os.path.exists(seen["path"])
 
 
-def test_faster_whisper_transcribe_removes_temp_file_on_error():
+def test_faster_whisper_transcribe_removes_temp_file_on_error(cached_model):
     """The temp file is cleaned up even when transcription fails."""
     import os
 
@@ -116,7 +117,7 @@ def test_faster_whisper_transcribe_removes_temp_file_on_error():
     assert "decode failed" in (backend.last_error() or "")
 
 
-def test_faster_whisper_falls_back_from_unsupported_float16():
+def test_faster_whisper_falls_back_from_unsupported_float16(cached_model):
     mock_model = MagicMock()
 
     with (
@@ -138,7 +139,13 @@ def test_faster_whisper_falls_back_from_unsupported_float16():
         )
         assert backend._ensure_model() is mock_model
 
-    mock_whisper.assert_called_once_with("base", device="cpu", compute_type="int8")
+    cached_model.assert_called_once_with("base", local_files_only=True)
+    mock_whisper.assert_called_once_with(
+        cached_model.return_value,
+        device="cpu",
+        compute_type="int8",
+        local_files_only=True,
+    )
 
 
 def test_faster_whisper_missing_dependency_hint_uses_desktop_extra():
@@ -163,7 +170,7 @@ def test_faster_whisper_health_no_model():
         assert "uv sync --extra desktop" in (backend.last_error() or "")
 
 
-def test_faster_whisper_health_captures_load_error():
+def test_faster_whisper_health_captures_load_error(cached_model):
     with patch(
         "ultron.speech.faster_whisper.WhisperModel",
         side_effect=RuntimeError("missing cublas64_12.dll"),
@@ -183,3 +190,69 @@ def test_faster_whisper_supported_formats():
         assert "wav" in formats
         assert "mp3" in formats
         assert "webm" in formats
+
+
+@pytest.fixture
+def cached_model(tmp_path):
+    directory = tmp_path / "snapshot"
+    directory.mkdir()
+    for name in ("model.bin", "tokenizer.json", "config.json"):
+        (directory / name).write_bytes(b"fixture")
+    with patch(
+        "ultron.speech.faster_whisper.download_model", return_value=str(directory)
+    ) as lookup:
+        yield lookup
+
+
+@pytest.mark.parametrize("name", ["model.bin", "tokenizer.json", "config.json"])
+@pytest.mark.parametrize("empty", [True, False])
+def test_incomplete_snapshot_stops_before_model_load_and_retries(
+    cached_model, name, empty
+):
+    asset = Path(cached_model.return_value) / name
+    if empty:
+        asset.write_bytes(b"")
+    else:
+        asset.unlink()
+    backend = FasterWhisperBackend()
+    with patch("ultron.speech.faster_whisper.WhisperModel") as load:
+        assert not backend.health()
+        assert "incomplete" in backend.last_error()
+        load.assert_not_called()
+        asset.write_bytes(b"restored")
+        assert backend.health()
+        assert backend.last_error() is None
+        load.assert_called_once()
+
+
+def test_cache_miss_is_private_and_does_not_retry_online(cached_model, caplog):
+    cached_model.side_effect = OSError("private cache path")
+    backend = FasterWhisperBackend()
+    with patch("ultron.speech.faster_whisper.WhisperModel") as load:
+        with pytest.raises(FileNotFoundError, match="not cached"):
+            backend.transcribe(b"audio")
+        load.assert_not_called()
+    cached_model.assert_called_once_with("base", local_files_only=True)
+    assert "private cache path" not in backend.last_error()
+    assert "private cache path" not in caplog.text
+
+
+def test_local_directory_bypasses_hub_lookup(cached_model):
+    backend = FasterWhisperBackend(model_size=cached_model.return_value)
+    with patch("ultron.speech.faster_whisper.WhisperModel") as load:
+        assert backend.health()
+        assert backend.health()
+        cached_model.assert_not_called()
+        load.assert_called_once()
+        assert load.call_args.args == (cached_model.return_value,)
+        assert load.call_args.kwargs["local_files_only"] is True
+
+
+@pytest.mark.parametrize(
+    "path", [r"\\host\share", "//host/share", "https://host/model"]
+)
+def test_network_paths_are_rejected_before_lookup(cached_model, path):
+    with patch("ultron.speech.faster_whisper.WhisperModel") as load:
+        assert not FasterWhisperBackend(model_size=path).health()
+        cached_model.assert_not_called()
+        load.assert_not_called()

@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -134,12 +132,8 @@ def test_load_keys_edge_cases_and_empty_quotes(tmp_path, monkeypatch):
     assert keys["MISMATCHED"] == "\"test'"
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("loader", ["router", "reload"])
-async def test_cloud_key_file_is_utf8_with_windows_default_encoding(
-    tmp_path, monkeypatch, loader
-):
-    """Both file-loading paths preserve quoted keys under a cp1252 locale."""
+def test_cloud_key_file_is_utf8_with_windows_default_encoding(tmp_path, monkeypatch):
+    """The legacy file reader preserves quoted keys under a cp1252 locale."""
     env_file = tmp_path / "cloud-keys.env"
     env_file.write_bytes(
         (
@@ -149,7 +143,6 @@ async def test_cloud_key_file_is_utf8_with_windows_default_encoding(
         ).encode("utf-8")
     )
     for key in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY"):
-        # Track originally absent keys too: the reload route writes os.environ.
         monkeypatch.setenv(key, "")
         monkeypatch.delenv(key, raising=False)
     original_read = Path.read_text
@@ -158,20 +151,43 @@ async def test_cloud_key_file_is_utf8_with_windows_default_encoding(
         return original_read(path, encoding=encoding or "cp1252", errors=errors)
 
     monkeypatch.setattr(Path, "read_text", read_with_windows_default)
-    if loader == "router":
-        monkeypatch.setattr(cloud_router, "_CLOUD_ENV_FILE", env_file)
-        keys = cloud_router._load_keys()
-    else:
-        from ultron.server import routes
-
-        monkeypatch.setattr(routes, "get_config_dir", lambda: tmp_path)
-        cloud = MagicMock()
-        cloud.health.return_value = False
-        monkeypatch.setattr("ultron.engine.cloud.CloudEngine", lambda: cloud)
-        request = SimpleNamespace(json=AsyncMock(return_value={}))
-        result = await routes.reload_cloud_engine(request)
-        assert result["status"] == "no_cloud"
-        keys = os.environ
-
+    monkeypatch.setattr(cloud_router, "_CLOUD_ENV_FILE", env_file)
+    keys = cloud_router._load_keys()
     assert keys["OPENAI_API_KEY"] == "fake-openai-key"
     assert keys["ANTHROPIC_API_KEY"] == "fake-anthropic-key"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"",
+        b"{}",
+        b"invalid",
+        b'{"keys":{"GEMINI_API_KEY":"fixture-new"}}',
+        b'{"keys":{"GEMINI_API_KEY":""}}',
+    ],
+)
+def test_http_reload_is_retired(body, monkeypatch, tmp_path):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from ultron.server import routes
+
+    monkeypatch.setenv("GEMINI_API_KEY", "fixture-original")
+    legacy = tmp_path / "cloud-keys.env"
+    legacy.write_text('GEMINI_API_KEY="fixture-file"\n', encoding="utf-8")
+    monkeypatch.setattr(cloud_router, "_CLOUD_ENV_FILE", legacy)
+    app = FastAPI()
+    app.include_router(routes.router)
+    engine = object()
+    app.state.engine = engine
+    with TestClient(app) as client:
+        response = client.post(
+            "/v1/cloud/reload",
+            content=body,
+            headers={"Content-Type": "application/json"},
+        )
+    assert response.status_code == 410
+    assert "fixture" not in response.text
+    assert app.state.engine is engine
+    assert os.environ["GEMINI_API_KEY"] == "fixture-original"

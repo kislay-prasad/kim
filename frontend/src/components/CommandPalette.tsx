@@ -218,9 +218,8 @@ export function CommandPalette() {
       await refreshCloudKeyStatus();
       useAppStore.getState().addLogEntry({
         timestamp: Date.now(), level: 'info', category: 'model',
-        message: `${provider.name} API key ${keyValue ? 'saved' : 'removed'}. Refreshing model list...`,
+        message: `${provider.name} API key ${keyValue ? 'saved' : 'removed'}. Restart the local backend to apply this change.`,
       });
-      await refreshModels();
     } catch (e: any) {
       setCloudKeyError(e?.message || `Failed to save ${provider.name} API key`);
     } finally {

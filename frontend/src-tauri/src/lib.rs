@@ -2268,75 +2268,20 @@ fn cloud_keys_for_inference(cfg: &InferenceConfig) -> Vec<(String, String)> {
     keys
 }
 
-async fn reload_cloud_keys_at(reload_url: &str, keys: Vec<(String, String)>) {
-    let key_map: serde_json::Map<String, serde_json::Value> = keys
-        .into_iter()
-        .map(|(key, value)| (key, serde_json::Value::String(value)))
-        .collect();
-    let _ = reqwest::Client::new()
-        .post(reload_url)
-        .json(&serde_json::json!({ "keys": key_map }))
-        .timeout(std::time::Duration::from_secs(10))
-        .send()
-        .await;
-}
-
-/// Hot-reload only a live server process launched and owned by this desktop
-/// process.  A healthy-looking loopback listener is not proof of ownership and
-/// must never receive raw credentials.
-async fn reload_cloud_keys_for_owned_backend(
-    backend: &SharedBackend,
-    status: &SharedStatus,
-    keys: Vec<(String, String)>,
-) {
-    let reload_url = format!("http://127.0.0.1:{}/v1/cloud/reload", ULTRON_PORT);
-    reload_cloud_keys_for_owned_backend_at(backend, status, keys, &reload_url).await;
-}
-
-async fn reload_cloud_keys_for_owned_backend_at(
-    backend: &SharedBackend,
-    status: &SharedStatus,
-    keys: Vec<(String, String)>,
-    reload_url: &str,
-) {
-    if !status.lock().await.server_ready {
-        return;
-    }
-
-    // Keep the manager lock for the request so stop/reset cannot kill our
-    // child and let an unrelated process claim the port between the ownership
-    // check and the credential POST.
-    let mut manager = backend.lock().await;
-    let Some(handle) = manager.ultron.as_mut() else {
-        return;
-    };
-    if !matches!(handle.child.try_wait(), Ok(None)) {
-        return;
-    }
-    reload_cloud_keys_at(reload_url, keys).await;
-}
-
-/// Save a single cloud API key to secure desktop storage.
-#[tauri::command]
-async fn save_cloud_key(
-    key_name: String,
-    key_value: String,
-    backend: tauri::State<'_, SharedBackend>,
-    status: tauri::State<'_, SharedStatus>,
+// Saving is entirely local. An already running backend keeps its current
+// configuration until the user restarts it. Never transmit keys over HTTP.
+fn save_desktop_credential(
+    store: &dyn InferenceCredentialStore,
+    key_name: &str,
+    key_value: &str,
 ) -> Result<(), String> {
-    let key_value = key_value.trim().to_string();
-    secure_store_set(&key_name, &key_value)?;
+    validate_cloud_key_name(key_name)?;
+    store.set(key_name, key_value.trim())
+}
 
-    // Tell only our own ready child to hot-reload its cloud engine.  Posting to
-    // a merely responsive port would disclose the raw key to a port squatter.
-    reload_cloud_keys_for_owned_backend(
-        backend.inner(),
-        status.inner(),
-        vec![(key_name, key_value)],
-    )
-    .await;
-
-    Ok(())
+#[tauri::command]
+async fn save_cloud_key(key_name: String, key_value: String) -> Result<(), String> {
+    save_desktop_credential(&SystemInferenceCredentialStore, &key_name, &key_value)
 }
 
 /// Get which cloud providers have keys configured (without exposing values).
@@ -3319,7 +3264,32 @@ pub fn run() {
                 native_overlay::create(include_str!("overlay.html"), ULTRON_PORT);
             }
 
+            // Windows brings the voice view forward. Recording remains a separate
+            // explicit action in the UI, including on the first invocation.
+            #[cfg(target_os = "windows")]
+            {
+                use tauri::Emitter;
+                use tauri_plugin_global_shortcut::{
+                    Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState,
+                };
+                let voice = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space);
+                if let Err(e) = app.global_shortcut().on_shortcut(voice, |app, _, event| {
+                    if event.state != ShortcutState::Pressed {
+                        return;
+                    }
+                    if let Some(window) = app.get_webview_window("main") {
+                        let _ = window.unminimize();
+                        let _ = window.show();
+                        let _ = window.set_focus();
+                        let _ = window.emit("kim-voice-requested", ());
+                    }
+                }) {
+                    eprintln!("Could not register Ctrl+Shift+Space for KIM voice: {e}");
+                }
+            }
+
             // Register Cmd+Shift+Space to toggle the overlay
+            #[cfg(target_os = "macos")]
             {
                 use tauri_plugin_global_shortcut::{
                     Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState,
@@ -3403,7 +3373,7 @@ mod tests {
         matching_installed_model, model_names_match, normalize_host,
         parse_configured_inference_config, parse_ollama_model_names,
         persist_confirmed_inference_config_at, preferred_installed_model,
-        project_root_near_executable, reload_cloud_keys_for_owned_backend_at,
+        project_root_near_executable, save_desktop_credential,
         should_persist_resolved_model, spawn_owned_child, stage_pending_inference_config_at,
         startup_installed_model, upsert_engine_host, uv_sync_stderr_tail, BackendManager,
         InferenceConfig, InferenceCredentialStore, PendingInferenceRollback, SetupStatus,
@@ -4198,26 +4168,30 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
-    #[tokio::test]
-    async fn ready_port_squatter_never_receives_cloud_key_without_owned_child() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let reload_url = format!("http://{}/v1/cloud/reload", listener.local_addr().unwrap());
-        let backend = std::sync::Arc::new(tokio::sync::Mutex::new(BackendManager::default()));
-        let mut setup_status = SetupStatus::default();
-        setup_status.server_ready = true;
-        let status = std::sync::Arc::new(tokio::sync::Mutex::new(setup_status));
+    #[test]
+    fn desktop_save_and_remove_use_only_secure_storage() {
+        let store = MemoryCredentialStore::default();
+        let name = "GEMINI_API_KEY";
+        save_desktop_credential(&store, name, "  fixture  ").unwrap();
+        assert_eq!(store.value(name).as_deref(), Some("fixture"));
+        assert!(save_desktop_credential(&store, "INVALID", "fixture").is_err());
+        save_desktop_credential(&store, name, "").unwrap();
+        assert_eq!(store.value(name), None);
+    }
 
-        reload_cloud_keys_for_owned_backend_at(
-            &backend,
-            &status,
-            vec![("OPENAI_API_KEY".into(), "must-not-leak".into())],
-            &reload_url,
-        )
-        .await;
-
-        let error = listener.accept().unwrap_err();
-        assert_eq!(error.kind(), std::io::ErrorKind::WouldBlock);
+    #[test]
+    fn ready_port_squatter_never_receives_cloud_key_without_owned_child() {
+        // The production save path must be independent of server ownership
+        // and have no HTTP client, reload endpoint or backend handle.
+        let source = include_str!("lib.rs").split("mod tests {").next().unwrap();
+        assert!(!source.contains("/v1/cloud/reload"));
+        let save = source.split("fn save_desktop_credential(").nth(1).unwrap();
+        let save = save.split("async fn get_cloud_key_status").next().unwrap();
+        assert!(save.contains("store.set("));
+        assert!(save.contains("save_desktop_credential(&SystemInferenceCredentialStore"));
+        for forbidden in ["reqwest", "SharedBackend", "reload_cloud_keys"] {
+            assert!(!save.contains(forbidden));
+        }
     }
 
     #[tokio::test]

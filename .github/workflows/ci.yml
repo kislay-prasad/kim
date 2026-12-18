@@ -203,6 +203,12 @@ jobs:
         shell: bash
         run: uv run pytest tests/cli/test_digest_cmd.py tests/speech/test_voice_io.py -q
 
+      - name: Verify offline speech recognition and local transcription errors
+        shell: bash
+        run: >-
+          uv run --locked --extra dev --extra server --extra desktop pytest -q
+          tests/speech/test_faster_whisper.py tests/server/test_speech_routes.py
+
   rust:
     runs-on: ubuntu-latest
     defaults:
