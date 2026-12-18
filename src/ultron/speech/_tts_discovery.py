@@ -62,7 +62,7 @@ def get_tts_backend(
             if candidate.health():
                 return candidate
         except Exception:
-            logger.debug("TTS backend %s unavailable", key, exc_info=True)
+            logger.debug("TTS backend unavailable")
             continue
     return None
 

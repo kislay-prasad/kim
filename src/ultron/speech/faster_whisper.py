@@ -49,12 +49,8 @@ class FasterWhisperBackend(SpeechBackend):
 
         try:
             supported = set(ctranslate2.get_supported_compute_types(self._device))
-        except Exception as exc:
-            logger.debug(
-                "Could not inspect CTranslate2 compute types for %s: %s",
-                self._device,
-                exc,
-            )
+        except Exception:
+            logger.debug("Could not inspect CTranslate2 compute types")
             return self._compute_type
 
         if self._compute_type in supported:
@@ -127,12 +123,8 @@ class FasterWhisperBackend(SpeechBackend):
             finally:
                 try:
                     os.unlink(tmp.name)
-                except OSError as unlink_exc:
-                    logger.debug(
-                        "Could not remove temp audio file %s: %s",
-                        tmp.name,
-                        unlink_exc,
-                    )
+                except OSError:
+                    logger.warning("Could not remove temporary speech audio file")
         except Exception as exc:
             self._last_error = str(exc)
             raise
@@ -165,7 +157,7 @@ class FasterWhisperBackend(SpeechBackend):
             return True
         except Exception as exc:
             self._last_error = str(exc)
-            logger.debug("Faster-Whisper health check failed: %s", exc)
+            logger.debug("Faster-Whisper health check failed")
             return False
 
     def last_error(self) -> Optional[str]:

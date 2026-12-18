@@ -991,6 +991,18 @@ async def learning_policy(request: Request):
 speech_router = APIRouter(prefix="/v1/speech", tags=["speech"])
 
 
+def _speech_hint(error: object) -> str:
+    """Expose only fixed repair hints, never exception text or model paths."""
+    message = str(error).casefold()
+    if "cublas64_12.dll" in message:
+        return "Windows GPU runtime missing cublas64_12.dll. Check CUDA 12."
+    if "uv sync --extra desktop" in message or isinstance(error, ImportError):
+        return "Install with: uv sync --extra desktop"
+    if isinstance(error, FileNotFoundError) or "model cache" in message:
+        return "Check the local speech model cache."
+    return "Check the local speech installation and try again."
+
+
 @speech_router.post("/transcribe")
 async def transcribe_speech(request: Request, local_only: bool = False):
     """Transcribe uploaded audio to text."""
@@ -1041,11 +1053,11 @@ async def transcribe_speech(request: Request, local_only: bool = False):
             raise HTTPException(
                 status_code=500, detail="Local speech transcription failed."
             ) from None
-        logger.exception("Speech transcription failed")
+        logger.error("Speech transcription failed")
         raise HTTPException(
             status_code=500,
-            detail=f"Speech transcription failed: {exc}",
-        ) from exc
+            detail=f"Speech transcription failed. {_speech_hint(exc)}",
+        ) from None
 
     return {
         "text": result.text,
@@ -1064,15 +1076,13 @@ async def speech_health(request: Request):
     try:
         available = backend.health()
         reason = None
+        if not available:
+            last_error = getattr(backend, "last_error", None)
+            reason = _speech_hint(last_error() if callable(last_error) else None)
     except Exception as exc:
-        logger.exception("Speech health check failed")
+        logger.error("Speech health check failed")
         available = False
-        reason = str(exc)
-
-    if not available and reason is None:
-        last_error = getattr(backend, "last_error", None)
-        if callable(last_error):
-            reason = last_error()
+        reason = _speech_hint(exc)
 
     return {
         "available": available,
@@ -1142,12 +1152,9 @@ def _tts_voice_and_speed(request: Request, backend) -> tuple[str, float]:
     from ultron.speech._tts_discovery import default_voice_for, voice_preferences
 
     config = getattr(request.app.state, "config", None)
-    if config is None:
-        return "", 1.0
-
     preferred, voice_id, speed = voice_preferences(config)
     active = getattr(backend, "backend_id", "")
-    if active and active != preferred:
+    if active and (active != preferred or not voice_id):
         voice_id = default_voice_for(active)
     return voice_id, speed
 
@@ -1183,11 +1190,9 @@ async def synthesize_speech(
                     "kokoro",
                     attempted=set(TTS_BACKEND_ORDER) - {"kokoro"},
                 )
-                if getattr(backend, "backend_id", None) != "kokoro":
-                    raise HTTPException(
-                        status_code=503, detail="Local Kokoro unavailable"
-                    )
-                state.local_voice_backend = backend
+            if getattr(backend, "backend_id", None) != "kokoro":
+                raise HTTPException(status_code=503, detail="Local Kokoro unavailable")
+            state.local_voice_backend = backend
     else:
         backend = await _resolve_tts_backend(request)
     if backend is None:
@@ -1209,9 +1214,9 @@ async def synthesize_speech(
             speed=speed,
             output_format="wav",
         )
-    except Exception as exc:
-        logger.exception("Speech synthesis failed")
-        raise HTTPException(status_code=500, detail="Speech synthesis failed") from exc
+    except Exception:
+        logger.error("Speech synthesis failed")
+        raise HTTPException(status_code=500, detail="Speech synthesis failed") from None
 
     return Response(
         content=result.audio,
