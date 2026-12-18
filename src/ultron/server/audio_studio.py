@@ -7,7 +7,6 @@ import os
 import re
 import threading
 import wave
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -130,16 +129,11 @@ def _encode(samples: np.ndarray, rate: int) -> bytes:
 
 def _model() -> Any:
     from faster_whisper import WhisperModel
-    from faster_whisper.utils import download_model
 
-    directory = Path(download_model("base", local_files_only=True))
-    if not all(
-        (directory / name).is_file()
-        for name in ("tokenizer.json", "model.bin", "config.json")
-    ):
-        raise FileNotFoundError
+    from ultron.whisper_cache import cached_whisper
+
     return WhisperModel(
-        str(directory), device="cpu", compute_type="int8", local_files_only=True
+        cached_whisper("base"), device="cpu", compute_type="int8", local_files_only=True
     )
 
 
