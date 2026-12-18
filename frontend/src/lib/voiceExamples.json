@@ -77,7 +77,7 @@
   {
     "title": "Screen and clipboard",
     "hint": "Hide sensitive details before approving. Screen commands need a local Ollama vision model.",
-    "examples": ["Describe my screen", "Translate my screen into Tamil", "Translate my screen into English", "What did I just copy?"]
+    "examples": ["Describe my screen", "Translate my screen into Tamil", "Translate my screen into English", "Translate the left half of this window into Tamil", "What did I just copy?"]
   },
   {
     "title": "Activity recall",

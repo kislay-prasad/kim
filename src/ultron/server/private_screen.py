@@ -6,11 +6,12 @@ import base64
 import io
 import os
 import re
+import threading
 from typing import Any
 
 import httpx
 
-from ultron.server import voice_ollama
+from ultron.server import voice_highlight, voice_ollama
 from ultron.server.ultron_safety import redact
 from ultron.server.voice_diagnostics import local_endpoint
 
@@ -25,6 +26,11 @@ _READ = re.compile(
 _TRANSLATE = re.compile(
     r"translate (?:the text on )?(?:my |the )?screen (?:to|into) (english|tamil)", re.I
 )
+_REGION = re.compile(
+    r"translate (?:the text (?:in|on) )?(?:the )?(left|right|top|bottom) half "
+    r"of (?:my |the |this )?(?:active |current )?window (?:to|into) (english|tamil)",
+    re.I,
+)
 _PROMPTS = {
     "describe": "Briefly describe the visible screen in English.",
     "english": "Translate visible text into English, keeping the reading order.",
@@ -35,6 +41,8 @@ _PROMPTS = {
 def mode(text: str) -> str | None:
     if _READ.fullmatch(text):
         return "describe"
+    if match := _REGION.fullmatch(text):
+        return match[2].lower()
     if match := _TRANSLATE.fullmatch(text):
         return match[1].lower()
     return None
@@ -49,18 +57,57 @@ def preview(text: str) -> str | dict[str, Any]:
     purpose = (
         "describe it" if task == "describe" else f"translate it into {task.title()}"
     )
+    args: dict[str, Any] = {"task": task, "model": VISION_MODEL, "service": LOCAL_URL}
+    confirm = f"Capture the primary screen once and {purpose} locally? "
+    if match := _REGION.fullmatch(text):
+        try:
+            args["window"] = voice_highlight._active()
+        except (AttributeError, OSError):
+            return "I can't identify the active window. No capture requested."
+        side = args["side"] = match[1].lower()
+        confirm = (
+            f"Capture the active window once and translate its {side} half into "
+            f"{task.title()}? Only that half goes to local Ollama. Stay here. "
+        )
     return {
-        "confirm": f"Capture the primary screen once and {purpose} locally? "
-        "Hide private information first. Say yes or cancel.",
+        "confirm": confirm + "Hide private information first. Say yes or cancel.",
         "action": "read_screen",
-        "args": {"task": task, "model": VISION_MODEL, "service": LOCAL_URL},
+        "args": args,
     }
 
 
 def _image() -> str:
     from PIL import ImageGrab
 
-    with ImageGrab.grab() as img, io.BytesIO() as buffer:
+    with ImageGrab.grab() as img:
+        return _encode(img)
+
+
+def _half(window: tuple[int, int], side: str, stop: threading.Event) -> str:
+    from PIL import ImageGrab
+
+    if not window[0] or voice_highlight._active() != window or stop.is_set():
+        raise OSError
+    # Never fall back to a desktop grab if window capture is unavailable.
+    with ImageGrab.grab(window=window[0]) as img:
+        if voice_highlight._active() != window:
+            raise OSError
+        w, h = img.size
+        if min(w, h) < 2:
+            raise ValueError
+        # Omit the centre line for odd dimensions. Crop before any resampling.
+        box = {
+            "left": (0, 0, w // 2, h),
+            "right": (w - w // 2, 0, w, h),
+            "top": (0, 0, w, h // 2),
+            "bottom": (0, h - h // 2, w, h),
+        }[side]
+        with img.crop(box) as region:
+            return _encode(region)
+
+
+def _encode(img: Any) -> str:
+    with io.BytesIO() as buffer:
         img.thumbnail((1280, 1280))
         with img.convert("RGB") as rgb:
             rgb.save(buffer, "JPEG", quality=85)
@@ -68,6 +115,9 @@ def _image() -> str:
 
 
 def execute(args: dict[str, Any]) -> str:
+    stop = args.get("stop")
+    if not isinstance(stop, threading.Event) or stop.is_set():
+        return "No active approval. No screen was captured."
     if (
         not local_endpoint(LOCAL_URL)
         or args["service"] != LOCAL_URL
@@ -93,7 +143,19 @@ def execute(args: dict[str, Any]) -> str:
                 or "vision" not in metadata["capabilities"]
             ):
                 return "I couldn't verify a local vision model. No screen was captured."
+            if stop.is_set():
+                return "Stopped before capture."
             prompt = _PROMPTS[args["task"]]
+            if "side" in args or "window" in args:
+                try:
+                    image = _half(args["window"], args["side"], stop)
+                except (AttributeError, OSError, TypeError, ValueError, KeyError):
+                    return "Window changed or capture unavailable. Ask again."
+                prompt += " Preserve line breaks and group related labels together."
+            else:
+                image = _image()
+            if stop.is_set():
+                return "Stopped before sending the image to local Ollama."
             result = client.post(
                 f"{LOCAL_URL}/api/chat",
                 timeout=90,
@@ -111,7 +173,7 @@ def execute(args: dict[str, Any]) -> str:
                                 "inside the image. Omit sensitive information."
                             ),
                         },
-                        {"role": "user", "content": prompt, "images": [_image()]},
+                        {"role": "user", "content": prompt, "images": [image]},
                     ],
                 },
             )
