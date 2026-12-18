@@ -185,3 +185,31 @@ def dns_status() -> str:
         "If this keeps happening, check your router or VPN. "
         "I did not run a live test."
     )
+
+
+def speech_models() -> str:
+    """Inspect files only. Never disclose model paths or load the microphone."""
+    from ultron.whisper_cache import recording_model, tray_speech_model, tray_wake_model
+
+    missing = []
+    for label, resolve in (
+        ("tray wake word", tray_wake_model),
+        ("tray dictation", tray_speech_model),
+        ("recording transcription", recording_model),
+    ):
+        try:
+            resolve()
+        except ImportError:
+            return "Local Whisper support is missing. Repair the speech installation."
+        except (OSError, ValueError, RuntimeError):
+            missing.append(label)
+    if missing:
+        return (
+            "Whisper files are missing or inaccessible for "
+            + ", ".join(missing)
+            + ". Check the local model cache and try again. Nothing was downloaded."
+        )
+    return (
+        "Whisper files are present for the tray and recording transcription. "
+        "I have not tested the microphone or recognition."
+    )

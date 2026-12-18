@@ -261,3 +261,59 @@ def test_unsupported_dns_lookup_never_reaches_chat_or_history(monkeypatch):
         local_only=False,
     )
     assert not draft and "locally" in answer and "private" not in answer
+
+
+def test_voice_model_diagnostics_rechecks_without_loading_or_disclosing(
+    monkeypatch, tmp_path
+):
+    import sys
+    from types import SimpleNamespace
+
+    def fail(*args, **kwargs):
+        pytest.fail("unexpected model, network, or device access")
+
+    for fn in ("_local", "_prefetch", "_chat_stream"):
+        monkeypatch.setattr(ultron_brain, fn, fail)
+    monkeypatch.setattr(httpx, "get", fail)
+    monkeypatch.setitem(
+        sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=fail)
+    )
+    monkeypatch.setitem(sys.modules, "sounddevice", SimpleNamespace(InputStream=fail))
+    monkeypatch.setenv("ULTRON_DESKTOP_STT", str(tmp_path / "private"))
+    for name in ("tiny.en", "private", "base"):
+        folder = tmp_path / name
+        folder.mkdir()
+        for asset in ("config.json", "tokenizer.json", "model.bin"):
+            (folder / asset).write_bytes(b"fixture")
+    lookup = Mock(side_effect=lambda key, **kw: str(tmp_path / key))
+    monkeypatch.setitem(
+        sys.modules, "faster_whisper.utils", SimpleNamespace(download_model=lookup)
+    )
+
+    def ask(command):
+        answer, pending = ultron_brain.reply(
+            "readiness", [{"role": "user", "content": command}], local_only=False
+        )
+        assert not pending and "private" not in answer and str(tmp_path) not in answer
+        return answer
+
+    tokenizer = tmp_path / "private" / "tokenizer.json"
+    tokenizer.unlink()
+    answer = ask("Hey Kim, check my voice models.")
+    assert "tray dictation" in answer and "wake word" not in answer
+    assert "Nothing was downloaded" in answer
+    tokenizer.write_bytes(b"fixture")
+    assert "files are present" in ask("Check Whisper models")
+    assert [c.args[0] for c in lookup.call_args_list] == ["tiny.en", "base"] * 2
+    assert all(c.kwargs == {"local_files_only": True} for c in lookup.call_args_list)
+    lookup.side_effect = OSError("private cache path")
+    answer = ask("Diagnose speech models")
+    assert "wake word" in answer and "recording transcription" in answer
+    assert "tray dictation" not in answer
+
+
+def test_missing_whisper_dependency_explains_repair(monkeypatch):
+    import sys
+
+    monkeypatch.setitem(sys.modules, "faster_whisper.utils", None)
+    assert "Repair the speech installation" in voice_diagnostics.speech_models()

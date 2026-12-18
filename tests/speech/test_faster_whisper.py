@@ -1,6 +1,7 @@
 """Tests for Faster-Whisper speech backend."""
 
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -198,9 +199,10 @@ def cached_model(tmp_path):
     directory.mkdir()
     for name in ("model.bin", "tokenizer.json", "config.json"):
         (directory / name).write_bytes(b"fixture")
-    with patch(
-        "ultron.speech.faster_whisper.download_model", return_value=str(directory)
-    ) as lookup:
+    lookup = MagicMock(return_value=str(directory))
+    with patch.dict(
+        "sys.modules", {"faster_whisper.utils": SimpleNamespace(download_model=lookup)}
+    ):
         yield lookup
 
 

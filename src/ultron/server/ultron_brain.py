@@ -1312,6 +1312,13 @@ def _turn(
     ):
         yield " ".join(voice_diagnostics.report(LOCAL_URL, local_model).values())
         return
+    if re.fullmatch(
+        r"(?:check|diagnose) (?:my |the )?(?:voice|speech|whisper) models?",
+        _command_text(last).rstrip("?.!"),
+        re.I,
+    ):
+        yield voice_diagnostics.speech_models()
+        return
     quick = _instant(conv, last)
     if quick is not None:
         pending = _DRAFTS.get(conv)
