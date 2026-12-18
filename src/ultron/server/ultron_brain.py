@@ -648,6 +648,7 @@ def _approved(
                     "startup_apps",
                     "read_screen",
                     "local_projects",
+                    "local_goals",
                     "local_files",
                     "check_email",
                     "social_draft",
