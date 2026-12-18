@@ -566,6 +566,19 @@ def list_mics() -> list[str]:
 _LEARN = re.compile(r"\b(learn|train on|record|set up|remember) my voice\b", re.I)
 
 
+class _RecognitionFailure(RuntimeError):
+    """A local model failed while decoding, including lazy segment generation."""
+
+
+def _decode_speech(model, audio: np.ndarray, role: str, **options) -> str:
+    try:
+        segments, _ = model.transcribe(audio, **options)
+        return " ".join(segment.text for segment in segments)
+    except Exception:
+        # Keep exception contents and partial commands out of logs and replies.
+        raise _RecognitionFailure(role) from None
+
+
 class Ears:
     def __init__(self, app: UltronApp):
         self.app = app
@@ -596,14 +609,15 @@ class Ears:
 
     @staticmethod
     def is_wake(wake, audio: np.ndarray) -> bool:
-        segs, _ = wake.transcribe(
+        heard = _decode_speech(
+            wake,
             audio,
+            "wake word",
             language="en",
             beam_size=1,
             hotwords="Hey Kim, Ultron",
             without_timestamps=True,
         )
-        heard = " ".join(seg.text for seg in segs)
         hit = bool(_WAKE_PREFIX.match(heard))
         log.debug("Wake detected: %s", hit)
         return hit
@@ -668,6 +682,18 @@ class Ears:
                         self._pause_input()
                         continue
                     self._loop(stream, *models)
+            except _RecognitionFailure as exc:
+                # The input stream is closed. Discard both models together and
+                # reload only after the user explicitly enables listening again.
+                models = None
+                log.warning("Local %s recognition failed", exc)
+                self.app.set_listening(False)
+                if self.app.icon is not None and not self.app.done:
+                    self.app.icon.notify(
+                        f"Local {exc} recognition failed. Enable listening again "
+                        "to reload the models, then repeat your request.",
+                        "KIM microphone off",
+                    )
             except Exception as exc:
                 log.warning("Microphone error: %s", type(exc).__name__)
                 self._pause_input()
@@ -786,14 +812,15 @@ class Ears:
         self.app.set_state("thinking")
         # beam 5 + the words Ultron hears most: as fast as greedy here, fewer mishearings
         # ("bug boundary"). For more accuracy set ULTRON_DESKTOP_STT=small (about 4x slower on CPU).
-        segs, _ = stt.transcribe(
+        text = _decode_speech(
+            stt,
             audio,
+            "dictation",
             language="en",
             beam_size=5,
             vad_filter=True,
             initial_prompt=_STT_HINTS,
-        )
-        text = " ".join(seg.text for seg in segs).strip()
+        ).strip()
         if not self.active():
             return
         text = _WAKE_PREFIX.sub("", text).strip()
