@@ -669,3 +669,75 @@ def test_guide_reaches_intended_action_with_wake_word(monkeypatch):
                 assert tool.call_count == 1, (example, reply)
                 assert tool.call_args.args[1] == target, example
     voice_modes.clear("guide-routing")
+
+
+@pytest.mark.parametrize(
+    "value,label",
+    [
+        ("https://example.org/news", "web link"),
+        ("alex@example.org", "email address"),
+        ("- apples\n- tea", "list"),
+        ("1. apples\n2. tea", "list"),
+        ("Buy some apples", "plain text"),
+    ],
+)
+def test_clipboard_category_never_speaks_or_logs_contents(
+    say, monkeypatch, value, label
+):
+    from unittest.mock import Mock
+
+    from ultron.server import voice_clipboard
+
+    read = Mock(return_value=value)
+    monkeypatch.setattr(voice_clipboard, "_sequence", lambda: 15)
+    monkeypatch.setattr(voice_clipboard, "_read", read)
+    prompt, pending = say("Hey Kim, what type of text did I just copy?")
+    assert pending and "only its text type" in prompt
+    assert value not in str(ultron_brain._DRAFTS)
+    say("cancel")
+    read.assert_not_called()
+    assert say("classify my clipboard")[1]
+    result, pending = say("yes")
+    assert not pending and label in result and value not in result
+    read.assert_called_once_with(15)
+    assert value not in str(ultron_safety.recent_actions())
+
+
+@pytest.mark.parametrize("request_text", ["read my clipboard", "classify my clipboard"])
+@pytest.mark.parametrize(
+    "value",
+    [
+        "１ ２ ３ ４",
+        "123-456",
+        "https://a:b@x.io",
+        "12\n34",
+        "pa\u200bssword",
+        "ＰＩＮ: xx",
+    ],
+)
+def test_disguised_secrets_block_both_clipboard_operations(
+    say, monkeypatch, request_text, value
+):
+    from ultron.server import voice_clipboard
+
+    monkeypatch.setattr(voice_clipboard, "_sequence", lambda: 15)
+    monkeypatch.setattr(voice_clipboard, "_read", lambda _: value)
+    assert say(request_text)[1]
+    assert "cannot safely" in say("yes")[0]
+
+
+def test_clipboard_category_cannot_default_to_read_aloud(say, monkeypatch):
+    from unittest.mock import Mock
+
+    from ultron.server import voice_clipboard
+
+    read = Mock(side_effect=ValueError("private"))
+    monkeypatch.setattr(voice_clipboard, "_sequence", lambda: 15)
+    monkeypatch.setattr(voice_clipboard, "_read", read)
+    assert say("classify my clipboard")[1]
+    del ultron_brain._DRAFTS["voice-test"]["args"]["operation"]
+    assert "ask again" in say("yes")[0]
+    read.assert_not_called()
+    assert say("classify my clipboard")[1]
+    assert "protected" in say("yes")[0]
+    read.assert_called_once_with(15)
