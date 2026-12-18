@@ -442,3 +442,77 @@ def test_local_transcription_errors_are_private(
     assert "private model path" not in response.text
     assert "private model path" not in caplog.text
     mock_speech_backend.transcribe.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "stage", ["transcription", "health", "last_error", "probe_error"]
+)
+def test_speech_errors_keep_private_details_out_of_http_and_logs(
+    stage, client, mock_speech_backend, caplog
+):
+    private = "sensitive transcript at C:/Users/example"
+    error = RuntimeError("missing cublas64_12.dll " + private)
+    if stage == "transcription":
+        mock_speech_backend.transcribe.side_effect = error
+        response = client.post(
+            "/v1/speech/transcribe", files={"file": ("test.wav", b"audio", "audio/wav")}
+        )
+        assert response.status_code == 500
+        assert "cublas64_12.dll" in response.json()["detail"]
+    else:
+        mock_speech_backend.health.return_value = False
+        if stage == "health":
+            mock_speech_backend.health.side_effect = error
+        elif stage == "probe_error":
+            mock_speech_backend.last_error.side_effect = error
+        else:
+            mock_speech_backend.last_error.return_value = (
+                "Install with: uv sync --extra desktop " + private
+            )
+        response = client.get("/v1/speech/health")
+        assert response.json()["available"] is False
+        assert response.json()["reason"]
+    assert private not in response.text
+    assert private not in caplog.text
+
+
+@pytest.mark.parametrize("local", [False, True])
+def test_synthesis_errors_keep_transcript_out_of_logs(local, mock_tts_backend, caplog):
+    mock_tts_backend.backend_id = "kokoro"
+    mock_tts_backend.synthesize.side_effect = RuntimeError("private transcript")
+    client = _tts_app(mock_tts_backend)
+    client.app.state.local_voice_backend = mock_tts_backend
+    response = client.post(
+        "/v1/speech/synthesize", params={"local_only": local}, json={"text": "hello"}
+    )
+    assert response.status_code == 500
+    assert "private transcript" not in response.text + caplog.text
+    assert mock_tts_backend.synthesize.call_args.kwargs["voice_id"] == "bm_george"
+
+
+def test_local_synthesis_rechecks_cached_backend(mock_tts_backend):
+    client = _tts_app(None)
+    client.app.state.local_voice_backend = mock_tts_backend
+    response = client.post(
+        "/v1/speech/synthesize?local_only=true", json={"text": "hello"}
+    )
+    assert response.status_code == 503
+    mock_tts_backend.synthesize.assert_not_called()
+
+
+def test_speech_health_and_discovery_keep_debug_logs_private(caplog, monkeypatch):
+    from ultron.core.registry import TTSRegistry
+    from ultron.speech._tts_discovery import get_tts_backend
+    from ultron.speech.faster_whisper import FasterWhisperBackend
+
+    caplog.set_level("DEBUG", logger="ultron.speech")
+    backend = FasterWhisperBackend()
+    failure = RuntimeError("private cache folder")
+    monkeypatch.setattr(backend, "_ensure_model", MagicMock(side_effect=failure))
+    assert backend.health() is False
+    monkeypatch.setattr(TTSRegistry, "contains", lambda key: True)
+    monkeypatch.setattr(TTSRegistry, "get", MagicMock(side_effect=failure))
+    assert get_tts_backend("kokoro") is None
+    assert "health check failed" in caplog.text
+    assert "TTS backend unavailable" in caplog.text
+    assert "private cache folder" not in caplog.text
