@@ -5,7 +5,6 @@ import {
   pullModel,
   deleteModel,
   fetchModels,
-  preloadModel,
   isTauri,
   getCloudKeyStatus,
   saveCloudKey,
@@ -103,6 +102,7 @@ export function CommandPalette() {
   const models = useAppStore((s) => s.models);
   const selectedModel = useAppStore((s) => s.selectedModel);
   const setSelectedModel = useAppStore((s) => s.setSelectedModel);
+  const handleSelect = useAppStore((s) => s.selectPaletteModel);
   const setModels = useAppStore((s) => s.setModels);
   const setCommandPaletteOpen = useAppStore((s) => s.setCommandPaletteOpen);
 
@@ -151,26 +151,6 @@ export function CommandPalette() {
       return () => clearTimeout(t);
     }
   }, [pullSuccess]);
-
-  const handleSelect = async (modelId: string, owner?: string) => {
-    const previousModel = selectedModel;
-    setSelectedModel(modelId);
-    setCommandPaletteOpen(false);
-
-    if (modelId !== previousModel) {
-      const { setModelLoading, addLogEntry } = useAppStore.getState();
-      setModelLoading(true);
-      addLogEntry({ timestamp: Date.now(), level: 'info', category: 'model', message: `Switching to ${modelId}...` });
-      try {
-        await preloadModel(modelId, owner);
-        addLogEntry({ timestamp: Date.now(), level: 'info', category: 'model', message: `${modelId} loaded` });
-      } catch (e: any) {
-        addLogEntry({ timestamp: Date.now(), level: 'error', category: 'model', message: `Failed to load ${modelId}: ${e.message}` });
-      } finally {
-        setModelLoading(false);
-      }
-    }
-  };
 
   const refreshModels = async () => {
     try {
@@ -265,7 +245,7 @@ export function CommandPalette() {
     } else if (e.key === 'Enter' && tab === 'installed' && filtered.length > 0) {
       e.preventDefault();
       const model = filtered[selectedIdx] as (typeof models)[number];
-      handleSelect(model.id, model.owned_by);
+      handleSelect(model.id);
     }
   };
 
@@ -375,7 +355,7 @@ export function CommandPalette() {
                     onMouseEnter={() => setSelectedIdx(idx)}
                   >
                     <button
-                      onClick={() => handleSelect(model.id, model.owned_by)}
+                      onClick={() => handleSelect(model.id)}
                       className="flex items-center gap-3 flex-1 min-w-0 text-left cursor-pointer"
                       style={{ background: 'none', border: 'none', padding: 0 }}
                     >
