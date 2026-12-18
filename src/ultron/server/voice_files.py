@@ -193,7 +193,10 @@ def _compare_preview(session: str, match: re.Match[str]) -> str | dict[str, Any]
     word = all(f.path.suffix.casefold() == ".docx" for f in (first, second))
     scope = ""
     if word:
-        scope = "Only Word body text. Headers, notes and formatting are excluded. "
+        scope = (
+            "Only Word body paragraphs and simple table cells. "
+            "Headers, notes and formatting are excluded. "
+        )
     for entry in (first, second):
         if word:
             if entry.version[2] > word_comparison.MAX_ARCHIVE:
@@ -237,17 +240,39 @@ def _validate_lines(text: str, lines: list[str]) -> None:
         raise ValueError
 
 
-def _comparison_lines(entry: File) -> list[str]:
+def _comparison_lines(entry: File) -> list[str | word_comparison.Cell]:
     if entry.path.suffix.casefold() != ".docx":
         return _read_lines(entry)
-    lines = word_comparison.paragraphs(
+    items = word_comparison.body_lines(
         _checked_bytes(entry, word_comparison.MAX_ARCHIVE)
     )
+    lines = [item if isinstance(item, str) else item.text for item in items]
     text = "\n".join(lines)
     if len(text.encode("utf-8")) > 65536:
         raise ValueError
     _validate_lines(text, lines)
-    return lines
+    if any(isinstance(item, word_comparison.Cell) for item in items):
+        if looks_secret(" ".join(lines)) or looks_secret("".join(lines)):
+            raise ValueError
+    return items
+
+
+def _describe(
+    side: str, items: list[str | word_comparison.Cell], start: int, end: int
+) -> str:
+    section = items[start:end]
+    if all(isinstance(item, str) for item in section):
+        return f"{side} line {start + 1}: " + " / ".join(section)
+    parts = []
+    for index, item in enumerate(section, start + 1):
+        if isinstance(item, str):
+            parts.append(f"{side} line {index}: {item}")
+        else:
+            parts.append(
+                f"{side} table {item.table} row {item.row} column {item.column}"
+                + (f": {item.text}" if item.text else " is empty")
+            )
+    return " / ".join(parts)
 
 
 def _read_lines(entry: File) -> list[str]:
@@ -270,8 +295,9 @@ def _compare(first: File, second: File) -> str:
             return stale
         if first.path.suffix.casefold() == ".docx":
             return (
-                "Cannot compare these Word files safely. Use simple text paragraphs "
-                "without revisions or tables, up to 500 paragraphs and 64 KiB of text."
+                "Cannot compare these Word files safely. Use simple paragraphs "
+                "or rectangular tables without revisions or merges, up to "
+                "500 paragraphs or cells and 64 KiB of text."
             )
         return "Cannot compare changed or unsafe text. Check format and 500-line limit."
     edits = [
@@ -284,23 +310,19 @@ def _compare(first: File, second: File) -> str:
     word = first.path.suffix.casefold() == ".docx"
     if not edits:
         if word:
-            return "Word body paragraphs match. Other content was not compared."
+            return "Word body text matches. Other content was not compared."
         return (
             "The text lines match. Line endings and a leading UTF-8 marker are ignored."
         )
     parts = [f"Changed sections: {len(edits)}."]
     if word:
-        parts.append("Word body only. Each line is a paragraph.")
+        parts.append("Word body only. Each line is a paragraph or cell.")
     for _, start, end, new_start, new_end in edits:
         detail = []
         if end > start:
-            detail.append(
-                f"Original line {start + 1}: " + " / ".join(before[start:end])
-            )
+            detail.append(_describe("Original", before, start, end))
         if new_end > new_start:
-            detail.append(
-                f"New line {new_start + 1}: " + " / ".join(after[new_start:new_end])
-            )
+            detail.append(_describe("New", after, new_start, new_end))
         part = ". ".join(detail) + "."
         if sum(map(len, parts)) + len(part) > 1100 or len(parts) > 5:
             parts.append("Further changes omitted. Review the originals.")

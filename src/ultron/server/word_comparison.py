@@ -1,10 +1,11 @@
-"""Read only simple Word body paragraphs, without opening Word or following links."""
+"""Read Word paragraphs and simple tables without opening Word or links."""
 
 from __future__ import annotations
 
 import io
 import zipfile
 import zlib
+from typing import NamedTuple
 
 from defusedxml import DefusedXmlException, ElementTree
 
@@ -34,7 +35,64 @@ def _body(data: bytes) -> bytes:
         return xml
 
 
-def paragraphs(data: bytes) -> list[str]:
+class Cell(NamedTuple):
+    table: int
+    row: int
+    column: int
+    text: str
+
+
+def _paragraph(block) -> str:
+    if block.tag != _W + "p":
+        raise ValueError
+    pieces = []
+    for run in block:
+        if run.tag == _W + "pPr":
+            continue
+        if run.tag != _W + "r":
+            raise ValueError
+        for part in run:
+            if part.tag == _W + "rPr":
+                continue
+            if part.tag != _W + "t" or len(part):
+                raise ValueError
+            pieces.append(part.text or "")
+    line = "".join(pieces)
+    if "\n" in line or "\r" in line:
+        raise ValueError
+    return line
+
+
+def _children(node, properties: str):
+    if len(node) and node[0].tag == _W + properties:
+        if any(text.strip() for text in node[0].itertext()):
+            raise ValueError
+        return node[1:]
+    return node[:]
+
+
+def _cells(table, number: int) -> list[Cell]:
+    # Coordinates refer to the logical grid, never inferred visual positions.
+    items = _children(table, "tblPr")
+    if len(items) < 2 or items[0].tag != _W + "tblGrid":
+        raise ValueError
+    grid = items[0]
+    if not len(grid) or any(c.tag != _W + "gridCol" or len(c) for c in grid):
+        raise ValueError
+    result = []
+    for row, tr in enumerate(items[1:], 1):
+        cells = _children(tr, "trPr")
+        if tr.tag != _W + "tr" or len(cells) != len(grid):
+            raise ValueError
+        for column, tc in enumerate(cells, 1):
+            content = _children(tc, "tcPr")
+            if tc.tag != _W + "tc" or len(content) != 1:
+                raise ValueError
+            result.append(Cell(number, row, column, _paragraph(content[0])))
+    return result
+
+
+def body_lines(data: bytes) -> list[str | Cell]:
     try:
         root = ElementTree.fromstring(_body(data), forbid_dtd=True)
     except (
@@ -49,7 +107,7 @@ def paragraphs(data: bytes) -> list[str]:
         raise ValueError from exc
     if root.tag != _W + "document" or len(root) != 1 or root[0].tag != _W + "body":
         raise ValueError
-    # Do not silently drop revisions, numbering, tables or embedded material.
+    # Do not silently drop revisions, numbering, merged cells or embedded material.
     unsupported = {
         _W + key
         for key in (
@@ -64,32 +122,39 @@ def paragraphs(data: bytes) -> list[str]:
             "rPrChange",
             "pPrChange",
             "sectPrChange",
+            "tblPrChange",
+            "tblGridChange",
+            "trPrChange",
+            "tcPrChange",
+            "cellIns",
+            "cellDel",
+            "cellMerge",
+            "gridSpan",
+            "gridBefore",
+            "gridAfter",
+            "hMerge",
+            "vMerge",
+            "bidiVisual",
+            "hidden",
         )
     }
-    if any(node.tag in unsupported for node in root.iter()):
-        raise ValueError
-    lines = []
+    for node in root.iter():
+        if node.tag in unsupported or (node.tail or "").strip():
+            raise ValueError
+        if node.tag != _W + "t" and (node.text or "").strip():
+            raise ValueError
+    lines: list[str | Cell] = []
+    table = 0
     for block in root[0]:
         if block.tag == _W + "sectPr":
             continue
-        if block.tag != _W + "p":
-            raise ValueError
-        pieces = []
-        for run in block:
-            if run.tag == _W + "pPr":
-                continue
-            if run.tag != _W + "r":
-                raise ValueError
-            for part in run:
-                if part.tag == _W + "rPr":
-                    continue
-                if part.tag != _W + "t" or len(part):
-                    raise ValueError
-                pieces.append(part.text or "")
-        line = "".join(pieces)
-        if "\n" in line or "\r" in line:
-            raise ValueError
-        lines.append(line)
-    if not any(line.strip() for line in lines):
+        if block.tag == _W + "tbl":
+            table += 1
+            lines.extend(_cells(block, table))
+        else:
+            lines.append(_paragraph(block))
+    if not any(
+        (line.text if isinstance(line, Cell) else line).strip() for line in lines
+    ):
         raise ValueError
     return lines
