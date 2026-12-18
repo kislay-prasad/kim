@@ -287,3 +287,58 @@ def test_audio_driver_failure_cannot_block_stop(tray, devices, caplog):
     tray.mouth._sapi.Speak.assert_called_once_with("", 3)
     tray.brain.cancel.assert_called_once()
     assert "private device" not in caplog.text
+
+
+@pytest.mark.parametrize("role", ["wake", "dictation"])
+@pytest.mark.parametrize("lazy", [False, True])
+def test_recognition_failure_reloads_only_after_new_consent(
+    tray, devices, monkeypatch, caplog, role, lazy
+):
+    backend, _ = devices
+    tray.s.update(mic="USB Headset", listening=True, pause_s=-1)
+    tray.mouth.speaking = False
+    tray.mouth.last_spoke = 0
+    monkeypatch.setattr(desktop.voice_id, "is_owner", lambda _: True)
+    monkeypatch.setattr(desktop.time, "sleep", lambda _: None)
+    stream = backend.InputStream.return_value
+    stream.__enter__.return_value.read.return_value = (
+        np.full((desktop.CHUNK, 1), 30000, dtype=np.int16),
+        False,
+    )
+    wake, stt, new_wake, new_stt = (MagicMock() for _ in range(4))
+    new_wake.transcribe.return_value = ([SimpleNamespace(text="Hey Kim")], None)
+    new_stt.transcribe.return_value = ([SimpleNamespace(text="stop listening")], None)
+    wake.transcribe.return_value = new_wake.transcribe.return_value
+
+    def partial():
+        yield SimpleNamespace(text="yes")
+        raise RuntimeError("private audio details")
+
+    failed = wake if role == "wake" else stt
+    if lazy:
+        failed.transcribe.return_value = (partial(), None)
+    else:
+        failed.transcribe.side_effect = RuntimeError("private audio details")
+    tray.ears._models = MagicMock(side_effect=[(wake, stt), (new_wake, new_stt)])
+
+    def paused(timeout):
+        assert not tray.s["listening"]
+        tray.brain.ask.assert_not_called()
+        if stream.__exit__.call_count == 1:
+            tray.brain.cancel.assert_called_once()
+            tray.ears._models.assert_called_once()
+            backend._terminate.assert_not_called()
+            backend._initialize.assert_not_called()
+            assert role in tray.icon.notify.call_args.args[0].lower()
+            tray.set_listening(True)
+        else:
+            tray.done = True
+
+    tray.ears.restart.wait = paused
+    tray.ears.run()
+    assert tray.ears._models.call_count == 2
+    assert stream.__exit__.call_count == 2
+    new_stt.transcribe.assert_called_once()
+    assert tray.brain.cancel.call_count == 2
+    assert "private audio details" not in caplog.text + str(tray.icon.notify.call_args)
+    assert not tray.s["listening"]
