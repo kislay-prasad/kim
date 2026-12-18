@@ -6,7 +6,6 @@ import io
 import zipfile
 import zlib
 from typing import NamedTuple
-from xml.etree.ElementTree import Element
 
 from defusedxml import DefusedXmlException, ElementTree
 
@@ -43,7 +42,7 @@ class Cell(NamedTuple):
     text: str
 
 
-def _paragraph(block: Element) -> str:
+def _paragraph(block) -> str:
     if block.tag != _W + "p":
         raise ValueError
     pieces = []
@@ -64,7 +63,7 @@ def _paragraph(block: Element) -> str:
     return line
 
 
-def _children(node: Element, properties: str) -> list[Element]:
+def _children(node, properties: str):
     if len(node) and node[0].tag == _W + properties:
         if any(text.strip() for text in node[0].itertext()):
             raise ValueError
@@ -72,7 +71,7 @@ def _children(node: Element, properties: str) -> list[Element]:
     return node[:]
 
 
-def _cells(table: Element, number: int) -> list[Cell]:
+def _cells(table, number: int) -> list[Cell]:
     # Coordinates refer to the logical grid, never inferred visual positions.
     items = _children(table, "tblPr")
     if len(items) < 2 or items[0].tag != _W + "tblGrid":

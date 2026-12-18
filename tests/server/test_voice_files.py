@@ -1441,3 +1441,21 @@ def test_reject_ambiguous_or_sensitive_tables(home, table):
     say("find docx files in Documents")
     assert say("compare files one and two")[1]
     assert "Cannot compare" in say("yes")[0]
+
+
+def test_word_table_forbids_doctype_and_entities(home):
+    import zipfile
+
+    say, file, _ = home
+    _word(file.with_name("a.docx"), _table(("Rate", "15")))
+    body = _table(("Rate", "&price;"))
+    xml = (
+        '<!DOCTYPE document [<!ENTITY price "USD 900">]>'
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/'
+        f'wordprocessingml/2006/main"><w:body>{body}</w:body></w:document>'
+    )
+    with zipfile.ZipFile(file.with_name("b.docx"), "w") as archive:
+        archive.writestr("word/document.xml", xml)
+    say("find docx files in Documents")
+    assert say("compare files one and two")[1]
+    assert "Cannot compare" in say("yes")[0]
