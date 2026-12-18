@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import re
 
 import httpx
 
@@ -100,3 +101,87 @@ def connectivity() -> str:
     else:
         status += " This connection is not Wi-Fi."
     return status + " DNS and actual download speed were not tested."
+
+
+def dns_requested(text: str) -> bool:
+    return bool(
+        re.fullmatch(
+            r"(?:check|diagnose) (?:my )?d ?n ?s(?: timeouts?)?"
+            r"|is (?:my )?d ?n ?s (?:working|down)",
+            text,
+            re.I,
+        )
+    )
+
+
+def _recent_dns_timeout() -> bool:
+    """Read only event presence. Never render the event payload or query a host."""
+    import ctypes
+    from ctypes import wintypes
+
+    api = ctypes.WinDLL("wevtapi.dll", use_last_error=True, winmode=0x800)
+    handle = wintypes.HANDLE
+    word = wintypes.DWORD
+    api.EvtQuery.argtypes = [handle, wintypes.LPCWSTR, wintypes.LPCWSTR, word]
+    api.EvtQuery.restype = handle
+    api.EvtNext.argtypes = [
+        handle,
+        word,
+        ctypes.POINTER(handle),
+        word,
+        word,
+        ctypes.POINTER(word),
+    ]
+    api.EvtNext.restype = wintypes.BOOL
+    api.EvtClose.argtypes = [handle]
+    api.EvtClose.restype = wintypes.BOOL
+
+    query = (
+        "*[System[Provider[@Name='Microsoft-Windows-DNS-Client'] "
+        "and EventID=1014 and TimeCreated[timediff(@SystemTime) <= 300000]]]"
+    )
+    # EvtQueryChannelPath | EvtQueryReverseDirection, newest first.
+    cursor = api.EvtQuery(None, "System", query, 0x201)
+    if not cursor:
+        raise ctypes.WinError(ctypes.get_last_error())
+    event = handle()
+    count = word()
+    try:
+        if not api.EvtNext(cursor, 1, ctypes.byref(event), 500, 0, ctypes.byref(count)):
+            error = ctypes.get_last_error()
+            if error == 259:  # ERROR_NO_MORE_ITEMS
+                return False
+            raise ctypes.WinError(error)
+        if count.value != 1 or not event.value:
+            raise OSError("Unexpected event count")
+        return True
+    finally:
+        if event.value:
+            api.EvtClose(event)
+        api.EvtClose(cursor)
+
+
+def dns_status() -> str:
+    try:
+        level, _, _ = _connection()
+        if level == 0:
+            return "Windows reports no connection. Reconnect before checking DNS."
+        if level == 2:
+            return "Windows reports limited access. Check for a sign-in prompt first."
+        if level not in (1, 3):
+            return "Windows could not classify the connection. DNS status is unknown."
+        timeout = _recent_dns_timeout()
+    except (ImportError, OSError, AttributeError, RuntimeError, TypeError, ValueError):
+        return "Windows DNS history unavailable. Check Windows network settings."
+
+    if not timeout:
+        return (
+            "No DNS timeout was logged in the last five minutes. "
+            "This does not confirm that DNS is working now."
+        )
+    return (
+        "Windows logged a DNS timeout in the last five minutes. "
+        "A site name could not be resolved in time. "
+        "If this keeps happening, check your router or VPN. "
+        "I did not run a live test."
+    )

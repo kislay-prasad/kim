@@ -136,3 +136,128 @@ def test_windows_connectivity_projection():
     from winrt.windows.networking.connectivity import NetworkInformation
 
     assert callable(NetworkInformation.get_internet_connection_profile)
+
+
+@pytest.mark.parametrize(
+    "level,timeout,command,expected",
+    [
+        (0, True, "Check my DNS", "Reconnect"),
+        (1, True, "Hey Kim, check my DNS.", "logged a DNS timeout"),
+        (2, True, "Is DNS down?", "sign-in"),
+        (3, False, "Check D N S timeouts", "does not confirm"),
+        (3, True, "Diagnose DNS", "last five minutes"),
+        (4, False, "Is my DNS working?", "unknown"),
+    ],
+)
+def test_dns_voice_uses_only_local_evidence(
+    monkeypatch, tmp_path, level, timeout, command, expected
+):
+    import socket
+
+    from ultron.server import assistant_tools, ultron_safety
+
+    monkeypatch.setattr(ultron_safety, "DB_PATH", tmp_path / "dns.db")
+    monkeypatch.setattr(ultron_brain, "_modules", lambda: (assistant_tools,))
+    monkeypatch.setattr(voice_diagnostics, "_connection", lambda: (level, True, 3))
+    history = Mock(return_value=timeout)
+    monkeypatch.setattr(voice_diagnostics, "_recent_dns_timeout", history)
+
+    def fail(*args, **kwargs):
+        pytest.fail("unexpected network or model request")
+
+    monkeypatch.setattr(socket, "getaddrinfo", fail)
+    monkeypatch.setattr(socket.socket, "connect", fail)
+    for fn in ("_local", "_prefetch", "_chat_stream"):
+        monkeypatch.setattr(ultron_brain, fn, fail)
+    answer, draft = ultron_brain.reply(
+        "dns", [{"role": "user", "content": command}], local_only=False
+    )
+    assert expected in answer and not draft
+    assert expected not in str(ultron_safety.recent_actions())
+    assert history.call_count == int(level in (1, 3))
+
+
+def test_dns_history_requires_direct_request_and_allowed_mode(monkeypatch):
+    from ultron.server import assistant_tools, voice_modes
+
+    history = Mock()
+    monkeypatch.setattr(voice_diagnostics, "_recent_dns_timeout", history)
+    monkeypatch.setattr(voice_diagnostics, "_connection", lambda: (3, True, 4))
+    assistant_tools.run("local_connectivity", {"dns": True}, "check network")
+    assert not voice_diagnostics.dns_requested("check DNS for private.example")
+    voice_modes.command("dns-restricted", "companion mode")
+    try:
+        assert (
+            ultron_brain._personal_command("dns-restricted", "check DNS")
+            == voice_modes.DENIED
+        )
+    finally:
+        voice_modes.command("dns-restricted", "standard mode")
+    history.assert_not_called()
+
+
+def test_dns_access_denied_is_not_a_clean_result(monkeypatch):
+    monkeypatch.setattr(voice_diagnostics, "_connection", lambda: (3, False, None))
+    monkeypatch.setattr(
+        voice_diagnostics,
+        "_recent_dns_timeout",
+        Mock(side_effect=PermissionError("private hostname")),
+    )
+    result = voice_diagnostics.dns_status()
+    assert "unavailable" in result and "private" not in result
+
+
+@pytest.mark.parametrize("error", [0, 259, 5, 1460])
+def test_dns_event_handles_and_errors(monkeypatch, error):
+    import ctypes
+
+    api = Mock()
+    api.EvtQuery.return_value = 123
+
+    def read(cursor, limit, event, timeout, flags, count):
+        assert (cursor, limit, timeout, flags) == (123, 1, 500, 0)
+        if error:
+            return False
+        event._obj.value = 456
+        count._obj.value = 1
+        return True
+
+    api.EvtNext.side_effect = read
+    monkeypatch.setattr(ctypes, "WinDLL", Mock(return_value=api), raising=False)
+    monkeypatch.setattr(ctypes, "get_last_error", lambda: error, raising=False)
+    monkeypatch.setattr(ctypes, "WinError", OSError, raising=False)
+    if error in (5, 1460):
+        with pytest.raises(OSError):
+            voice_diagnostics._recent_dns_timeout()
+    else:
+        assert voice_diagnostics._recent_dns_timeout() is (error == 0)
+    _, channel, query, flags = api.EvtQuery.call_args.args
+    assert channel == "System" and flags == 0x201
+    assert "EventID=1014" in query and "300000" in query
+    api.EvtRender.assert_not_called()
+    assert api.EvtClose.call_count == (1 if error else 2)
+    assert api.EvtClose.call_args.args == (123,)
+
+
+def test_windows_dns_event_filter():
+    import sys
+
+    if sys.platform != "win32":
+        pytest.skip("Requires Windows Event Log")
+    assert isinstance(voice_diagnostics._recent_dns_timeout(), bool)
+
+
+def test_unsupported_dns_lookup_never_reaches_chat_or_history(monkeypatch):
+    def fail(*args, **kwargs):
+        pytest.fail("unexpected diagnostic or model request")
+
+    monkeypatch.setattr(voice_diagnostics, "_connection", fail)
+    monkeypatch.setattr(voice_diagnostics, "_recent_dns_timeout", fail)
+    for fn in ("_local", "_prefetch", "_chat_stream"):
+        monkeypatch.setattr(ultron_brain, fn, fail)
+    answer, draft = ultron_brain.reply(
+        "dns-target",
+        [{"role": "user", "content": "Check DNS for private.example"}],
+        local_only=False,
+    )
+    assert not draft and "locally" in answer and "private" not in answer

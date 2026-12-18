@@ -359,6 +359,8 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
     if name == "local_connectivity":
         from ultron.server import voice_diagnostics
 
+        if voice_diagnostics.dns_requested(said):
+            return voice_diagnostics.dns_status()
         return voice_diagnostics.connectivity()
     if name == "local_activity":
         from ultron.server import app_tracker
