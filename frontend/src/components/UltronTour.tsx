@@ -174,11 +174,27 @@ function VoiceSetup({ voice, setVoice }: { voice: Voice; setVoice: (v: Voice) =>
   };
 
   const forget = async () => {
-    if (!window.confirm('Delete your voiceprint? KIM will accept speech from any speaker.')) return;
-    const response = await voiceFetch('/v1/ultron/voice', { method: 'DELETE', headers: authHeaders() }).catch(() => null);
-    if (!response?.ok) return setStatus('Could not reset your voiceprint.');
-    setEnrolled(false);
-    setStatus('Forgotten. I answer any voice until you record again.');
+    const conversation_id = crypto.randomUUID();
+    const request = async (content: string) => {
+      const response = await voiceFetch('/v1/ultron/reply', {
+        method: 'POST',
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ conversation_id, messages: [{ role: 'user', content }], local_only: true }),
+      });
+      if (!response.ok) throw new Error();
+      return response.json();
+    };
+    try {
+      const preview = await request('Reset my voice');
+      if (!preview.draft_pending) return setStatus(preview.text);
+      const result = await request(window.confirm(preview.text) ? 'yes' : 'cancel');
+      const check = await voiceFetch('/v1/ultron/voice', { headers: authHeaders() });
+      if (!check.ok) throw new Error();
+      setVoice(await check.json());
+      setStatus(result.text);
+    } catch {
+      setStatus('Could not verify your voiceprint status. Reopen Settings to check.');
+    }
   };
 
   const next = clips.findIndex((c) => !c);

@@ -34,6 +34,7 @@ def test_voice_routes_and_forget_command(tmp_path, monkeypatch):
     from ultron.server import ultron_brain
 
     monkeypatch.setattr(voice_id, "PRINT", tmp_path / "owner.npy")
+    monkeypatch.setattr("ultron.server.ultron_safety.DB_PATH", tmp_path / "test.db")
     monkeypatch.setattr(voice_id, "ensure_model", lambda: True)
     monkeypatch.setattr(
         voice_id, "enroll", lambda clips: np.save(voice_id.PRINT, [1.0])
@@ -64,6 +65,11 @@ def test_voice_routes_and_forget_command(tmp_path, monkeypatch):
         == 403
     )
     assert "answer any voice" in ultron_brain._instant("t", "Ultron, forget my voice.")
+    assert voice_id.PRINT.exists()
+    assert (
+        "answer any voice"
+        in ultron_brain.reply("t", [{"role": "user", "content": "yes"}])[0]
+    )
     assert not voice_id.PRINT.exists()
     assert "nothing to forget" in ultron_brain._instant("t", "forget my voice")
     assert "voice setup" in ultron_brain._instant("t", "Ultron, learn my voice.")
@@ -129,3 +135,55 @@ def test_enrolled_voice_requires_a_positive_match(tmp_path, monkeypatch):
     assert not voice_id.is_owner(audio)
     monkeypatch.setattr(voice_id, "score", lambda _: voice_id.THRESHOLD)
     assert voice_id.is_owner(audio)
+
+
+def test_voice_reset_requires_current_approval(tmp_path, monkeypatch):
+    import pytest
+
+    pytest.importorskip("fastapi")
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from ultron.server import ultron_brain
+
+    monkeypatch.setattr(voice_id, "PRINT", tmp_path / "owner.npy")
+    monkeypatch.setattr(voice_id, "embed", lambda x: x)
+    monkeypatch.setattr("ultron.server.ultron_safety.DB_PATH", tmp_path / "test.db")
+    monkeypatch.setattr(ultron_brain, "_DRAFTS", {})
+    app = FastAPI()
+    app.include_router(ultron_brain.ultron_router)
+    client = TestClient(app, base_url="http://127.0.0.1")
+
+    def say(text):
+        return ultron_brain.reply("reset", [{"role": "user", "content": text}])
+
+    voice_id.enroll([np.array([1.0, 0.0])])
+    assert client.delete("/v1/ultron/voice").status_code == 410
+    assert say("reset my voice")[1]
+    assert "cancelled" in say("cancel")[0]
+    assert voice_id.PRINT.exists()
+    assert say("Hey Kim, forget my voice")[1]
+    voice_id.enroll([np.array([0.0, 1.0, 0.0])])
+    assert "changed" in say("yes")[0]
+    assert voice_id.PRINT.exists()
+    assert say("delete my voice")[1]
+    assert "deleted" in say("yes")[0]
+    assert not voice_id.PRINT.exists()
+
+
+def test_failed_enrollment_keeps_previous_print(tmp_path, monkeypatch):
+    import pytest
+
+    monkeypatch.setattr(voice_id, "PRINT", tmp_path / "owner.npy")
+    monkeypatch.setattr(voice_id, "embed", lambda x: x)
+    voice_id.enroll([np.array([1.0, 0.0])])
+    before = voice_id.PRINT.read_bytes()
+
+    def fail_write(*args):
+        raise OSError("write failed")
+
+    monkeypatch.setattr(np, "save", fail_write)
+    with pytest.raises(OSError):
+        voice_id.enroll([np.array([0.0, 1.0])])
+    assert voice_id.PRINT.read_bytes() == before
+    assert list(tmp_path.iterdir()) == [voice_id.PRINT]

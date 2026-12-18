@@ -35,9 +35,8 @@ from typing import Any
 from urllib.parse import quote
 
 import httpx
-import tomllib
 
-from ultron.core.paths import get_config_dir
+from ultron.server import reminder_schedule
 from ultron.server.ultron_safety import _lock, db, looks_secret
 
 logger = logging.getLogger(__name__)
@@ -101,7 +100,7 @@ TOOLS = [
     _fn("list_reminders", "List upcoming reminders."),
     _fn(
         "cancel_reminder",
-        "Cancel a reminder by its id or words.",
+        "Preview cancellation by exact reminder number.",
         {"id_or_text": _S},
         ["id_or_text"],
     ),
@@ -171,7 +170,11 @@ TOOLS = [
         ["action"],
     ),
 ]
-NAMES = {t["function"]["name"] for t in TOOLS} | {"revise_memory", "local_goals"}
+NAMES = {t["function"]["name"] for t in TOOLS} | {
+    "revise_memory",
+    "local_goals",
+    "reset_voice",
+}
 
 
 def _asked(said: str, pattern: str) -> bool:
@@ -197,7 +200,7 @@ def memory_facts(limit: int = 40) -> list[str]:
 
 # -- reminders + events ----------------------------------------------------------
 # Events (fired reminders, the morning brief) wait here until the HUD or the
-# desktop app picks them up to speak them; Telegram gets them immediately.
+# desktop app picks them up. Reminder delivery stays on this device.
 _EVENTS: deque[dict[str, Any]] = deque(maxlen=50)
 _HUD_LISTENING = {"at": 0.0}
 
@@ -207,7 +210,7 @@ def push_event(kind: str, text: str) -> None:
 
 
 def pop_events() -> list[dict[str, Any]]:
-    out = []
+    out = reminder_schedule.take_notices()
     while _EVENTS:
         out.append(_EVENTS.popleft())
     return out
@@ -244,30 +247,6 @@ def _nice(dt: datetime) -> str:
     return f"{dt:%I:%M %p}".lstrip("0") + f" {day}"
 
 
-def _telegram(text: str) -> None:
-    token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
-    try:
-        cfg = tomllib.loads(
-            (get_config_dir() / "config.toml").read_text(encoding="utf-8")
-        )
-        chats = str(
-            cfg.get("channel", {}).get("telegram", {}).get("allowed_chat_ids", "")
-        )
-    except Exception:
-        chats = ""
-    if not token:
-        return
-    for chat in filter(None, (c.strip() for c in chats.split(","))):
-        try:
-            httpx.post(
-                f"https://api.telegram.org/bot{token}/sendMessage",
-                json={"chat_id": chat, "text": text},
-                timeout=15,
-            )
-        except Exception as exc:  # never log the URL: it contains the token
-            logger.warning("Telegram notify failed: %s", type(exc).__name__)
-
-
 def _kv(key: str, value: str | None = None) -> str | None:
     with _lock, db() as con:
         if value is not None:
@@ -282,18 +261,8 @@ def _scheduler() -> None:
     brief_at = os.environ.get("ULTRON_BRIEF_TIME", "08:00")
     while True:
         try:
-            with _lock, db() as con:
-                due = con.execute(
-                    "SELECT id, text FROM reminders WHERE done=0 AND due<=?",
-                    (time.time(),),
-                ).fetchall()
-                con.executemany(
-                    "UPDATE reminders SET done=1 WHERE id=?", [(r[0],) for r in due]
-                )
-            for _id, text in due:
-                push_event("reminder", f"Reminder: {text}")
-                _telegram(f"⏰ Reminder: {text}")
             now = datetime.now()
+            reminder_schedule.collect_due(now)
             today = now.strftime("%Y-%m-%d")
             # ponytail: one brief per day, between the set time and noon (PC may boot late).
             if (
@@ -561,6 +530,19 @@ def _clipboard() -> str:
 
 
 def run(name: str, args: dict[str, Any], said: str) -> Any:
+    if name == "reset_voice":
+        from ultron import voice_id
+
+        if not re.fullmatch(r"(?:forget|delete|reset) my voice", said, re.I):
+            return "Ask directly to reset your voice."
+        version = voice_id.revision()
+        if version is None:
+            return "There is nothing to forget."
+        return {
+            "confirm": "Delete your saved voiceprint? KIM will answer any voice. Say yes or cancel.",
+            "action": "reset_voice",
+            "args": {"version": version},
+        }
     if name == "local_goals":
         from ultron.server.goal_briefing import prepare
 
@@ -592,6 +574,8 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         return {"remembered": memory_facts(200)}
 
     if name == "set_reminder":
+        if reminder_schedule.matches(said):
+            return reminder_schedule.repeat(said)
         text = str(args.get("text", "")).strip()[:200]
         if not _asked(
             said, r"\b(remind|reminder|alarm|wake me|alert me|yaad dila|notify me)\b"
@@ -613,28 +597,23 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
     if name == "list_reminders":
         with _lock, db() as con:
             rows = con.execute(
-                "SELECT id, due, text FROM reminders WHERE done=0 ORDER BY due"
+                "SELECT r.id,r.due,r.text,s.pattern FROM reminders r "
+                "LEFT JOIN reminder_schedule s ON r.id=s.reminder WHERE done=0 ORDER BY r.due"
             ).fetchall()
         return {
             "reminders": [
-                {"id": i, "when": _nice(datetime.fromtimestamp(d)), "text": t}
-                for i, d, t in rows
+                {
+                    "id": i,
+                    "when": _nice(datetime.fromtimestamp(d))
+                    + (f", every {pattern}" if pattern else ""),
+                    "text": t,
+                }
+                for i, d, t, pattern in rows
             ]
         }
 
     if name == "cancel_reminder":
-        key = str(args.get("id_or_text", "")).strip()
-        with _lock, db() as con:
-            if key.isdigit():
-                n = con.execute(
-                    "UPDATE reminders SET done=1 WHERE done=0 AND id=?", (int(key),)
-                ).rowcount
-            else:
-                n = con.execute(
-                    "UPDATE reminders SET done=1 WHERE done=0 AND text LIKE ?",
-                    (f"%{key}%",),
-                ).rowcount
-        return f"Cancelled {n} reminder(s)." if n else "No matching reminder."
+        return reminder_schedule.cancel_preview(said)
 
     if name == "calendar_events":
         return _untrusted(
@@ -818,6 +797,12 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
 
 def execute(action: str, args: dict[str, Any]) -> str:
     """Run an action the user approved."""
+    if action == "reset_voice":
+        from ultron import voice_id
+
+        if voice_id.forget(args["version"]):
+            return "Voiceprint deleted. KIM will answer any voice."
+        return "The saved voiceprint changed. Please review it again."
     if action == "local_goals":
         from ultron.server.goal_briefing import execute as change_goal
 
@@ -837,17 +822,27 @@ def execute(action: str, args: dict[str, Any]) -> str:
             )
         return f"Remembered: {fact}"
 
+    if action == "cancel_reminder":
+        return reminder_schedule.cancel(args)
+
     if action == "set_reminder":
         when = datetime.fromtimestamp(args["due"])
         if when <= datetime.now():
             return "That time has passed. Please choose a new time."
         text = args["text"]
         with _lock, db() as con:
-            con.execute(
+            row = con.execute(
                 "INSERT INTO reminders (due, text) VALUES (?,?)",
                 (when.timestamp(), text),
             )
-        return f"Reminder set for {_nice(when)}: {text}"
+            schedule = args.get("schedule")
+            if schedule:
+                con.execute(
+                    "INSERT INTO reminder_schedule VALUES (?,?,?,?)",
+                    (row.lastrowid, *schedule),
+                )
+        repeat = f", every {schedule[0]}" if schedule else ""
+        return f"Reminder set for {_nice(when)}{repeat}: {text}"
 
     if action == "open_file":
         os.startfile(args["path"])  # noqa: S606 -- approved by the user
