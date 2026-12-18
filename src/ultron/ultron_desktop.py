@@ -562,14 +562,11 @@ class Ears:
     def _models(self):
         from faster_whisper import WhisperModel
 
-        from ultron.whisper_cache import cached_whisper
+        from ultron.whisper_cache import tray_speech_model, tray_wake_model
 
         # Check both caches before allocating either model or opening the mic.
-        wake_path = cached_whisper("tiny.en")
-        configured = os.environ.get("ULTRON_DESKTOP_STT")
-        speech_path = cached_whisper(
-            configured or "base.en", allow_directory=bool(configured)
-        )
+        wake_path = tray_wake_model()
+        speech_path = tray_speech_model()
         wake = WhisperModel(
             wake_path,
             device="cpu",

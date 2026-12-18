@@ -130,10 +130,10 @@ def _encode(samples: np.ndarray, rate: int) -> bytes:
 def _model() -> Any:
     from faster_whisper import WhisperModel
 
-    from ultron.whisper_cache import cached_whisper
+    from ultron.whisper_cache import recording_model
 
     return WhisperModel(
-        cached_whisper("base"), device="cpu", compute_type="int8", local_files_only=True
+        recording_model(), device="cpu", compute_type="int8", local_files_only=True
     )
 
 
