@@ -184,3 +184,99 @@ def test_break_observation_resets_on_gaps_or_different_apps(activity):
     assert tracker._focus_seconds == 5
     tracker._observe("", 3635)
     assert tracker._focus_seconds == 0
+
+
+@pytest.fixture
+def desktop(monkeypatch):
+    import ctypes
+
+    import psutil
+
+    user, kernel = Mock(), Mock()
+    libs = {"user32": user, "kernel32": kernel}
+    monkeypatch.setattr(ctypes, "WinDLL", libs.get, raising=False)
+    process = Mock()
+    process.return_value.name.return_value = "WINWORD.EXE"
+    monkeypatch.setattr(psutil, "Process", process)
+    kernel.GetCurrentThreadId.return_value = 123
+    kernel.GetTickCount.return_value = 100
+    user.GetThreadDesktop.return_value = 2**34 + 4
+    user.GetForegroundWindow.return_value = 2**34 + 5
+
+    def active(handle, index, result, size, needed):
+        assert handle == 2**34 + 4 and index == 6
+        result._obj.value = 1
+        return 1
+
+    def identify(handle, pid):
+        assert handle == 2**34 + 5
+        pid._obj.value = 777
+        return 999
+
+    user.GetUserObjectInformationW.side_effect = active
+    user.GetWindowThreadProcessId.side_effect = identify
+    return user, kernel, process
+
+
+def test_active_desktop_requires_stable_foreground(desktop):
+    user, _, process = desktop
+    assert tracker._foreground_app() == "Word"
+    process.assert_called_once_with(777)
+    assert user.GetUserObjectInformationW.call_count == 2
+    user.GetForegroundWindow.side_effect = [2**34 + 5, 88]
+    assert tracker._foreground_app() is None
+
+
+@pytest.mark.parametrize("reason", ["no desktop", "locked", "denied", "idle", "pid"])
+def test_activity_skips_unavailable_input_before_reading_process(desktop, reason):
+    user, kernel, process = desktop
+    if reason == "no desktop":
+        user.GetThreadDesktop.return_value = None
+    elif reason in {"locked", "denied"}:
+        user.GetUserObjectInformationW.side_effect = None
+        user.GetUserObjectInformationW.return_value = int(reason == "locked")
+    elif reason == "idle":
+        kernel.GetTickCount.return_value = tracker.IDLE_LIMIT_S * 1000
+    else:
+        user.GetWindowThreadProcessId.side_effect = None
+        user.GetWindowThreadProcessId.return_value = 0
+    assert tracker._foreground_app() is None
+    process.assert_not_called()
+
+
+def test_lock_during_process_lookup_discards_sample(desktop):
+    user, _, process = desktop
+
+    def lock():
+        user.GetUserObjectInformationW.side_effect = None
+        user.GetUserObjectInformationW.return_value = 1
+        return "WINWORD.EXE"
+
+    process.return_value.name.side_effect = lock
+    assert tracker._foreground_app() is None
+
+
+def test_native_activity_error_clears_focus_without_recording(activity):
+    say, sample = activity
+    assert say("start app tracking")[1]
+    say("yes")
+    tracker._sample(date.today())
+    sample.side_effect = OSError("input desktop inaccessible")
+    tracker._sample(date.today())
+    data = tracker.usage()
+    assert data["current_app"] is None
+    assert data["total_minutes"] == round(tracker.INTERVAL_S / 60, 1)
+
+
+def test_idle_check_accepts_recent_input_across_tick_wrap(desktop):
+    user, kernel, _ = desktop
+
+    def last_input(info):
+        info._obj.dwTime = 0xFFFFFFF0
+        return 1
+
+    user.GetLastInputInfo.side_effect = last_input
+    kernel.GetTickCount.return_value = 15
+    assert tracker._foreground_app() == "Word"
+    kernel.GetTickCount.return_value = tracker.IDLE_LIMIT_S * 1000 - 16
+    assert tracker._foreground_app() is None
