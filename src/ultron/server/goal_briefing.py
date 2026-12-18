@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import re
-from datetime import datetime
+import sqlite3
+from datetime import datetime, timedelta
 from typing import Any
 
 from ultron.server.ultron_safety import _lock, db, looks_secret
@@ -19,8 +21,14 @@ _SHOW = re.compile(
     r"(?:list|show|read)(?: me)? (?:my )?goals(?: page (\d{1,6}))?", re.I
 )
 _BRIEF = re.compile(
-    r"(?:(?:give|read|tell) me )?(?:my |the )?morning brief(?:ing)?", re.I
+    r"(?:(?:give|read|tell) me |read )?(?:my |the )?morning brief(?:ing)?", re.I
 )
+_NOTICE = re.compile(
+    r"(what time is|set|schedule|disable|turn off) (?:my |the )?"
+    r"morning brief(?:ing)?(?: notice)?(?: (?:to|at) (.*))?",
+    re.I,
+)
+_MORNING = re.compile(r"([01]?[0-9])(?::([0-5][0-9]))?(?: *a\.?m\.?)?", re.I)
 _FOCUS = re.compile(
     r"what should i (?:work on|focus on)(?: next)?|suggest (?:a |my )?next task", re.I
 )
@@ -83,6 +91,7 @@ def _suggest() -> str:
 def matches(text: str) -> bool:
     return bool(
         _BRIEF.fullmatch(text)
+        or _NOTICE.fullmatch(text)
         or _SHOW.fullmatch(text)
         or re.match(
             r"(?:(?:add|create|set|delete|complete|update) (?:a |my )?)?goal\b",
@@ -137,7 +146,98 @@ def summary(brief: bool, page: int = 1) -> str:
     return " ".join(lines)
 
 
+def notice_settings(con: sqlite3.Connection) -> dict[str, str]:
+    values = dict(
+        con.execute(
+            "SELECT k,v FROM kv WHERE k IN "
+            "('brief_at','brief_revision','brief_from','brief_sent')"
+        )
+    )
+    values.setdefault("brief_at", os.environ.get("ULTRON_BRIEF_TIME", "08:00"))
+    values.setdefault("brief_revision", "0")
+    if not re.fullmatch(r"(?:0[0-9]|1[01]):[0-5][0-9]", values["brief_at"]):
+        values["brief_at"] = ""
+    return values
+
+
+def _morning_time(value: str) -> str | None:
+    spoken = re.sub(r" *a\.?m\.?$", "", value.lower()).strip()
+    hours = "one two three four five six seven eight nine ten eleven".split()
+    minutes = {"": "00", "fifteen": "15", "thirty": "30", "forty five": "45"}
+    hour, _, minute = spoken.partition(" ")
+    if hour in hours and minute in minutes:
+        return f"{hours.index(hour) + 1:02}:{minutes[minute]}"
+    match = _MORNING.fullmatch(value)
+    if not match or int(match[1]) >= 12:
+        return None
+    return f"{int(match[1]):02}:{match[2] or '00'}"
+
+
+def _notice_request(match: re.Match[str]) -> str | dict[str, Any]:
+    command, value = match.groups()
+    help_text = "Choose a morning time, for example set my morning brief to 7:30 AM."
+    with _lock, db() as con:
+        current = notice_settings(con)
+    if command.lower() == "what time is" and value is None:
+        at = current["brief_at"]
+        return (
+            f"Morning brief notice at {at} local time."
+            if at
+            else "Morning brief notices are off."
+        )
+    if command.lower() in {"disable", "turn off"} and value is None:
+        at = ""
+        question = "Turn off daily morning brief notices?"
+    elif command.lower() in {"set", "schedule"}:
+        if not (at := _morning_time(value or "")):
+            return help_text
+        question = (
+            f"Set the daily morning brief notice for {at} local time? "
+            "I will only announce that the brief is ready."
+        )
+    else:
+        return help_text
+    return {
+        "confirm": question + " Say yes or cancel.",
+        "action": "local_goals",
+        "args": {"brief_at": at, "revision": current["brief_revision"]},
+    }
+
+
+def change_notice(args: dict[str, Any], now: datetime, events) -> str:
+    """Reschedule under the same lock used for enqueueing and draining notices."""
+    at = args["brief_at"]
+    with _lock:
+        with db() as con:
+            con.execute("BEGIN IMMEDIATE")
+            current = notice_settings(con)
+            if current["brief_revision"] != args["revision"]:
+                return "The morning brief schedule changed. Please review it again."
+            tomorrow = (
+                at < now.strftime("%H:%M")
+                or current.get("brief_sent") == now.date().isoformat()
+            )
+            start = now.date() + timedelta(days=int(tomorrow))
+            con.executemany(
+                "INSERT OR REPLACE INTO kv(k,v) VALUES (?,?)",
+                [
+                    ("brief_at", at),
+                    ("brief_from", start.isoformat()),
+                    ("brief_revision", str(int(args["revision"]) + 1)),
+                ],
+            )
+        for event in list(events):
+            if event["kind"] == "brief":
+                events.remove(event)
+    if not at:
+        return "Morning brief notices are off."
+    first = "tomorrow" if tomorrow else "today"
+    return f"Morning brief notice set for {at} local time, starting {first}."
+
+
 def prepare(text: str) -> str | dict[str, Any]:
+    if notice := _NOTICE.fullmatch(text):
+        return _notice_request(notice)
     if focus_request(text):
         return _suggest()
     if _BRIEF.fullmatch(text):

@@ -113,3 +113,104 @@ def test_no_automatic_actions_or_persistent_profile(say):
     say("switch to developer mode", "locked")
     assert "unavailable" in say("what should I focus on?", "locked")[0]
     say("standard mode", "locked")
+
+
+def test_daily_notice_approval_and_conflict(say, monkeypatch):
+    monkeypatch.setenv("ULTRON_BRIEF_TIME", "08:15")
+    query = "What time is my morning briefing?"
+    prompt, pending = say("Hey Kim, set my morning briefing to 7:30 a.m.")
+    assert pending and "07:30" in prompt and "notice" in prompt
+    assert "08:15" in say(query, "reader")[0]
+    say("cancel")
+    assert "08:15" in say(query)[0]
+    assert say("schedule morning brief at 9 AM")[1]
+    assert say("set morning briefing to 10:05", "other")[1]
+    assert "10:05" in say("yes", "other")[0]
+    assert "changed" in say("yes")[0]
+    assert "10:05" in say(query)[0]
+    assert "10:05" not in str(ultron_safety.recent_actions())
+    assert say("turn off my morning brief")[1]
+    assert "off" in say("yes")[0]
+    assert "off" in say(query)[0]
+    assert "No active goals" in say("read my morning briefing")[0]
+
+
+@pytest.mark.parametrize("value", ["12:30", "7 pm", "25:60", "7:05 and delete files"])
+def test_daily_notice_rejects_invalid_requests_locally(say, value):
+    answer, pending = say("set morning brief to " + value)
+    assert not pending and "morning" in answer
+    with ultron_safety.db() as con:
+        assert not con.execute("SELECT * FROM kv WHERE k LIKE 'brief_%'").fetchall()
+
+
+def test_morning_notice_is_generic_once_per_day_and_can_be_withdrawn(say, monkeypatch):
+    from collections import deque
+    from datetime import datetime
+
+    from ultron.server import social_drafts
+
+    monkeypatch.setattr(assistant_tools, "_EVENTS", deque(maxlen=50))
+    monkeypatch.setattr(social_drafts, "take_reviews", lambda: [])
+    monkeypatch.setenv("ULTRON_BRIEF_TIME", "")
+    morning = datetime(2099, 5, 1, 7, 30)
+    assistant_tools._queue_brief(morning)
+    assert not assistant_tools.pop_events()
+    assert say("add goal private journal")[1]
+    say("yes")
+    assert say("set my morning brief to 7:30 AM")[1]
+    say("confirm")
+    assistant_tools._queue_brief(morning.replace(minute=29))
+    assert not assistant_tools.pop_events()
+    for _ in range(2):
+        assistant_tools._queue_brief(morning)
+    (notice,) = assistant_tools.pop_events()
+    assert notice["kind"] == "brief" and "private" not in str(notice)
+    assistant_tools._queue_brief(morning.replace(hour=11))
+    assert not assistant_tools.pop_events()
+    assistant_tools._queue_brief(morning.replace(day=2, hour=12))
+    assert not assistant_tools.pop_events()
+    assistant_tools._queue_brief(morning.replace(day=3))
+    assert assistant_tools._EVENTS
+    assistant_tools.push_event("other", "unrelated")
+    assert say("disable morning briefing")[1]
+    say("yes")
+    assistant_tools._queue_brief(morning.replace(day=4))
+    assert [e["kind"] for e in assistant_tools.pop_events()] == ["other"]
+
+
+def test_notice_approval_rechecks_mode_and_expiry(say, monkeypatch):
+    from ultron.server import voice_modes
+
+    monkeypatch.setenv("ULTRON_BRIEF_TIME", "")
+    command = "set morning briefing to seven thirty AM"
+    answer, pending = say(command)
+    assert pending and "07:30" in answer
+    ultron_brain._DRAFTS["goals"]["expires"] = 0
+    assert "expired" in say("yes")[0]
+    assert say(command)[1]
+    try:
+        voice_modes.command("goals", "developer mode")
+        assert say("yes")[0] == voice_modes.DENIED
+        assert say(command)[0] == voice_modes.DENIED
+    finally:
+        voice_modes.clear("goals")
+    assert "off" in say("what time is my morning brief")[0]
+
+
+def test_setting_a_past_time_starts_tomorrow(say, monkeypatch):
+    from collections import deque
+    from datetime import datetime
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls):
+            return cls(2028, 6, 3, 10, 15)
+
+    monkeypatch.setattr(assistant_tools, "datetime", Clock)
+    monkeypatch.setattr(assistant_tools, "_EVENTS", deque(maxlen=50))
+    assert say("set my morning brief to nine fifteen")[1]
+    assert "tomorrow" in say("yes")[0]
+    assistant_tools._queue_brief(Clock.now())
+    assert not assistant_tools._EVENTS
+    assistant_tools._queue_brief(Clock.now().replace(day=4))
+    assert len(assistant_tools._EVENTS) == 1

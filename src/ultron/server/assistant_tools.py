@@ -184,13 +184,10 @@ def pop_events() -> list[dict[str, Any]]:
 
     out = reminder_schedule.claim_notices()
     out.extend(social_drafts.take_reviews())
-    # Concurrent polls can drain the queue between a truth test and popleft.
-    while True:
-        try:
-            event = _EVENTS.popleft()
-        except IndexError:
-            return out
-        out.append(event)
+    with _lock:
+        while _EVENTS:
+            out.append(_EVENTS.popleft())
+    return out
 
 
 def _parse_when(at: str | None, in_minutes: Any) -> datetime | None:
@@ -224,33 +221,36 @@ def _nice(dt: datetime) -> str:
     return f"{dt:%I:%M %p}".lstrip("0") + f" {day}"
 
 
-def _kv(key: str, value: str | None = None) -> str | None:
-    with _lock, db() as con:
-        if value is not None:
-            con.execute("INSERT OR REPLACE INTO kv VALUES (?,?)", (key, value))
-            return value
-        row = con.execute("SELECT v FROM kv WHERE k=?", (key,)).fetchone()
-        return row[0] if row else None
+def _queue_brief(now: datetime) -> None:
+    """Allow a late start before noon. Never include personal content here."""
+    if now.hour >= 12:
+        return
+    from ultron.server.goal_briefing import notice_settings
+
+    today = now.date().isoformat()
+    with _lock:
+        with db() as con:
+            con.execute("BEGIN IMMEDIATE")
+            settings = notice_settings(con)
+            at = settings["brief_at"]
+            if (
+                not at
+                or now.strftime("%H:%M") < at
+                or today < settings.get("brief_from", "")
+                or today <= settings.get("brief_sent", "")
+            ):
+                return
+            con.execute("INSERT OR REPLACE INTO kv VALUES ('brief_sent', ?)", (today,))
+        push_event("brief", "Your morning brief is ready. Ask KIM to read it.")
 
 
 def _scheduler(stop: threading.Event) -> None:
     """Fire due reminders and the daily morning brief (checked every 15 s)."""
-    brief_at = os.environ.get("ULTRON_BRIEF_TIME", "08:00")
     while not stop.is_set():
         try:
             now = datetime.now()
             reminder_schedule.collect_due(now)
-            today = now.strftime("%Y-%m-%d")
-            # ponytail: one brief per day, between the set time and noon (PC may boot late).
-            if (
-                brief_at
-                and f"{now:%H:%M}" >= brief_at
-                and now.hour < 12
-                and _kv("brief_sent") != today
-            ):
-                _kv("brief_sent", today)
-                # Private details are read only on request, never forwarded.
-                push_event("brief", "Your morning brief is ready. Ask KIM to read it.")
+            _queue_brief(now)
         except Exception:
             logger.warning("Ultron scheduler error", exc_info=True)
         stop.wait(15)
@@ -650,7 +650,11 @@ def execute(action: str, args: dict[str, Any]) -> str:
         return voice_projects.execute(args)
 
     if action == "local_goals":
+        from ultron.server.goal_briefing import change_notice
         from ultron.server.goal_briefing import execute as change_goal
+
+        if "brief_at" in args:
+            return change_notice(args, datetime.now(), _EVENTS)
 
         return change_goal(args)
 
