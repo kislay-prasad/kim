@@ -191,6 +191,109 @@ def test_highlight_requires_one_visible_exact_match():
     assert locate() is None
 
 
+@pytest.mark.parametrize(
+    "attribute,value",
+    [
+        ("IsEnabled", False),
+        ("IsPassword", True),
+        ("Name", "Delete"),
+        ("ControlTypeName", "EditControl"),
+    ],
+)
+def test_highlight_revalidates_after_walk(attribute, value):
+    from types import SimpleNamespace
+
+    from ultron.server import voice_highlight as guide
+
+    rect = SimpleNamespace(left=15, top=25, right=115, bottom=75)
+    item = SimpleNamespace(
+        Name="Save",
+        IsEnabled=True,
+        IsPassword=False,
+        IsOffscreen=False,
+        ControlTypeName="ButtonControl",
+        BoundingRectangle=rect,
+    )
+    auto = MagicMock()
+    auto.ControlFromHandle.return_value.BoundingRectangle = rect
+
+    def walk():
+        yield item, 1
+        setattr(item, attribute, value)
+
+    auto.WalkControl.return_value = walk()
+    assert guide._locate(auto, 7, "Save", "ButtonControl") is None
+
+
+@pytest.mark.parametrize("fail_at", [None, "context", "draw", "restore"])
+def test_outline_physical_pixels_and_context_cleanup(monkeypatch, fail_at):
+    from ultron.server import voice_highlight as guide
+
+    api = MagicMock()
+    previous = 2**34 + 71
+    dpi = api.SetThreadDpiAwarenessContext
+    dpi.side_effect = [
+        None if fail_at == "context" else previous,
+        None if fail_at == "restore" else 1,
+    ]
+    api.CreateWindowExW.side_effect = [11, 12, 13, 14]
+    api.SetLayeredWindowAttributes.return_value = fail_at != "draw"
+    monkeypatch.setattr(guide.ctypes, "WinDLL", lambda _: api, raising=False)
+    monkeypatch.setattr(guide, "_active", lambda: (7, 12))
+    monkeypatch.setattr(guide.time, "sleep", lambda _: None)
+    box = (-1920, -200, -1800, -175)
+    assert guide._outline((7, 12), box) is (fail_at is None)
+    calls = [call.args[0] for call in dpi.call_args_list]
+    if fail_at == "context":
+        assert calls == [-4]
+        api.CreateWindowExW.assert_not_called()
+        return
+    assert calls == [-4, previous]
+    edges = [call.args[4:8] for call in api.CreateWindowExW.call_args_list]
+    count = 1 if fail_at == "draw" else 4
+    assert edges == guide._edges(box)[:count]
+    assert api.DestroyWindow.call_count == count
+    assert api.mock_calls[-1][0] == "SetThreadDpiAwarenessContext"
+
+
+def test_outline_exception_restores_context(monkeypatch):
+    from ultron.server import voice_highlight as guide
+
+    api = MagicMock()
+    dpi = api.SetThreadDpiAwarenessContext
+    dpi.return_value = 2**34 + 7
+    api.CreateWindowExW.side_effect = OSError
+    monkeypatch.setattr(guide.ctypes, "WinDLL", lambda _: api, raising=False)
+    with pytest.raises(OSError):
+        guide._outline((7, 12), (1, 2, 50, 60))
+    assert [call.args[0] for call in dpi.call_args_list] == [-4, 2**34 + 7]
+
+
+def test_native_windows_outline_dpi_restores_caller_without_drawing(monkeypatch):
+    import ctypes
+    import sys
+
+    if sys.platform != "win32":
+        pytest.skip("Requires Windows User32")
+    from ultron.server import voice_highlight as guide
+
+    user = ctypes.WinDLL("user32")
+    user.GetThreadDpiAwarenessContext.restype = ctypes.c_void_p
+    equal = user.AreDpiAwarenessContextsEqual
+    equal.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    original = user.GetThreadDpiAwarenessContext()
+    observed = []
+
+    def inspect(*args):
+        observed.append(bool(equal(user.GetThreadDpiAwarenessContext(), -4)))
+        return True
+
+    monkeypatch.setattr(guide, "_draw_edges", inspect)
+    assert guide._outline((7, 12), (10, 12, 100, 200))
+    assert observed == [True]
+    assert equal(original, user.GetThreadDpiAwarenessContext())
+
+
 def test_failed_outline_cleans_up_all_created_windows(monkeypatch):
     from ultron.server import voice_highlight as guide
 

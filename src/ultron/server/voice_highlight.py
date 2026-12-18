@@ -71,14 +71,22 @@ def _box(control: Any) -> Box:
 def _locate(auto: Any, handle: int, label: str, kind: str) -> Box | None:
     root = auto.ControlFromHandle(handle)
     bounds = _box(root)
+
+    def matches(item: Any) -> bool:
+        return (
+            item.ControlTypeName == kind
+            and not item.IsPassword
+            and not item.IsOffscreen
+            and item.IsEnabled
+            and item.Name.strip().casefold() == label.casefold()
+        )
+
     found = None
     started = time.monotonic()
     for index, (item, _) in enumerate(auto.WalkControl(root, maxDepth=25)):
         if index >= 1200 or time.monotonic() - started > 4:
             return None
-        if item.ControlTypeName != kind or item.IsPassword or item.IsOffscreen:
-            continue
-        if not item.IsEnabled or item.Name.strip().casefold() != label.casefold():
+        if not matches(item):
             continue
         left, top, right, bottom = _box(item)
         if not (
@@ -88,12 +96,13 @@ def _locate(auto: Any, handle: int, label: str, kind: str) -> Box | None:
             return None
         if found is not None:
             return None
-        found = item
-    if found is None or found.IsOffscreen or _box(root) != bounds:
+        found = item, (left, top, right, bottom)
+    if found is None or _box(root) != bounds:
         return None
-    if _box(found) != (left, top, right, bottom):
+    control, box = found
+    if not matches(control) or _box(control) != box or time.monotonic() - started > 4:
         return None
-    return _box(found)
+    return box
 
 
 def _edges(box: Box) -> list[Box]:
@@ -108,7 +117,23 @@ def _edges(box: Box) -> list[Box]:
 
 
 def _outline(window: tuple[int, int], box: Box) -> bool:
+    # UI Automation gives physical coordinates. Use per-monitor v2 only while
+    # drawing, then restore the caller's context even on partial creation.
     user = ctypes.WinDLL("user32")
+    switch = user.SetThreadDpiAwarenessContext
+    switch.argtypes = [ctypes.c_void_p]
+    switch.restype = ctypes.c_void_p
+    previous = switch(-4)  # DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
+    if not previous:
+        return False
+    try:
+        drawn = _draw_edges(user, window, box)
+    finally:
+        restored = switch(previous)
+    return bool(restored and drawn)
+
+
+def _draw_edges(user: Any, window: tuple[int, int], box: Box) -> bool:
     create = user.CreateWindowExW
     create.restype = wintypes.HWND
     create.argtypes = [
