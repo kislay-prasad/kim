@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import tempfile
+from pathlib import Path
 from typing import List, Optional
 
 from ultron.core.registry import SpeechRegistry
@@ -12,7 +13,9 @@ from ultron.speech._stubs import Segment, SpeechBackend, TranscriptionResult
 
 try:
     from faster_whisper import WhisperModel
+    from faster_whisper.utils import download_model
 except ImportError:
+    download_model = None
     WhisperModel = None  # type: ignore[assignment, misc]
 
 try:
@@ -21,6 +24,36 @@ except ImportError:
     ctranslate2 = None  # type: ignore[assignment]
 
 logger = logging.getLogger(__name__)
+
+
+def _local_model_directory(model: str) -> str:
+    """Resolve a local snapshot without allowing a separate tokenizer download."""
+
+    def local_path(value: str) -> Path:
+        if value.replace("\\", "/").startswith("//") or "://" in value:
+            raise ValueError("Whisper requires a local model.")
+        return Path(value)
+
+    directory = local_path(model)
+    try:
+        if not directory.is_dir():
+            directory = local_path(download_model(model, local_files_only=True))
+    except Exception:
+        raise FileNotFoundError(
+            "Whisper model is not cached. Install it locally before using speech."
+        ) from None
+
+    # Faster-Whisper falls back to Tokenizer.from_pretrained when tokenizer.json
+    # is missing, even when the model itself uses local_files_only.
+    for name in ("model.bin", "config.json", "tokenizer.json"):
+        asset = directory / name
+        try:
+            if asset.is_file() and asset.stat().st_size:
+                continue
+        except OSError:
+            pass
+        raise FileNotFoundError("Local Whisper model is incomplete. Repair the cache.")
+    return str(directory)
 
 
 @SpeechRegistry.register("faster-whisper")
@@ -88,7 +121,8 @@ class FasterWhisperBackend(SpeechBackend):
                 raise ImportError(self._last_error)
             compute_type = self._resolve_compute_type()
             self._model = WhisperModel(
-                self._model_size,
+                _local_model_directory(self._model_size),
+                local_files_only=True,
                 device=self._device,
                 compute_type=compute_type,
             )

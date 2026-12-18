@@ -422,3 +422,23 @@ def test_enrolled_but_no_model_denies_before_transcription(
     )
     assert result.json()["ignored"]
     mock_speech_backend.transcribe.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("error", "status"),
+    [(FileNotFoundError, 503), (ImportError, 503), (RuntimeError, 500)],
+)
+def test_local_transcription_errors_are_private(
+    client, mock_speech_backend, caplog, error, status
+):
+    mock_speech_backend.backend_id = "faster-whisper"
+    mock_speech_backend.transcribe.side_effect = error("private model path")
+    response = client.post(
+        "/v1/speech/transcribe?local_only=true",
+        files={"file": ("test.wav", b"audio", "audio/wav")},
+    )
+    assert response.status_code == status
+    assert "Local" in response.json()["detail"]
+    assert "private model path" not in response.text
+    assert "private model path" not in caplog.text
+    mock_speech_backend.transcribe.assert_called_once()
