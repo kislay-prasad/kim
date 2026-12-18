@@ -184,9 +184,13 @@ def pop_events() -> list[dict[str, Any]]:
 
     out = reminder_schedule.claim_notices()
     out.extend(social_drafts.take_reviews())
-    while _EVENTS:
-        out.append(_EVENTS.popleft())
-    return out
+    # Concurrent polls can drain the queue between a truth test and popleft.
+    while True:
+        try:
+            event = _EVENTS.popleft()
+        except IndexError:
+            return out
+        out.append(event)
 
 
 def _parse_when(at: str | None, in_minutes: Any) -> datetime | None:
@@ -229,10 +233,10 @@ def _kv(key: str, value: str | None = None) -> str | None:
         return row[0] if row else None
 
 
-def _scheduler() -> None:
+def _scheduler(stop: threading.Event) -> None:
     """Fire due reminders and the daily morning brief (checked every 15 s)."""
     brief_at = os.environ.get("ULTRON_BRIEF_TIME", "08:00")
-    while True:
+    while not stop.is_set():
         try:
             now = datetime.now()
             reminder_schedule.collect_due(now)
@@ -249,11 +253,16 @@ def _scheduler() -> None:
                 push_event("brief", "Your morning brief is ready. Ask KIM to read it.")
         except Exception:
             logger.warning("Ultron scheduler error", exc_info=True)
-        time.sleep(15)
+        stop.wait(15)
 
 
-def start() -> None:
-    threading.Thread(target=_scheduler, name="ultron-scheduler", daemon=True).start()
+def start() -> tuple[threading.Event, threading.Thread]:
+    stop = threading.Event()
+    worker = threading.Thread(
+        target=_scheduler, args=(stop,), name="ultron-scheduler", daemon=True
+    )
+    worker.start()
+    return stop, worker
 
 
 # -- calendar ---------------------------------------------------------------------
