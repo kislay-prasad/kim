@@ -352,3 +352,102 @@ def test_screen_approval_rechecks_mode(screen, monkeypatch):
     assert say("yes") == (voice_modes.DENIED, False)
     image.assert_not_called()
     factory.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "command,expected",
+    [
+        ("Hey Kim, describe this window.", "describe"),
+        ("What's in my active window?", "describe"),
+        ("Translate the text in this window into Tamil", "Tamil"),
+        ("Translate my current window to English", "English"),
+    ],
+)
+def test_whole_window_requires_explicit_consent(screen, monkeypatch, command, expected):
+    pytest.importorskip("PIL")
+    from PIL import Image, ImageGrab
+
+    say, desktop, factory, post = screen
+    active = MagicMock(return_value=(81, 93))
+    monkeypatch.setattr(private_screen.voice_highlight, "_active", active)
+    grab = MagicMock(return_value=Image.new("RGB", (115, 77), "blue"))
+    monkeypatch.setattr(ImageGrab, "grab", grab)
+    prompt, pending = say(command)
+    assert pending and "entire active window" in prompt and expected in prompt
+    assert "local Ollama" in prompt
+    say("cancel")
+    grab.assert_not_called()
+    factory.assert_not_called()
+    assert say(command)[1]
+    post.return_value.json.side_effect = [
+        {"capabilities": ["vision"]},
+        {"message": {"content": "private window result"}},
+    ]
+    assert say("yes") == ("private window result", False)
+    grab.assert_called_once_with(window=81)
+    desktop.assert_not_called()
+    assert post.call_count == 2
+    msg = post.call_args.kwargs["json"]["messages"][-1]
+    assert expected in msg["content"] and "window" in msg["content"]
+    with Image.open(io.BytesIO(base64.b64decode(msg["images"][0]))) as image:
+        assert image.size == (115, 77)
+    assert "private window result" not in str(ultron_safety.recent_actions())
+
+
+@pytest.mark.parametrize("failure", ["changed", "during", "unavailable", "remote"])
+def test_describe_window_never_widens_scope(screen, monkeypatch, failure):
+    pytest.importorskip("PIL")
+    from PIL import Image, ImageGrab
+
+    say, desktop, _, post = screen
+    target = (81, 93)
+    active = MagicMock(return_value=target)
+    monkeypatch.setattr(private_screen.voice_highlight, "_active", active)
+    grab = MagicMock(return_value=Image.new("RGB", (60, 50)))
+    monkeypatch.setattr(ImageGrab, "grab", grab)
+    assert say("Describe the active window")[1]
+    metadata = {"capabilities": ["vision"]}
+    if failure == "changed":
+        active.return_value = (81, 94)
+    elif failure == "during":
+        active.side_effect = [target, (82, 93)]
+    elif failure == "unavailable":
+        grab.side_effect = TypeError("unsupported")
+    else:
+        metadata["remote_host"] = "cloud"
+    post.return_value.json.return_value = metadata
+    result, pending = say("yes")
+    assert not pending and ("unavailable" in result or "No screen" in result)
+    assert post.call_count == 1
+    assert grab.call_count == int(failure in {"during", "unavailable"})
+    desktop.assert_not_called()
+
+
+def test_no_window_identity_refuses_preview(screen, monkeypatch):
+    say, desktop, factory, _ = screen
+    active = MagicMock(side_effect=OSError)
+    monkeypatch.setattr(private_screen.voice_highlight, "_active", active)
+    text, pending = say("Describe this window")
+    assert not pending and "No capture" in text
+    desktop.assert_not_called()
+    factory.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "command,key",
+    [
+        ("Describe this window", "window"),
+        ("Describe this window", "scope"),
+        ("Translate the top half of this window into Tamil", "side"),
+        ("Translate the top half of this window into Tamil", "window"),
+    ],
+)
+def test_damaged_approval_cannot_expand_capture(screen, monkeypatch, command, key):
+    say, desktop, factory, _ = screen
+    active = MagicMock(return_value=(81, 93))
+    monkeypatch.setattr(private_screen.voice_highlight, "_active", active)
+    assert say(command)[1]
+    del ultron_brain._DRAFTS["screen"]["args"][key]
+    assert "scope unavailable" in say("yes")[0]
+    factory.assert_not_called()
+    desktop.assert_not_called()
