@@ -17,13 +17,14 @@ from ultron.speech.elevenlabs_tts import ElevenLabsTTSBackend
 _KEY = "sk_review_" + "credential_sentinel_" * 3
 
 
+@pytest.mark.parametrize("production_policy", [True, False])
 @pytest.mark.parametrize("error_type", [httpx.LocalProtocolError, httpx.ReadTimeout])
 def test_tool_events_and_persisted_trace_keep_credentials_private(
-    monkeypatch, tmp_path, caplog, error_type
+    monkeypatch, tmp_path, caplog, error_type, production_policy
 ):
     from ultron.agents._stubs import AgentResult
     from ultron.core.events import EventBus, EventType
-    from ultron.core.registry import TTSRegistry
+    from ultron.core.registry import RegistryBase, TTSRegistry
     from ultron.core.types import StepType, ToolCall
     from ultron.tools._stubs import ToolExecutor
     from ultron.tools.text_to_speech import TextToSpeechTool
@@ -34,6 +35,15 @@ def test_tool_events_and_persisted_trace_keep_credentials_private(
     TTSRegistry.register_value("elevenlabs", ElevenLabsTTSBackend)
     post = Mock(side_effect=error_type(f"provider diagnostic: {_KEY}"))
     monkeypatch.setattr(elevenlabs_tts.httpx, "post", post)
+    if not production_policy:
+        # Isolate the legacy adapter error test from product discovery. All HTTP
+        # calls above use a synthetic exception. The product registry stays intact.
+        class AdapterFixture(RegistryBase):
+            pass
+
+        AdapterFixture.register_value("elevenlabs", ElevenLabsTTSBackend)
+        monkeypatch.setattr("ultron.tools.text_to_speech.TTSRegistry", AdapterFixture)
+
     bus = EventBus(record_history=True)
     executor = ToolExecutor([TextToSpeechTool()], bus=bus)
 
@@ -61,7 +71,11 @@ def test_tool_events_and_persisted_trace_keep_credentials_private(
     try:
         collector = TraceCollector(SpeechAgent(), store=store, bus=bus)
         result = collector.run("Speak the sample.")
-        post.assert_called_once()
+        if production_policy:
+            post.assert_not_called()
+            assert "Local speech synthesis unavailable" in result.content
+        else:
+            post.assert_called_once()
         trace = store.get(collector.last_trace.trace_id)
         assert trace is not None
         assert any(step.step_type == StepType.TOOL_CALL for step in trace.steps)
