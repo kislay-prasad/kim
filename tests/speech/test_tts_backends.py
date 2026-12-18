@@ -185,6 +185,16 @@ def test_kokoro_available_voices_includes_mandarin_and_english():
         assert v in voices, f"Existing voice {v} dropped from catalog"
 
 
+@pytest.fixture
+def cached_kokoro(monkeypatch):
+    """Supply local assets alongside the fake Kokoro model and pipelines."""
+    from ultron.speech import kokoro_tts
+
+    monkeypatch.setattr(kokoro_tts, "_cached_asset", lambda name: "/models/" + name)
+    monkeypatch.setattr(kokoro_tts, "_require_english_package", lambda: None)
+
+
+@pytest.mark.usefixtures("cached_kokoro")
 def test_kokoro_missing_chinese_deps_gives_actionable_error(monkeypatch):
     """When Mandarin G2P deps are missing, the user must see an install hint
     pointing at ``misaki[zh]`` rather than a raw ``ordered_set`` ImportError."""
@@ -221,6 +231,7 @@ def test_kokoro_missing_chinese_deps_gives_actionable_error(monkeypatch):
     assert "lang_code='z'" in msg or 'lang_code="z"' in msg
 
 
+@pytest.mark.usefixtures("cached_kokoro")
 def test_kokoro_pipeline_cached_per_language(monkeypatch):
     """Each lang_code instantiates one pipeline; same lang reuses the cache."""
     import sys
@@ -257,6 +268,7 @@ def test_kokoro_pipeline_cached_per_language(monkeypatch):
     assert init_calls == ["a", "z"]
 
 
+@pytest.mark.usefixtures("cached_kokoro")
 def test_kokoro_passes_repo_id_explicitly(monkeypatch):
     """Kokoro prints a stdout warning for every KModel/KPipeline built without
     repo_id, which interrupts voice-mode output; always pass it."""
@@ -292,6 +304,7 @@ def test_kokoro_passes_repo_id_explicitly(monkeypatch):
     }
 
 
+@pytest.mark.usefixtures("cached_kokoro")
 def test_kokoro_pipeline_cache_is_thread_safe(monkeypatch):
     """Concurrent requests for one language construct exactly one pipeline."""
     import sys
@@ -340,6 +353,7 @@ def test_kokoro_pipeline_cache_is_thread_safe(monkeypatch):
     assert len({id(pipeline) for pipeline in pipelines}) == 1
 
 
+@pytest.mark.usefixtures("cached_kokoro")
 def test_kokoro_pipeline_cache_evicts_lru_and_cleans_up(monkeypatch):
     """The cache is bounded and closes evicted and explicitly released entries."""
     import sys
@@ -399,6 +413,7 @@ def test_kokoro_pipeline_cache_size_must_be_positive():
         KokoroTTSBackend(max_cached_pipelines=0)
 
 
+@pytest.mark.usefixtures("cached_kokoro")
 def test_kokoro_synthesize_routes_voice_to_correct_language(monkeypatch):
     """synthesize() with a Mandarin voice initializes a Mandarin pipeline
     and tags the result metadata with the resolved lang_code."""
@@ -428,7 +443,14 @@ def test_kokoro_synthesize_routes_voice_to_correct_language(monkeypatch):
             init_args.append(lang_code)
             self.model = model
 
+            self.voices = {}
+
+        def load_single_voice(self, path):
+            assert path == "/models/voices/zf_xiaoxiao.pt"
+            return object()
+
         def __call__(self, text, voice, speed):
+            assert voice in self.voices
             call_args.append({"text": text, "voice": voice, "speed": speed})
             yield (None, None, np.zeros(2400, dtype=np.float32))
 
@@ -456,6 +478,7 @@ def test_kokoro_synthesize_routes_voice_to_correct_language(monkeypatch):
     assert len(result.audio) > 0
 
 
+@pytest.mark.usefixtures("cached_kokoro")
 def test_kokoro_reuses_model_and_honors_path_and_device(monkeypatch):
     """All language pipelines share the configured model instance."""
     import sys
@@ -493,7 +516,11 @@ def test_kokoro_reuses_model_and_honors_path_and_device(monkeypatch):
     backend._ensure_pipeline("z")
 
     assert model_inits == [
-        {"repo_id": "hexgrad/Kokoro-82M", "model": "/models/kokoro.pth"}
+        {
+            "repo_id": "hexgrad/Kokoro-82M",
+            "model": "/models/kokoro.pth",
+            "config": "/models/config.json",
+        }
     ]
     assert model_devices == ["cpu"]
     assert pipeline_models[0][1] is pipeline_models[1][1]
@@ -557,6 +584,7 @@ def _serve_kokoro_importing_spacy(
     monkeypatch.delitem(sys.modules, "kokoro")
 
 
+@pytest.mark.usefixtures("cached_kokoro")
 def test_kokoro_tolerates_unloadable_spacy_for_non_english_voices(monkeypatch):
     """A spaCy that cannot load (e.g. DLLs blocked by Windows Smart App
     Control) must not take down voices whose G2P never uses it."""
@@ -581,6 +609,7 @@ def test_kokoro_tolerates_unloadable_spacy_for_non_english_voices(monkeypatch):
         __import__("spacy")
 
 
+@pytest.mark.usefixtures("cached_kokoro")
 def test_kokoro_degraded_import_gives_actionable_english_error(monkeypatch):
     import sys
 
@@ -718,6 +747,7 @@ def test_kokoro_preserves_healthy_spacy_when_another_dependency_is_missing(
     assert sys.modules["spacy"] is real_spacy
 
 
+@pytest.mark.usefixtures("cached_kokoro")
 def test_kokoro_health_and_pipeline_share_one_model(monkeypatch):
     import sys
     import threading
@@ -793,6 +823,7 @@ def test_kokoro_missing_package_leaves_spacy_alone(monkeypatch):
     assert sys.modules["spacy"] is None
 
 
+@pytest.mark.usefixtures("cached_kokoro")
 def test_kokoro_health_does_not_build_english_pipeline(monkeypatch):
     """health() checks the shared model only: a broken English G2P (spaCy +
     en_core_web_sm) must not mark every other language unhealthy."""
