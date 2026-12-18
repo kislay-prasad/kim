@@ -16,10 +16,12 @@ from __future__ import annotations
 import builtins
 import io
 import logging
+import re
 import sys
 import threading
 import types
 from collections import OrderedDict
+from pathlib import Path
 from typing import Any, Dict, List
 
 from ultron.core.registry import TTSRegistry
@@ -48,6 +50,43 @@ _DEFAULT_VOICE_ID = "af_heart"
 # warning to stdout when it is omitted, which lands mid-conversation in voice mode.
 _KOKORO_REPO_ID = "hexgrad/Kokoro-82M"
 _IMPORT_LOCK = threading.RLock()
+
+
+def _cached_asset(filename: str) -> str:
+    """Resolve a local snapshot entry without a network probe or download."""
+    try:
+        from huggingface_hub import try_to_load_from_cache
+
+        path = try_to_load_from_cache(_KOKORO_REPO_ID, filename)
+        # A negative cache entry is a sentinel, distinct from a cache miss.
+        if isinstance(path, str) and path.endswith(Path(filename).suffix):
+            file = Path(path)
+            if file.is_file() and file.stat().st_size:
+                return path
+    except (ImportError, OSError, ValueError):
+        pass
+    raise RuntimeError(f"Missing local Kokoro asset {filename}. Check the model cache.")
+
+
+def _require_english_package() -> None:
+    # Misaki 0.9.4 calls spacy.cli.download if this exact check fails.
+    try:
+        import spacy
+
+        if spacy.util.is_package("en_core_web_sm"):
+            return
+    except (ImportError, OSError):
+        pass
+    raise RuntimeError(
+        "English Kokoro voices require a local spaCy en_core_web_sm package."
+    )
+
+
+def _local_voices(voice_id: str) -> dict[str, str]:
+    names = voice_id.split(",")
+    if not all(re.fullmatch(r"[a-z]{2}_[a-z0-9_]+", name) for name in names):
+        raise RuntimeError("Invalid Kokoro voice name.")
+    return {name: _cached_asset(f"voices/{name}.pt") for name in names}
 
 
 def _import_kokoro() -> Any:
@@ -167,6 +206,8 @@ class KokoroTTSBackend(TTSBackend):
                     "English Kokoro voices require a working spaCy installation: "
                     f"{kokoro._openjarvis_spacy_error}"
                 )
+            if lang_code in {"a", "b"}:
+                _require_english_package()
             try:
                 # KModel is language-blind and is by far the heaviest part of
                 # Kokoro. Reuse one model across every language pipeline.
@@ -232,9 +273,12 @@ class KokoroTTSBackend(TTSBackend):
                 else:
                     device = "cpu"
 
-        model_kwargs: Dict[str, Any] = {"repo_id": _KOKORO_REPO_ID}
-        if self._model_path:
-            model_kwargs["model"] = self._model_path
+        # KModel downloads either omitted argument, even during health probes.
+        model_kwargs = {
+            "repo_id": _KOKORO_REPO_ID,
+            "config": _cached_asset("config.json"),
+            "model": self._model_path or _cached_asset("kokoro-v1_0.pth"),
+        }
         try:
             self._model = KModel(**model_kwargs).to(device).eval()
         except RuntimeError as exc:
@@ -275,7 +319,13 @@ class KokoroTTSBackend(TTSBackend):
 
         lang_code = self._lang_for_voice(voice_id)
         with self._pipeline_lock:
+            voices = _local_voices(voice_id)
             pipeline = self._ensure_pipeline(lang_code)
+            # Kokoro 0.9.4 loads .pt paths locally. Prime every component
+            # before its blend logic can request any voice by name.
+            for name, path in voices.items():
+                if name not in pipeline.voices:
+                    pipeline.voices[name] = pipeline.load_single_voice(path)
             samples = []
             for _, _, audio in pipeline(text, voice=voice_id, speed=speed):
                 samples.append(audio)
