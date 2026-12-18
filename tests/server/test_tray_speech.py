@@ -1,6 +1,7 @@
 """Synthetic speech output tests and a silent Windows COM activation check."""
 
 import sys
+from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -88,3 +89,59 @@ def test_windows_speech_activation_without_playback():
     voice = comtypes.client.CreateObject("SAPI.SpVoice")
     inventory = voice.GetVoices()
     assert inventory.Count >= 0
+
+
+@pytest.mark.parametrize("reply", ["Private first. Private second. ", "Private tail"])
+def test_interrupt_during_sentence_preparation_cannot_requeue_reply(
+    speaker, monkeypatch, reply
+):
+    mouth, _, _, _ = speaker
+    monkeypatch.setitem(sys.modules, "sounddevice", Mock())
+    brain = desktop.Brain(mouth)
+    response = Mock()
+    response.iter_text.return_value = [reply, '\x1e{"type":"chat_complete"}\n']
+
+    monkeypatch.setattr(desktop.httpx, "stream", lambda *a, **kw: nullcontext(response))
+
+    def interrupt(text):
+        mouth.stop()
+        return text
+
+    monkeypatch.setattr(desktop, "_persona", interrupt)
+    brain.ask("question")
+    assert mouth.q.empty()
+    assert not brain.history
+    mouth.say("new turn")
+    assert mouth.q.get_nowait() == (mouth.gen, "new turn")
+
+
+@pytest.mark.parametrize("during", ["submit", "wait"])
+def test_worker_purges_interrupted_sapi_even_when_cross_thread_stop_fails(
+    speaker, monkeypatch, during
+):
+    mouth, _, voice, notify = speaker
+    monkeypatch.setitem(sys.modules, "sounddevice", Mock())
+    purges = []
+
+    def speak(text, flags):
+        if flags == 3:
+            purges.append(text)
+            if len(purges) == 1:
+                raise OSError("cross-thread COM failure")
+        elif during == "submit":
+            mouth.stop()
+
+    def wait(timeout):
+        if during == "wait":
+            mouth.stop()
+        return False
+
+    voice.Speak.side_effect = speak
+    voice.WaitUntilDone.side_effect = wait
+    mouth._deliver("discard", mouth.gen)
+    assert purges == ["", ""]
+    notify.assert_not_called()
+    voice.Speak.side_effect = None
+    voice.WaitUntilDone.side_effect = None
+    mouth._deliver("new turn", mouth.gen)
+    voice.Speak.assert_called_with("new turn", 17)
