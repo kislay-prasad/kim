@@ -293,9 +293,11 @@ class Mouth:
         self._sapi = None
         threading.Thread(target=self._loop, daemon=True, name="ultron-mouth").start()
 
-    def say(self, text: str) -> None:
-        if any(ch.isalnum() for ch in text):
-            self.q.put((self.gen, text))
+    def say(self, text: str, *, generation: int | None = None) -> None:
+        # Never relabel text prepared before a stop as part of the next turn.
+        gen = self.gen if generation is None else generation
+        if gen == self.gen and any(ch.isalnum() for ch in text):
+            self.q.put((gen, text))
 
     def stop(self) -> None:
         self.gen += 1
@@ -333,9 +335,15 @@ class Mouth:
                 self._sapi = comtypes.client.CreateObject("SAPI.SpVoice")
         if gen != self.gen:
             return
-        self._sapi.Speak(text, 17)  # SVSFlagsAsync | SVSFIsNotXML
-        while gen == self.gen and not self._sapi.WaitUntilDone(100):
-            pass
+        try:
+            self._sapi.Speak(text, 17)  # SVSFlagsAsync | SVSFIsNotXML
+            while gen == self.gen and not self._sapi.WaitUntilDone(100):
+                pass
+        finally:
+            # The caller's purge can race submission or fail across COM
+            # apartments. Purge on the owning thread before taking new work.
+            if gen != self.gen:
+                self._sapi.Speak("", 3)
 
     def _deliver(self, text: str, gen: int) -> None:
         try:
@@ -488,7 +496,9 @@ class Brain:
                     full += delta
                     pending += delta
                     while m := re.match(r"^([\s\S]*?[.!?…।])(\s+)", pending):
-                        self.mouth.say(_persona(m.group(1)))
+                        self.mouth.say(_persona(m.group(1)), generation=gen)
+                        if gen != self.mouth.gen or session != self.conversation_id:
+                            return full
                         pending = pending[m.end() :]
         except Exception as exc:
             excluded = True
@@ -496,7 +506,9 @@ class Brain:
             pending = "I couldn't finish the reply. Check the local service."
             full = full or pending
         if gen == self.mouth.gen and session == self.conversation_id:
-            self.mouth.say(_persona(pending))
+            self.mouth.say(_persona(pending), generation=gen)
+            if gen != self.mouth.gen or session != self.conversation_id:
+                return full
             # Only a complete, tool-free local chat may inform the next turn.
             if complete and not excluded and full.strip():
                 history.extend([user, {"role": "assistant", "content": full.strip()}])
