@@ -298,10 +298,13 @@ class Mouth:
             self.q.put((self.gen, text))
 
     def stop(self) -> None:
-        import sounddevice as sd
-
         self.gen += 1
-        sd.stop()
+        try:
+            import sounddevice as sd
+
+            sd.stop()
+        except Exception as exc:
+            log.warning("Audio output stop failed: %s", type(exc).__name__)
         if self._sapi is not None:
             try:
                 self._sapi.Speak("", 3)  # SVSFlagsAsync | SVSFPurgeBeforeSpeak
@@ -504,40 +507,46 @@ class Brain:
 # -- ears ------------------------------------------------------------------------------------
 
 
-def pick_mic(wanted: str) -> int | None:
+def _inputs() -> list[tuple[int, str]]:
     import sounddevice as sd
 
-    mme = next(i for i, h in enumerate(sd.query_hostapis()) if h["name"] == "MME")
-    mics = [
+    mme = {i for i, h in enumerate(sd.query_hostapis()) if h["name"] == "MME"}
+    return [
         (i, d["name"])
         for i, d in enumerate(sd.query_devices())
-        if d["max_input_channels"] > 0 and d["hostapi"] == mme
+        if d["max_input_channels"] > 0
+        and d["hostapi"] in mme
+        and d["name"].strip()
+        and not _VIRTUAL.search(d["name"])
     ]
+
+
+def pick_mic(wanted: str) -> int | None:
+    """Never substitute a different input for an explicit microphone choice."""
+    import sounddevice as sd
+
     if wanted:
-        hit = next((i for i, n in mics if wanted.lower() in n.lower()), None)
-        if hit is not None:
-            return hit
+        matches = [i for i, name in _inputs() if name.casefold() == wanted.casefold()]
+        return matches[0] if len(matches) == 1 else None
     default = sd.default.device[0]
-    if (
-        default is not None
-        and default >= 0
-        and not _VIRTUAL.search(sd.query_devices(default)["name"])
-    ):
-        return default
-    return next((i for i, n in mics if not _VIRTUAL.search(n)), None)
+    if default is None or default < 0:
+        return None
+    info = sd.query_devices(default)
+    name = info["name"]
+    if info["max_input_channels"] <= 0 or not name.strip() or _VIRTUAL.search(name):
+        return None
+    return default
 
 
 def list_mics() -> list[str]:
-    import sounddevice as sd
-
-    mme = next(i for i, h in enumerate(sd.query_hostapis()) if h["name"] == "MME")
-    return [
-        d["name"]
-        for d in sd.query_devices()
-        if d["max_input_channels"] > 0
-        and d["hostapi"] == mme
-        and not _VIRTUAL.search(d["name"])
-    ]
+    try:
+        with AUDIO_LOCK:
+            names = [name for _, name in _inputs()]
+    except Exception as exc:
+        log.warning("Microphone inventory unavailable: %s", type(exc).__name__)
+        return []
+    counts = collections.Counter(name.casefold() for name in names)
+    return [name for name in names if counts[name.casefold()] == 1]
 
 
 # "Learn my voice" opens the voice setup in the window (recording there, never by ear:
@@ -617,10 +626,18 @@ class Ears:
                     continue
             if not self.active():
                 continue
-            import sounddevice as sd
+            wanted = self.app.s["mic"]
+            try:
+                import sounddevice as sd
 
-            dev = pick_mic(self.app.s["mic"])
+                dev = pick_mic(wanted)
+            except Exception as exc:
+                log.warning("Microphone selection failed: %s", type(exc).__name__)
+                dev = None
             if not self.active():
+                continue
+            if dev is None:
+                self._pause_input()
                 continue
             try:
                 with sd.InputStream(
@@ -630,16 +647,15 @@ class Ears:
                     blocksize=CHUNK,
                     device=dev,
                 ) as stream:
-                    log.info(
-                        "Listening on %s",
-                        sd.query_devices(dev)["name"]
-                        if dev is not None
-                        else "default mic",
-                    )
+                    if not self.active():
+                        continue
+                    if pick_mic(wanted) != dev:
+                        self._pause_input()
+                        continue
                     self._loop(stream, *models)
-            except Exception:
-                log.warning("Microphone error; retrying in 5 s", exc_info=True)
-                self.app.set_state("error")
+            except Exception as exc:
+                log.warning("Microphone error: %s", type(exc).__name__)
+                self._pause_input()
                 time.sleep(5)
                 # A dead stream (device reset, sleep, a mic unplugged) leaves PortAudio in a bad
                 # state; reopening on top of it can corrupt memory and kill the app. Start it fresh.
@@ -648,7 +664,15 @@ class Ears:
                         sd._terminate()
                         sd._initialize()
                 except Exception:
-                    log.warning("Audio reset failed", exc_info=True)
+                    log.warning("Audio reset failed")
+
+    def _pause_input(self) -> None:
+        self.app.set_listening(False)
+        if self.app.icon is not None and not self.app.done:
+            self.app.icon.notify(
+                "Choose an available microphone in the tray and enable listening again.",
+                "KIM microphone off",
+            )
 
     def _loop(self, stream, wake, stt) -> None:
         s = self.app.s
@@ -1110,6 +1134,8 @@ class UltronApp:
 
     def _set_mic(self, name: str):
         def fn(_icon, _item):
+            if self.s["listening"] and self.s["mic"] != name:
+                self.set_listening(False)
             self.s["mic"] = name
             save_settings(self.s)
             self.ears.restart.set()
@@ -1120,15 +1146,17 @@ class UltronApp:
         import pystray
         from pystray import MenuItem as Item
 
-        mics = [
-            Item(
-                n,
-                self._set_mic(n),
-                checked=lambda _i, n=n: self.s["mic"] == n,
-                radio=True,
-            )
-            for n in list_mics()
-        ]
+        def mics():
+            return [
+                Item(
+                    name or "Windows default input",
+                    self._set_mic(name),
+                    checked=lambda _i, n=name: self.s["mic"] == n,
+                    radio=True,
+                )
+                for name in ["", *list_mics()]
+            ]
+
         return pystray.Menu(
             Item("Open KIM", lambda *_: open_hud(), default=True),
             Item(
@@ -1141,7 +1169,7 @@ class UltronApp:
                 lambda *_: self.set_listening(not self.s["listening"]),
                 checked=lambda _i: self.s["listening"],
             ),
-            Item("Microphone", pystray.Menu(*mics)),
+            Item("Microphone", pystray.Menu(mics)),
             Item(
                 "Start with Windows",
                 lambda *_: set_autostart(not autostart_on()),
