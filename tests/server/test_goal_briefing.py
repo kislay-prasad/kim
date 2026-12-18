@@ -214,3 +214,68 @@ def test_setting_a_past_time_starts_tomorrow(say, monkeypatch):
     assert not assistant_tools._EVENTS
     assistant_tools._queue_brief(Clock.now().replace(day=4))
     assert len(assistant_tools._EVENTS) == 1
+
+
+def test_spoken_goal_update_never_becomes_a_new_goal(say):
+    assert say("create a goal to learn piano")[1]
+    say("yes")
+    prompt, pending = say("Hey Kim, set goal one progress to fifty percent.")
+    assert pending and "Set progress for goal 1, learn piano, to 50" in prompt
+    say("cancel")
+    assert "0 percent" in say("show goals")[0]
+    for request in (
+        "set my goal number one progress to forty-five percent",
+        "update goal one milestone to first recital",
+        "goal one next step to learn one song",
+    ):
+        assert say(request)[1]
+        assert "updated" in say("yes")[0]
+    listing = say("list goals")[0]
+    assert "45 percent" in listing and "first recital" in listing
+    assert "learn one song" in say("morning briefing")[0]
+    assert "Goal 2" not in listing
+    assert say("complete goal one")[1]
+    assert "updated" in say("yes")[0]
+    assert "learn piano" not in say("morning briefing")[0]
+    assert say("delete goal one")[1]
+    assert "deleted" in say("yes")[0]
+    assert "learn piano" not in str(ultron_safety.recent_actions())
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "set goal two progress to fifty percent",
+        "set goal one progress to one hundred and one percent",
+        "set goal one progress to fifty percent then delete goal one",
+        "set goal one progress",
+        "set goal one next step to",
+        "set goal -1 progress to fifty percent",
+        "set goal won progress to fifty percent",
+        "set goal number one next step",
+        "set my goal 1 progress to minus ten",
+        "set goal one hundred and three title to walk",
+        "set goal one and two title to walk",
+    ],
+)
+def test_invalid_spoken_updates_cannot_propose_creation(say, command):
+    say("add goal walk")
+    say("yes")
+    answer, pending = say(command)
+    assert not pending and "Add the goal" not in answer
+    assert "goals" not in ultron_brain._DRAFTS
+
+
+def test_compound_spoken_goal_number_and_stale_approval(say):
+    with ultron_safety.db() as con:
+        con.executemany(
+            "INSERT INTO goals(title) VALUES(?)", [(f"task {i}",) for i in range(1, 24)]
+        )
+    assert "task 6" in say("list my goals page two")[0]
+    assert say("set goal twenty three progress to one hundred percent")[1]
+    assert say("set goal 23 progress to seventy five percent", "other")[1]
+    assert "updated" in say("yes", "other")[0]
+    assert "changed" in say("yes")[0]
+    assert "task 23, 75 percent" in say("list goals page five")[0]
+    assert say("set goal to read one book")[1]
+    assert "Added goal 24" in say("yes")[0]

@@ -10,15 +10,31 @@ from typing import Any
 
 from ultron.server.ultron_safety import _lock, db, looks_secret
 
+_SMALL = (
+    "zero one two three four five six seven eight nine ten eleven twelve "
+    "thirteen fourteen fifteen sixteen seventeen eighteen nineteen"
+).split()
+_SPOKEN = {name: i for i, name in enumerate(_SMALL)}
+for _value, _name in enumerate(
+    "twenty thirty forty fifty sixty seventy eighty ninety".split(), 2
+):
+    _SPOKEN[_name] = _value * 10
+    for _unit in range(1, 10):
+        _SPOKEN[f"{_name} {_SMALL[_unit]}"] = _value * 10 + _unit
+_SPOKEN["one hundred"] = 100
+
+
+_ID = r"(?:number )?([0-9]{1,12}|[a-z]+(?:[ -][a-z]+)?)"
 _CREATE = re.compile(r"(?:add|create|set) (?:a |my )?goal(?: to| called)? (.+)", re.I)
 _UPDATE = re.compile(
-    r"(?:set |update )?goal (\d{1,12}) "
-    r"(progress|next step|milestone|title)(?: to)? (.+)",
+    r"(?:(?:set|update) )?(?:my )?goal "
+    + _ID
+    + r" (progress|next step|milestone|title)(?: to)? (.+)",
     re.I,
 )
-_REMOVE = re.compile(r"(delete|complete) goal (\d{1,12})", re.I)
+_REMOVE = re.compile(r"(delete|complete) (?:my )?goal " + _ID, re.I)
 _SHOW = re.compile(
-    r"(?:list|show|read)(?: me)? (?:my )?goals(?: page (\d{1,6}))?", re.I
+    r"(?:list|show|read)(?: me)? (?:my )?goals(?: page (.{1,32}))?", re.I
 )
 _BRIEF = re.compile(
     r"(?:(?:give|read|tell) me |read )?(?:my |the )?morning brief(?:ing)?", re.I
@@ -35,6 +51,28 @@ _FOCUS = re.compile(
 _TOPIC = re.compile(r"i prefer working on (.{2,60})", re.I)
 _DURATION = re.compile(r"i prefer (\d{1,3})[ -]minute focus sessions", re.I)
 HELP = "Try add a goal to study Spanish. Then say set goal 1 next step to read."
+
+
+def _number(text: str) -> int | None:
+    if re.fullmatch(r"[0-9]{1,12}", text):
+        return int(text)
+    return _SPOKEN.get(text.lower().replace("-", " "))
+
+
+def _numbered_update(text: str) -> bool:
+    # Reserve numbered edits, including malformed ones, before matching creation.
+    start = re.match(r"set (?:a |my )?goal (\S+)", text, re.I)
+    if not start:
+        return False
+    first = start[1].lower().split("-", 1)[0]
+    if first in {"called", "to"}:
+        return False
+    return (
+        first in _SPOKEN
+        or first in {"number", "minus", "negative"}
+        or bool(re.match(r"[+#-]?\d", start[1]))
+        or bool(re.search(r" (?:progress|next step|milestone|title)\b", text, re.I))
+    )
 
 
 def focus_request(text: str) -> bool:
@@ -243,28 +281,34 @@ def prepare(text: str) -> str | dict[str, Any]:
     if _BRIEF.fullmatch(text):
         return summary(True)
     if show := _SHOW.fullmatch(text):
-        return summary(False, max(1, int(show[1] or 1)))
+        page = _number(show[1] or "1")
+        if not page or page > 999999:
+            return "Choose a goal page from 1 to 999999."
+        return summary(False, page)
     if len(text) > 210 or looks_secret(text):
         return "Use a short goal without passwords, codes or keys."
-    if (create := _CREATE.fullmatch(text)) and not re.match(r"set goal \d", text, re.I):
+    if (create := _CREATE.fullmatch(text)) and not _numbered_update(text):
         args = {"title": create[1]}
         question = f"Add the goal {create[1]}?"
     elif match := _UPDATE.fullmatch(text) or _REMOVE.fullmatch(text):
         if match.re is _REMOVE:
-            number = int(match[2])
+            number = _number(match[2])
             field, value = (
                 ("progress", "100")
                 if match[1].lower() == "complete"
                 else ("delete", "")
             )
         else:
-            number = int(match[1])
+            number = _number(match[1])
             field, value = match[2].lower(), match[3]
+        if not number or value.lower() == "to":
+            return HELP
         if field == "progress":
-            amount = re.fullmatch(r"(\d{1,3})(?: ?%| percent)?", value, re.I)
-            if not amount or int(amount[1]) > 100:
+            raw = re.sub(r"(?: ?%| percent)$", "", value, flags=re.I)
+            amount = _number(raw)
+            if amount is None or amount > 100 or (raw.isdigit() and len(raw) > 3):
                 return "Use a percentage from zero to one hundred."
-            value = amount[1]
+            value = str(amount)
         with _lock, db() as con:
             row = con.execute(
                 "SELECT title,revision FROM goals WHERE id=?", (number,)
