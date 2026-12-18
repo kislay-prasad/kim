@@ -2,12 +2,40 @@ import { voiceFetch } from '../lib/localVoice';
 import { useState } from 'react';
 import { authHeaders } from '../lib/api';
 
-type Entry = { id: number; fact: string; timestamp: number };
+type Entry = {
+  id: number;
+  fact: string;
+  timestamp: number;
+  source?: 'approved_save' | 'approved_edit' | 'unknown';
+  created_at?: number | null;
+};
 
-export function SavedMemories({ prepare }: { prepare: (text: string) => void }) {
+type Controls = { hasDraft: boolean; prepare: (text: string) => void };
+
+export function MemoryEntry({ entry, hasDraft, prepare }: Controls & { entry: Entry }) {
+  const { id, fact, timestamp, source, created_at } = entry;
+  const created = (source === 'approved_save' || source === 'approved_edit') && created_at != null
+    ? new Date(created_at * 1000).toLocaleString()
+    : null;
+  return <article aria-label={`Memory ${id}`} style={{ overflowWrap: 'anywhere' }}>
+    <small>#{id} · {created ? `Approved save · ${created}` : 'Original source unknown'}</small>
+    {(source === 'approved_edit' || !created) && <div>
+      <small>{source === 'approved_edit' ? 'Approved edit' : 'Last recorded'} · {new Date(timestamp * 1000).toLocaleString()}</small>
+    </div>}
+    <p>{fact}</p>
+    <button className="jv-reset" disabled={hasDraft} aria-label={`Edit memory ${id}`}
+      onClick={() => prepare(`Edit memory ${id} to ${fact}`)}>Edit</button>{' '}
+    <button className="jv-reset" disabled={hasDraft} aria-label={`Delete memory ${id}`}
+      onClick={() => prepare(`Delete memory ${id}`)}>Delete</button>
+  </article>;
+}
+
+export function SavedMemories({ prepare, hasDraft }: Controls) {
   const [items, setItems] = useState<Entry[] | null>(null);
   const [status, setStatus] = useState('');
+  const [loading, setLoading] = useState(false);
   const load = async () => {
+    setLoading(true);
     setStatus('Reading local memories…');
     try {
       const response = await voiceFetch('/v1/ultron/memories', { headers: authHeaders(), cache: 'no-store' });
@@ -18,6 +46,8 @@ export function SavedMemories({ prepare }: { prepare: (text: string) => void }) 
     } catch {
       setItems(null);
       setStatus('Could not read local memories.');
+    } finally {
+      setLoading(false);
     }
   };
   const saveCopy = () => {
@@ -30,18 +60,15 @@ export function SavedMemories({ prepare }: { prepare: (text: string) => void }) 
   };
 
   return <section aria-label="Saved memories" style={{ display: 'grid', gap: 10 }}>
-    <button className="jv-reset" onClick={() => items ? (setItems(null), setStatus('')) : void load()}>
+    <button className="jv-reset" disabled={loading} onClick={() => items ? (setItems(null), setStatus('')) : void load()}>
       {items ? 'Hide memories' : 'Saved memories'}
     </button>
     <span role="status">{status}</span>
     {!!items?.length && <>
-      <p>Choose a command, review it in the chat box, then send it. KIM asks before changing anything.</p>
-      {items.map(({ id, fact, timestamp }) => <div key={id} style={{ overflowWrap: 'anywhere' }}>
-        <small>#{id} · {new Date(timestamp * 1000).toLocaleString()}</small>
-        <p>{fact}</p>
-        <button className="jv-reset" onClick={() => prepare(`Edit memory ${id} to ${fact}`)}>Edit</button>{' '}
-        <button className="jv-reset" onClick={() => prepare(`Delete memory ${id}`)}>Delete</button>
-      </div>)}
+      <p>{hasDraft
+        ? 'Finish or clear your chat draft before editing or deleting a memory.'
+        : 'Review the command in chat before sending it. KIM asks before making changes.'}</p>
+      {items.map(entry => <MemoryEntry key={entry.id} entry={entry} hasDraft={hasDraft} prepare={prepare} />)}
       <button className="jv-reset" onClick={saveCopy}>Export JSON</button>
     </>}
   </section>;

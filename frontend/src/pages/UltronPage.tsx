@@ -1155,7 +1155,12 @@ export function UltronPage() {
                 <X size={18} />
               </button>
             </div>
-            <SavedMemories prepare={(text) => { setDraft(text); setShowSettings(false); }} />
+            <SavedMemories hasDraft={!!draft} prepare={(text) => {
+              if (draft) return;
+              setDraft(text);
+              setShowSettings(false);
+              requestAnimationFrame(() => document.getElementById('jv-input')?.focus());
+            }} />
 
             <fieldset>
               <legend>Theme</legend>
