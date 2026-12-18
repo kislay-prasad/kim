@@ -62,3 +62,24 @@ describe('setModels', () => {
     expect(useAppStore.getState().selectedModel).toBe('qwen3.5:4b');
   });
 });
+
+describe('command palette selection', () => {
+  it('updates the preference and closes without contacting a model or claiming it loaded', async () => {
+    const { useAppStore } = await import('./store');
+    const request = vi.fn();
+    vi.stubGlobal('fetch', request);
+    try {
+      useAppStore.getState().setCommandPaletteOpen(true);
+      const before = useAppStore.getState();
+      before.selectPaletteModel('qwen3.5:4b');
+      expect(useAppStore.getState()).toEqual({
+        ...before,
+        selectedModel: 'qwen3.5:4b',
+        commandPaletteOpen: false,
+      });
+      expect(request).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
