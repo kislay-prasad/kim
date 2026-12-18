@@ -9,20 +9,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from ultron.server.ultron_safety import _lock, db, looks_secret
-
-_SMALL = (
-    "zero one two three four five six seven eight nine ten eleven twelve "
-    "thirteen fourteen fifteen sixteen seventeen eighteen nineteen"
-).split()
-_SPOKEN = {name: i for i, name in enumerate(_SMALL)}
-for _value, _name in enumerate(
-    "twenty thirty forty fifty sixty seventy eighty ninety".split(), 2
-):
-    _SPOKEN[_name] = _value * 10
-    for _unit in range(1, 10):
-        _SPOKEN[f"{_name} {_SMALL[_unit]}"] = _value * 10 + _unit
-_SPOKEN["one hundred"] = 100
-
+from ultron.server.voice_numbers import number as _number
 
 _ID = r"(?:number )?([0-9]{1,12}|[a-z]+(?:[ -][a-z]+)?)"
 _CREATE = re.compile(r"(?:add|create|set) (?:a |my )?goal(?: to| called)? (.+)", re.I)
@@ -53,12 +40,6 @@ _DURATION = re.compile(r"i prefer (\d{1,3})[ -]minute focus sessions", re.I)
 HELP = "Try add a goal to study Spanish. Then say set goal 1 next step to read."
 
 
-def _number(text: str) -> int | None:
-    if re.fullmatch(r"[0-9]{1,12}", text):
-        return int(text)
-    return _SPOKEN.get(text.lower().replace("-", " "))
-
-
 def _numbered_update(text: str) -> bool:
     # Reserve numbered edits, including malformed ones, before matching creation.
     start = re.match(r"set (?:a |my )?goal (\S+)", text, re.I)
@@ -68,7 +49,7 @@ def _numbered_update(text: str) -> bool:
     if first in {"called", "to"}:
         return False
     return (
-        first in _SPOKEN
+        _number(first) is not None
         or first in {"number", "minus", "negative"}
         or bool(re.match(r"[+#-]?\d", start[1]))
         or bool(re.search(r" (?:progress|next step|milestone|title)\b", text, re.I))

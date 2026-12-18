@@ -46,6 +46,7 @@ from ultron.server import (
     voice_highlight,
     voice_modes,
     voice_notifications,
+    voice_numbers,
     voice_ollama,
     voice_projects,
     voice_workflows,
@@ -651,6 +652,8 @@ def _approved(
                     "recall",
                     "remember",
                     "revise_memory",
+                    "set_reminder",
+                    "cancel_reminder",
                     "local_projects",
                     "local_goals",
                     "local_files",
@@ -881,16 +884,9 @@ _INSTANT: list[tuple[re.Pattern[str], Any]] = [
 
 
 _REMIND = re.compile(
-    r"remind me in (\d{1,4}|one|two|three|four|five|ten|fifteen|twenty|thirty) "
+    r"remind me in ([0-9]{1,5}|[a-z]+(?:[ -][a-z]+)?) "
     r"(minutes?|hours?) to (.+)",
     re.I,
-)
-_NUMBERS = dict(
-    zip(
-        "one two three four five ten fifteen twenty thirty".split(),
-        (1, 2, 3, 4, 5, 10, 15, 20, 30),
-        strict=True,
-    )
 )
 
 
@@ -986,13 +982,15 @@ def _personal_command(conv: str, text: str) -> str | None:
         name = "cancel_reminder"
     elif match := _REMIND.fullmatch(text):
         amount, unit, task = match.groups()
-        count = int(amount) if amount.isdigit() else _NUMBERS[amount.lower()]
+        count = voice_numbers.number(amount) or 0
         minutes = count * (60 if unit.lower().startswith("hour") else 1)
         if not 1 <= minutes <= 10080 or len(task) > 200:
             return (
                 "Choose one minute to seven days and a reminder up to 200 characters."
             )
         name, args = "set_reminder", {"text": task, "in_minutes": minutes}
+    elif re.match(r"remind me in\b", text, re.I):
+        return "Try remind me in twenty five minutes to stretch."
     elif re.fullmatch(
         r"(?:list|show|read)(?: me)? (?:my )?(?:upcoming )?reminders", text, re.I
     ):

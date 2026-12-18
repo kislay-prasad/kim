@@ -356,3 +356,145 @@ def test_reminder_worker_lives_only_during_server_lifespan(monkeypatch, tmp_path
         assert not workers[-1].is_alive()
     assert len(workers) == 2
     assert workers[0] is not workers[1]
+
+
+@pytest.mark.parametrize(
+    "spoken,hour,minute",
+    [
+        ("nine fifteen AM", 9, 15),
+        ("seven thirty-five p.m.", 19, 35),
+        ("twelve oh five am", 0, 5),
+        ("twelve PM", 12, 0),
+        ("noon", 12, 0),
+        ("midnight", 0, 0),
+        ("18:42", 18, 42),
+    ],
+)
+def test_spoken_recurrence_preview_cancel_and_readback(say, spoken, hour, minute):
+    command = f"Hey Kim, remind me every Friday at {spoken} to check supplies"
+    prompt, pending = say(command)
+    assert pending and f"{hour:02}:{minute:02}" in prompt
+    say("cancel")
+    assert "no upcoming" in say("list reminders")[0]
+    assert say(command)[1]
+    assert "Reminder set" in say("yes")[0]
+    with ultron_safety.db() as con:
+        assert con.execute(
+            "SELECT pattern,hour,minute FROM reminder_schedule"
+        ).fetchall() == [("friday", hour, minute)]
+    assert "all future" in say("cancel reminder number one")[0]
+    say("cancel")
+    assert "every friday" in say("list reminders")[0]
+    assert say("delete reminder one")[1]
+    assert "cancelled" in say("yes")[0]
+    assert "check supplies" not in str(ultron_safety.recent_actions())
+
+
+def test_tomorrow_one_shot_reopens_and_fires_once(say):
+    command = "Remind me tomorrow at four twenty five PM to send a card"
+    expected = (datetime.now() + timedelta(days=1)).replace(
+        hour=16, minute=25, second=0, microsecond=0
+    )
+    prompt, pending = say(command)
+    assert pending and expected.strftime("%d %b %Y 16:25") in prompt
+    say("cancel")
+    assert "no upcoming" in say("list reminders")[0]
+    assert say(command)[1]
+    assert "Reminder set" in say("yes")[0]
+    with ultron_safety.db() as con:
+        assert con.execute("SELECT due FROM reminders").fetchone() == (
+            expected.timestamp(),
+        )
+        assert not con.execute("SELECT * FROM reminder_schedule").fetchall()
+    reminder_schedule.collect_due(expected - timedelta(seconds=1))
+    assert not reminder_schedule.take_notices()
+    reminder_schedule.collect_due(expected)
+    reminder_schedule.collect_due(expected + timedelta(days=1))
+    assert [e["text"] for e in reminder_schedule.take_notices()] == [
+        "Reminder: send a card"
+    ]
+    assert "send a card" not in str(ultron_safety.recent_actions())
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "remind me tomorrow at eight to walk",
+        "remind me today at midnight to run",
+        "remind me tomorrow at nine sixty AM to walk",
+        "remind me tomorrow at nine PM to password: hunter2",
+        "remind me daily at one hundred pm to walk",
+        "remind me every morning at nine AM to walk",
+        "remind me in six hundred hours to read",
+        "remind me in zero minutes to sleep",
+        "cancel reminder one and two",
+    ],
+)
+def test_unsafe_or_ambiguous_spoken_reminder_stays_local(say, text):
+    assert not say(text)[1]
+    with ultron_safety.db() as con:
+        assert not con.execute("SELECT * FROM reminders").fetchall()
+
+
+def test_spoken_interval_and_reminder_mode_change(say, monkeypatch):
+    from ultron.server import voice_modes
+
+    monkeypatch.setattr(voice_modes, "_sessions", {})
+    command = "Remind me in twenty five minutes to stretch"
+    assert say(command)[1]
+    voice_modes.command("reminder-test", "companion mode")
+    assert say("yes")[0] == voice_modes.DENIED
+    voice_modes.clear("reminder-test")
+    assert "no upcoming" in say("list reminders")[0]
+    before = datetime.now()
+    assert say(command)[1]
+    assert "Reminder set" in say("yes")[0]
+    with ultron_safety.db() as con:
+        due = con.execute("SELECT due FROM reminders").fetchone()[0]
+    assert (
+        before + timedelta(minutes=25)
+        <= datetime.fromtimestamp(due)
+        <= datetime.now() + timedelta(minutes=25)
+    )
+    assert say("cancel reminder one")[1]
+    voice_modes.command("reminder-test", "companion mode")
+    assert say("yes")[0] == voice_modes.DENIED
+    voice_modes.clear("reminder-test")
+    assert "stretch" in say("list reminders")[0]
+
+
+def test_relative_reminders_measure_elapsed_time_across_dst(monkeypatch):
+    try:
+        zone = ZoneInfo("America/New_York")
+    except ZoneInfoNotFoundError:
+        pytest.skip("No timezone database")
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return start
+
+        @classmethod
+        def fromtimestamp(cls, stamp, tz=None):
+            return datetime.fromtimestamp(stamp, zone)
+
+    monkeypatch.setattr(assistant_tools, "datetime", Clock)
+    for start in (
+        datetime(2026, 3, 8, 1, 15, tzinfo=zone),
+        datetime(2026, 11, 1, 0, 15, tzinfo=zone),
+    ):
+        due = assistant_tools._parse_when(None, 120)
+        assert due is not None
+        assert due.timestamp() - start.timestamp() == 7200
+
+
+def test_one_shot_refuses_invalid_wall_time(say, monkeypatch):
+    from ultron.server import voice_calendar
+
+    def ambiguous(local):
+        raise ValueError("ambiguous wall time")
+
+    monkeypatch.setattr(voice_calendar, "stamp", ambiguous)
+    response, pending = say("Remind me tomorrow at one thirty AM to stretch")
+    assert "ambiguous" in response and not pending
+    assert "no upcoming" in say("list reminders")[0]

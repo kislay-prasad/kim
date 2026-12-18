@@ -8,23 +8,31 @@ import time
 from datetime import datetime, timedelta
 from typing import Any
 
+from ultron.server import voice_numbers
 from ultron.server.ultron_safety import _lock, db, looks_secret
 
 _DAYS = "monday tuesday wednesday thursday friday saturday sunday".split()
 _REPEAT = re.compile(
     r"remind me (?:every (day|weekday|monday|tuesday|"
     r"wednesday|thursday|friday|saturday|sunday)|"
-    r"(daily|weekdays)) at (\d{1,2})(?::(\d{2}))?\s*([ap]\.?m\.?)? to (.+)",
+    r"(daily|weekdays)) at (.{1,40}?) to (.+)",
     re.I,
 )
+_ONCE = re.compile(r"remind me (today|tomorrow) at (.{1,40}?) to (.+)", re.I)
+_DIGITAL = re.compile(r"([0-9]{1,2})(?::([0-9]{2}))?", re.I)
+_PERIOD = re.compile(r"([ap])\.?m\.?$", re.I)
 _CANCEL = re.compile(
-    r"(?:cancel|remove|delete) (?:my )?reminder(?: number)? (\d{1,15})", re.I
+    r"(?:cancel|remove|delete) (?:my )?reminder(?: number)? "
+    r"([0-9]{1,15}|[a-z]+(?:[ -][a-z]+)?)",
+    re.I,
 )
 EXAMPLE = "Try remind me every Monday at 9 AM to review my goals."
 
 
 def matches(text: str) -> bool:
-    return bool(re.match(r"remind me (?:every|daily|weekdays)\b", text, re.I))
+    return bool(
+        re.match(r"remind me (?:every|daily|weekdays|today|tomorrow)\b", text, re.I)
+    )
 
 
 def next_time(now: datetime, pattern: str, hour: int, minute: int) -> datetime:
@@ -51,21 +59,70 @@ def next_time(now: datetime, pattern: str, hour: int, minute: int) -> datetime:
     raise ValueError("No matching local time")
 
 
-def repeat(text: str) -> str | dict[str, Any]:
-    match = _REPEAT.fullmatch(text)
+def _clock(value: str) -> tuple[int, int] | None:
+    text = value.lower().strip()
+    if text in {"noon", "midnight"}:
+        return (12 if text == "noon" else 0), 0
+    period = _PERIOD.search(text)
+    if period:
+        text = text[: period.start()].rstrip()
+    if digital := _DIGITAL.fullmatch(text):
+        h, m = int(digital[1]), int(digital[2] or 0)
+    else:
+        # Spoken twelve-hour times need an explicit period.
+        if not period:
+            return None
+        hour, _, minute = text.partition(" ")
+        h = voice_numbers.number(hour)
+        m = voice_numbers.number(minute.removeprefix("oh ")) if minute else 0
+        if h is None or m is None or (minute.startswith("oh ") and m > 9):
+            return None
+    if h > 23 or m > 59 or (period and not 1 <= h <= 12):
+        return None
+    if period:
+        h = h % 12 + (12 if period[1] == "p" else 0)
+    return h, m
+
+
+def preview(text: str) -> str | dict[str, Any]:
+    once = _ONCE.fullmatch(text)
+    match = once or _REPEAT.fullmatch(text)
     if not match:
+        if re.match(r"remind me (?:today|tomorrow)\b", text, re.I):
+            return "Try remind me tomorrow at nine AM to review my goals."
         return EXAMPLE
-    day, adverb, hour, minute, period, task = match.groups()
+    clock, task = match.groups()[-2:]
+    parsed = _clock(clock)
+    if not parsed:
+        return "Use a time like nine fifteen AM or 18:30."
+    h, m = parsed
+    if len(task) > 200 or looks_secret(task):
+        return "Use a short reminder without passwords, codes or keys."
+    if once:
+        from ultron.server.voice_calendar import stamp
+
+        now = datetime.now()
+        due = (now + timedelta(days=int(once[1].lower() == "tomorrow"))).replace(
+            hour=h, minute=m, second=0, microsecond=0, fold=0
+        )
+        try:
+            timestamp = stamp(due)
+        except ValueError:
+            return "That time is missing or ambiguous locally. Choose another time."
+        if timestamp <= now.timestamp():
+            return "That time has passed. Choose a future time."
+        return {
+            "confirm": (
+                f"On {due:%d %b %Y %H:%M} local time, remind you once to {task}? "
+                "Say yes or cancel."
+            ),
+            "action": "set_reminder",
+            "args": {"text": task, "due": timestamp},
+        }
+    day, adverb = match.groups()[:2]
     pattern = (
         day.lower() if day else ("day" if adverb.lower() == "daily" else "weekday")
     )
-    h, m = int(hour), int(minute or 0)
-    if h > 23 or m > 59 or (period and not 1 <= h <= 12):
-        return EXAMPLE
-    if period:
-        h = h % 12 + (12 if period[0].lower() == "p" else 0)
-    if len(task) > 200 or looks_secret(task):
-        return "Use a short reminder without passwords, codes or keys."
     due = next_time(datetime.now(), pattern, h, m)
     return {
         "confirm": (
@@ -81,7 +138,9 @@ def cancel_preview(text: str) -> str | dict[str, Any]:
     match = _CANCEL.fullmatch(text)
     if not match:
         return "Say list reminders, then cancel reminder followed by its number."
-    number = int(match[1])
+    number = int(match[1]) if match[1].isdigit() else voice_numbers.number(match[1])
+    if not number:
+        return "Choose one reminder number from the list."
     with _lock, db() as con:
         row = con.execute(
             "SELECT r.text,r.due,s.pattern FROM reminders r "

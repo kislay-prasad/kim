@@ -199,8 +199,11 @@ def pop_events() -> list[dict[str, Any]]:
 def _parse_when(at: str | None, in_minutes: Any) -> datetime | None:
     if in_minutes not in (None, ""):
         try:
-            return datetime.now() + timedelta(minutes=float(in_minutes))
-        except (TypeError, ValueError):
+            # Relative requests measure elapsed time, even across a DST change.
+            return datetime.fromtimestamp(
+                datetime.now().timestamp() + float(in_minutes) * 60
+            )
+        except (TypeError, ValueError, OverflowError, OSError):
             return None
     raw = str(at or "").strip().replace("T", " ")
     for fmt in ("%Y-%m-%d %H:%M", "%Y-%m-%d %H:%M:%S", "%H:%M"):
@@ -431,7 +434,7 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
 
     if name == "set_reminder":
         if reminder_schedule.matches(said):
-            return reminder_schedule.repeat(said)
+            return reminder_schedule.preview(said)
         text = str(args.get("text", "")).strip()[:200]
         if not _asked(
             said, r"\b(remind|reminder|alarm|wake me|alert me|yaad dila|notify me)\b"
