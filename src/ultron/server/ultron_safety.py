@@ -117,6 +117,19 @@ def db() -> sqlite3.Connection:
         """
         CREATE TABLE IF NOT EXISTS actions (ts REAL, channel TEXT, tool TEXT, args TEXT, result TEXT);
         CREATE TABLE IF NOT EXISTS memory (id INTEGER PRIMARY KEY, fact TEXT UNIQUE, ts REAL);
+        CREATE TABLE IF NOT EXISTS memory_source (
+            memory_id INTEGER PRIMARY KEY, created_at REAL, updated_at REAL NOT NULL,
+            source TEXT NOT NULL CHECK(source IN ('approved_save','approved_edit'))
+        );
+        CREATE TRIGGER IF NOT EXISTS clear_memory_source AFTER DELETE ON memory
+        BEGIN
+            DELETE FROM memory_source WHERE memory_id=OLD.id;
+        END;
+        CREATE TRIGGER IF NOT EXISTS invalidate_memory_source AFTER UPDATE OF fact ON memory
+        WHEN NEW.ts IS OLD.ts AND NEW.fact IS NOT OLD.fact
+        BEGIN
+            DELETE FROM memory_source WHERE memory_id=OLD.id;
+        END;
         CREATE TABLE IF NOT EXISTS reminders (id INTEGER PRIMARY KEY, due REAL, text TEXT, done INTEGER DEFAULT 0);
         CREATE TABLE IF NOT EXISTS reminder_schedule (
             reminder INTEGER PRIMARY KEY, pattern TEXT NOT NULL, hour INTEGER, minute INTEGER

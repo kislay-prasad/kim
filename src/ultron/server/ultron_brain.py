@@ -31,6 +31,7 @@ from ultron.server import (
     app_tracker,
     goal_briefing,
     inbox_summary,
+    memory_review,
     private_screen,
     reminder_schedule,
     saved_workspaces,
@@ -647,6 +648,9 @@ def _approved(
                     "sentinel_mode",
                     "startup_apps",
                     "read_screen",
+                    "recall",
+                    "remember",
+                    "revise_memory",
                     "local_projects",
                     "local_goals",
                     "local_files",
@@ -728,6 +732,7 @@ def _approved(
                 "check_email",
                 "startup_apps",
                 "remember",
+                "recall",
                 "set_reminder",
                 "cancel_reminder",
                 "revise_memory",
@@ -998,6 +1003,8 @@ def _personal_command(conv: str, text: str) -> str | None:
         if len(match[1]) > 300:
             return "Please shorten that memory to 300 characters."
         name, args = "remember", {"fact": match[1]}
+    elif memory_review.requested(text):
+        name = "recall"
     elif re.fullmatch(r"what do you remember(?: about me)?", text, re.I):
         name = "recall"
     elif re.fullmatch(
@@ -1020,6 +1027,8 @@ def _personal_command(conv: str, text: str) -> str | None:
     result = _run_tool(conv, name, args, text)
     if conv in _DRAFTS:
         return _announce(_DRAFTS[conv])
+    if name == "recall" and memory_review.requested(text):
+        return result
     if name in {
         "sentinel_mode",
         "check_email",
