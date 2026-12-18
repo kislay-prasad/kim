@@ -1032,6 +1032,15 @@ async def transcribe_speech(request: Request, local_only: bool = False):
             language=language or None,
         )
     except Exception as exc:
+        if local_only:
+            if isinstance(exc, (ImportError, FileNotFoundError)):
+                raise HTTPException(
+                    status_code=503,
+                    detail="Local Whisper unavailable. Check the model cache.",
+                ) from None
+            raise HTTPException(
+                status_code=500, detail="Local speech transcription failed."
+            ) from None
         logger.exception("Speech transcription failed")
         raise HTTPException(
             status_code=500,
