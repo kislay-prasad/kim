@@ -164,6 +164,103 @@ def test_comparison_reports_limits_and_normalization(home):
     assert not say("compare files 1 and 2")[1]
 
 
+def _word(path, body):
+    import zipfile
+
+    ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(
+            "word/document.xml",
+            f'<w:document xmlns:w="{ns}"><w:body>{body}</w:body></w:document>',
+        )
+
+
+def test_word_comparison_uses_approved_body_only(home, monkeypatch):
+    say, file, start = home
+    title = "<w:p><w:r><w:t>Agreement</w:t></w:r></w:p>"
+    for price in (20, 30):
+        _word(
+            file.with_name(f"draft{price}.docx"),
+            title + "<w:p><w:r><w:t>Cost </w:t></w:r>"
+            f"<w:r><w:rPr><w:b/></w:rPr><w:t>{price}</w:t></w:r></w:p>",
+        )
+    say("find docx files in Documents")
+    command = "Hey Kim, compare file one with file two."
+    with monkeypatch.context() as patch:
+        patch.setattr(voice_files, "_checked_bytes", lambda *_: pytest.fail("early"))
+        text, pending = say(command)
+        assert pending and "Word body" in text and "draft20.docx" in text
+        say("cancel")
+    assert say(command)[1]
+    text, pending = say("yes")
+    assert not pending and "Word body only" in text
+    assert "Cost 20" in text and "Cost 30" in text and "line 2" in text
+    assert "Agreement" not in text and "Cost" not in str(ultron_safety.recent_actions())
+    start.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "<w:tbl/>",
+        "<w:p><w:del/></w:p>",
+        "<w:p><w:r><w:rPr><w:vanish/></w:rPr></w:r></w:p>",
+        "<w:p><w:r><w:t>password: </w:t></w:r><w:r><w:t>hunter2</w:t></w:r></w:p>",
+        "<w:p><w:hyperlink/></w:p>",
+        "<w:p/>" * 500,
+        "<w:p><w:r><w:t>" + "x" * 65537 + "</w:t></w:r></w:p>",
+        "<w:p><w:r><w:t>" + "z" * 524289 + "</w:t></w:r></w:p>",
+        "<malformed",
+    ],
+    ids=[
+        "table",
+        "revision",
+        "hidden",
+        "sensitive",
+        "link",
+        "lines",
+        "text",
+        "xml",
+        "bad",
+    ],
+)
+def test_word_refuses_unsupported_or_sensitive_content(home, extra):
+    say, file, _ = home
+    body = "<w:p><w:r><w:t>Valid</w:t></w:r></w:p>"
+    _word(file.with_name("first.docx"), body)
+    _word(file.with_name("second.docx"), body + extra)
+    say("find docx files in Documents")
+    assert say("compare files 1 and 2")[1]
+    assert "Cannot compare" in say("yes")[0]
+
+
+@pytest.mark.parametrize("position", [1, 2])
+def test_word_rechecks_both_files_and_never_claims_full_document_equality(
+    home, position, monkeypatch
+):
+    say, file, _ = home
+    body = "<w:p><w:r><w:t>Price</w:t></w:r></w:p>"
+    second = file.with_name("second.docx")
+    _word(file.with_name("first.docx"), body)
+    _word(second, body)
+    say("find docx files in Documents")
+    assert say("compare files 1 and 2")[1]
+    assert "Other content was not compared" in say("yes")[0]
+    assert say("compare files 1 and 2")[1]
+    selected = voice_files.lookup("files", position)
+    assert selected is not None
+    selected.path.write_bytes(b"invalid")
+    with monkeypatch.context() as patch:
+        patch.setattr(voice_files, "_checked_bytes", lambda *_: pytest.fail("stale"))
+        assert "changed" in say("yes")[0]
+    say("find docx files in Documents")
+    assert say("compare files 1 and 2")[1]
+    assert "Cannot compare" in say("yes")[0]
+    second.write_bytes(b"x" * (2 * 1024**2 + 1))
+    say("find docx files in Documents")
+    assert not say("compare files 1 and 2")[1]
+
+
 @pytest.fixture
 def batch(home, monkeypatch):
     say, file, _ = home

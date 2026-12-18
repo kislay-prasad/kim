@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from ultron.server import word_comparison
 from ultron.server.ultron_safety import looks_secret
 
 _HOME = Path.home()
@@ -189,15 +190,22 @@ def _compare_preview(session: str, match: re.Match[str]) -> str | dict[str, Any]
     first, second = (lookup(session, _number(label)) for label in match.groups())
     if not first or not second or first == second:
         return "Choose two different files from the latest search."
+    word = all(f.path.suffix.casefold() == ".docx" for f in (first, second))
+    scope = ""
+    if word:
+        scope = "Only Word body text. Headers, notes and formatting are excluded. "
     for entry in (first, second):
-        if (
+        if word:
+            if entry.version[2] > word_comparison.MAX_ARCHIVE:
+                return "Choose two simple Word documents up to 2 MiB each."
+        elif (
             entry.path.suffix.casefold() not in {".txt", ".md"}
             or entry.version[2] > 65536
         ):
-            return "Choose UTF-8 text or Markdown files up to 64 KiB each."
+            return "Choose text or Markdown up to 64 KiB each, or two DOCX files."
     return {
         "confirm": (
-            f"Read {first.label} and {second.label} locally and read changes aloud? "
+            f"{scope}Read {first.label} and {second.label} locally and speak changes? "
             "Say yes or cancel."
         ),
         "action": "local_files",
@@ -205,20 +213,41 @@ def _compare_preview(session: str, match: re.Match[str]) -> str | dict[str, Any]
     }
 
 
-def _checked_text(entry: File) -> bytes:
+def _checked_bytes(entry: File, limit: int) -> bytes:
     if inspect_file(entry.path) != entry:
         raise ValueError
     with entry.path.open("rb") as stream:
-        raw = stream.read(65537)
-    if len(raw) > 65536 or inspect_file(entry.path) != entry:
+        raw = stream.read(limit + 1)
+    if len(raw) > limit or inspect_file(entry.path) != entry:
         raise ValueError
+    return raw
+
+
+def _checked_text(entry: File) -> bytes:
+    raw = _checked_bytes(entry, 65536)
     text = raw.decode("utf-8-sig")
-    lines = text.splitlines()
+    _validate_lines(text, text.splitlines())
+    return raw
+
+
+def _validate_lines(text: str, lines: list[str]) -> None:
     if len(lines) > 500 or any(not c.isprintable() and c not in "\t\r\n" for c in text):
         raise ValueError
     if looks_secret(text) or any(looks_secret(line) for line in lines):
         raise ValueError
-    return raw
+
+
+def _comparison_lines(entry: File) -> list[str]:
+    if entry.path.suffix.casefold() != ".docx":
+        return _read_lines(entry)
+    lines = word_comparison.paragraphs(
+        _checked_bytes(entry, word_comparison.MAX_ARCHIVE)
+    )
+    text = "\n".join(lines)
+    if len(text.encode("utf-8")) > 65536:
+        raise ValueError
+    _validate_lines(text, lines)
+    return lines
 
 
 def _read_lines(entry: File) -> list[str]:
@@ -226,9 +255,24 @@ def _read_lines(entry: File) -> list[str]:
 
 
 def _compare(first: File, second: File) -> str:
+    def current() -> bool:
+        return inspect_file(first.path) == first and inspect_file(second.path) == second
+
+    stale = "A file changed. Please search again."
+    if not current():
+        return stale
     try:
-        before, after = _read_lines(first), _read_lines(second)
+        before, after = _comparison_lines(first), _comparison_lines(second)
+        if not current():
+            return stale
     except (OSError, ValueError):
+        if not current():
+            return stale
+        if first.path.suffix.casefold() == ".docx":
+            return (
+                "Cannot compare these Word files safely. Use simple text paragraphs "
+                "without revisions or tables, up to 500 paragraphs and 64 KiB of text."
+            )
         return "Cannot compare changed or unsafe text. Check format and 500-line limit."
     edits = [
         edit
@@ -237,11 +281,16 @@ def _compare(first: File, second: File) -> str:
         ).get_opcodes()
         if edit[0] != "equal"
     ]
+    word = first.path.suffix.casefold() == ".docx"
     if not edits:
+        if word:
+            return "Word body paragraphs match. Other content was not compared."
         return (
             "The text lines match. Line endings and a leading UTF-8 marker are ignored."
         )
     parts = [f"Changed sections: {len(edits)}."]
+    if word:
+        parts.append("Word body only. Each line is a paragraph.")
     for _, start, end, new_start, new_end in edits:
         detail = []
         if end > start:
