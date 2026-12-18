@@ -1,0 +1,90 @@
+"""Synthetic speech output tests and a silent Windows COM activation check."""
+
+import sys
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+
+from ultron import ultron_desktop as desktop
+
+
+@pytest.fixture
+def speaker(monkeypatch):
+    voice = Mock()
+    voice.WaitUntilDone.return_value = True
+    factory = Mock(return_value=voice)
+    client = SimpleNamespace(CreateObject=factory)
+    monkeypatch.setitem(sys.modules, "comtypes", SimpleNamespace(client=client))
+    monkeypatch.setitem(sys.modules, "comtypes.client", client)
+    monkeypatch.setattr(desktop.threading.Thread, "start", lambda _: None)
+    monkeypatch.setattr(desktop.time, "sleep", lambda _: None)
+    notify = Mock()
+    return desktop.Mouth({}, notify), factory, voice, notify
+
+
+@pytest.mark.parametrize("text", ["வணக்கம் நண்பரே", "नमस्ते दोस्तों", "Hello there"])
+def test_unicode_speech_and_echo_filter(speaker, text):
+    mouth, _, voice, _ = speaker
+    mouth.say("…?!")
+    mouth.say(text)
+    assert mouth.q.get_nowait() == (0, text) and mouth.q.empty()
+    mouth._deliver(text, 0)
+    voice.Speak.assert_called_once_with(text, 17)
+    assert desktop.is_echo(text, [text])
+    assert not desktop.is_echo("stop", [text])
+
+
+def test_local_activation_recovers_before_first_utterance(speaker):
+    mouth, factory, voice, notify = speaker
+    factory.side_effect = [OSError("startup"), voice]
+    mouth._deliver("<tag>words</tag>", 0)
+    assert factory.call_count == 2
+    voice.Speak.assert_called_once_with("<tag>words</tag>", 17)
+    notify.assert_not_called()
+
+
+def test_stop_during_activation_prevents_late_audio(speaker, monkeypatch):
+    mouth, factory, voice, notify = speaker
+    factory.side_effect = [OSError(), voice]
+    monkeypatch.setattr(desktop.time, "sleep", lambda _: setattr(mouth, "gen", 1))
+    mouth._deliver("discard", 0)
+    factory.assert_called_once()
+    voice.Speak.assert_not_called()
+    notify.assert_not_called()
+
+
+def test_failure_does_not_repeat_text_or_log_it_and_next_turn_recovers(speaker, caplog):
+    mouth, factory, voice, notify = speaker
+    voice.WaitUntilDone.side_effect = OSError("private transcript")
+    mouth._deliver("private transcript", 0)
+    voice.Speak.assert_called_once_with("private transcript", 17)
+    assert mouth._sapi is None
+    assert "private" not in caplog.text
+    notify.assert_called_once_with()
+    factory.side_effect = OSError("private")
+    mouth._deliver("another", 0)
+    notify.assert_called_once_with()
+    factory.side_effect = None
+    voice.WaitUntilDone.side_effect = None
+    mouth._deliver("new turn", 0)
+    assert voice.Speak.call_count == 2
+    assert not mouth._failed
+
+
+def test_failure_notice_has_no_transcript():
+    app = desktop.UltronApp.__new__(desktop.UltronApp)
+    app.icon = Mock()
+    app.done = False
+    app._speech_failed()
+    app.icon.notify.assert_called_once()
+    assert "Verify any requested action" in app.icon.notify.call_args.args[0]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows SAPI only")
+def test_windows_speech_activation_without_playback():
+    import comtypes.client
+
+    voice = comtypes.client.CreateObject("SAPI.SpVoice")
+    inventory = voice.GetVoices()
+    assert inventory.Count >= 0
