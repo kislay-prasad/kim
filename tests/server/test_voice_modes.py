@@ -78,3 +78,122 @@ def test_non_windows_still_loads_local_tools(monkeypatch):
     names = {tool["function"]["name"] for tool in brain._tools()}
     assert "desktop_click" not in names
     assert "set_reminder" in names
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "recall",
+        "list_reminders",
+        "morning_brief",
+        "system_status",
+        "startup_apps",
+        "read_clipboard",
+        "local_connectivity",
+        "local_files",
+        "unknown_tool",
+    ],
+)
+@pytest.mark.parametrize("structured", [True, False])
+def test_model_cannot_invoke_private_or_undeclared_tools(
+    say, monkeypatch, name, structured
+):
+    raw = Mock(return_value="private-data")
+    monkeypatch.setattr(brain, "_run_tool_raw", raw)
+    monkeypatch.setattr(brain, "_prefetch", lambda *_: None)
+
+    def chat(messages, tools):
+        if messages[-1]["role"] == "tool":
+            assert "private-data" not in str(messages)
+            assert "unavailable" in messages[-1]["content"]
+            yield "Unavailable."
+            return {"content": "Unavailable."}
+        if not structured:
+            return {"content": f"<function={name}></function>"}
+        return {
+            "tool_calls": [
+                {"id": "fake", "function": {"name": name, "arguments": "{}"}}
+            ]
+        }
+
+    monkeypatch.setattr(voice_gemini, "stream", chat)
+    assert say("please help", local=False) == ("Unavailable.", False)
+    raw.assert_not_called()
+
+
+def test_gemini_declarations_exclude_private_reads(say, monkeypatch):
+    def chat(messages, tools):
+        offered = {tool["function"]["name"] for tool in tools}
+        assert "set_reminder" in offered
+        assert not offered.intersection(
+            {
+                "recall",
+                "list_reminders",
+                "system_status",
+                "startup_apps",
+                "morning_brief",
+            }
+        )
+        yield "Ready."
+        return {"content": "Ready."}
+
+    monkeypatch.setattr(voice_gemini, "stream", chat)
+    assert say("please help", local=False) == ("Ready.", False)
+
+
+def test_cloud_selection_keeps_direct_personal_reads_local(say, monkeypatch):
+    def fail(*args, **kwargs):
+        pytest.fail("Private request reached the model")
+
+    monkeypatch.setattr(voice_gemini, "stream", fail)
+    assert say("Remember that I like tea", local=False)[1]
+    assert "Remembered" in say("yes", local=False)[0]
+    assert "like tea" in say("what do you remember?", local=False)[0]
+    assert "no upcoming" in say("list reminders", local=False)[0]
+
+
+def test_startup_entries_are_local_and_require_fresh_consent(say, monkeypatch):
+    from ultron.server import pc_control, ultron_safety
+
+    entries = Mock(
+        return_value=[
+            {"name": "PrivateApp", "enabled": True},
+            {"name": "<unsafe>", "enabled": False},
+        ]
+    )
+    monkeypatch.setattr(pc_control, "_startup_entries", entries)
+    monkeypatch.setattr(voice_gemini, "stream", lambda *_: pytest.fail("cloud"))
+    assert say("List my startup apps", local=False)[1]
+    say("cancel")
+    entries.assert_not_called()
+    assert say("Show startup apps", local=False)[1]
+    answer, pending = say("yes", local=False)
+    assert not pending
+    assert "PrivateApp, enabled" in answer and "Hidden name, disabled" in answer
+    assert "PrivateApp" not in str(ultron_safety.recent_actions())
+    entries.assert_called_once_with()
+
+
+def test_model_may_request_approved_reminder_but_cannot_skip_preview(say, monkeypatch):
+    monkeypatch.setattr(brain, "_prefetch", lambda *_: None)
+
+    def chat(messages, tools):
+        assert any(t["function"]["name"] == "set_reminder" for t in tools)
+        return {
+            "tool_calls": [
+                {
+                    "id": "preview",
+                    "function": {
+                        "name": "set_reminder",
+                        "arguments": '{"text":"stretch","in_minutes":10}',
+                    },
+                }
+            ]
+        }
+        yield
+
+    monkeypatch.setattr(voice_gemini, "stream", chat)
+    answer, pending = say("Please help schedule a reminder for stretching", local=False)
+    assert pending and "stretch" in answer
+    assert not say("cancel")[1]
+    assert "no upcoming" in say("list reminders")[0]

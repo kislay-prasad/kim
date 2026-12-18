@@ -320,7 +320,14 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         }
 
     if name == "startup_apps":
-        return {"startup_apps": _startup_entries()}
+        return {
+            "confirm": (
+                "Read the Windows startup list and speak up to five app names? "
+                "Others may hear them. Say yes or cancel."
+            ),
+            "action": "startup_apps",
+            "args": {},
+        }
 
     if name == "set_startup_app":
         target = str(args.get("name", "")).strip().lower()
@@ -345,6 +352,27 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
 
 def execute(action: str, args: dict[str, Any]) -> str:
     """Run a user-approved action prepared by run()."""
+    if action == "startup_apps":
+        from ultron.server.ultron_safety import looks_secret
+
+        entries = _startup_entries()
+        if not entries:
+            return "No startup entries were visible in the Windows Run keys."
+        labels = []
+        for entry in entries[:5]:
+            name = entry["name"]
+            if (
+                not name
+                or len(name) > 60
+                or not name.isprintable()
+                or any(ch in name for ch in "<>/\\")
+                or looks_secret(name)
+            ):
+                name = "Hidden name"
+            state = "enabled" if entry["enabled"] else "disabled"
+            labels.append(f"{name}, {state}")
+        return f"Windows Run entries found: {len(entries)}. " + ". ".join(labels)
+
     if action == "open_app":
         return windows_apps.launch(args, _ALIASES)
 

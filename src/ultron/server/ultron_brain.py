@@ -1,6 +1,6 @@
 """Assistant: local Ollama or explicit Gemini with Gmail tools, for local voice sessions.
 
-The model may request approved inbox counts and draft mail. It can never send: a draft is
+The model can draft mail. Inbox counts stay local. It can never send: a draft is
 held per conversation, and plain code sends it only when the user's very next
 message explicitly says to send. Anything else discards
 it. Credentials come from GMAIL_ADDRESS / GMAIL_APP_PASSWORD (loaded from
@@ -17,6 +17,7 @@ import smtplib
 import threading
 import time
 import uuid
+from contextvars import ContextVar
 from datetime import datetime
 from email.message import EmailMessage
 from typing import Any
@@ -357,9 +358,9 @@ def web_search(query: str) -> list[dict[str, str]]:
 
 
 _GUARD_INTRO = (
-    "You have tools for live data (get_weather, web_search), Gmail (check_email, draft_email) and "
-    "PC control (open_app, open_website, system_status, close_app, "
-    "clean_temp_files, startup_apps, set_startup_app), and Ultron's own browser (browser_open, browser_read, "
+    "You have tools for live data (get_weather, web_search), email drafts (draft_email) and "
+    "PC control (open_app, open_website, close_app, "
+    "clean_temp_files, set_startup_app), and Ultron's own browser (browser_open, browser_read, "
     "browser_click, browser_type, browser_key, browser_devtools) for clicking and typing on websites. "
 )
 _GUARD_DESKTOP = (
@@ -367,8 +368,8 @@ _GUARD_DESKTOP = (
     "(real mouse), desktop_type and desktop_keys (real keyboard). "
 )
 _GUARD_CORE_TOOLS = (
-    "You also have memory (remember, recall, forget), reminders (set_reminder, list_reminders, cancel_reminder), "
-    "Google Calendar (calendar_events, add_calendar_event), morning_brief, "
+    "You also have memory (remember, forget), reminders (set_reminder, cancel_reminder), "
+    "Google Calendar (calendar_events, add_calendar_event), "
     "media_control, set_brightness, lock_pc and power. "
 )
 _GUARD_BUGBOUNTY = (
@@ -443,8 +444,23 @@ def _modules() -> tuple[Any, ...]:
     return tuple(modules)
 
 
+# These results contain personal data that redacting credentials cannot protect.
+# Direct voice commands still go through _run_tool and the normal mode checks.
+_LOCAL_READS = frozenset(
+    {"recall", "list_reminders", "morning_brief", "system_status", "startup_apps"}
+)
+
+
+# Scope the model's declared capabilities to one synchronous dispatch. Do not
+# leave the context set while yielding events or waiting on a model stream.
+_MODEL_ALLOWED: ContextVar[frozenset[str] | None] = ContextVar(
+    "voice_model_allowed", default=None
+)
+
+
 def _tools() -> list[dict[str, Any]]:
-    return TOOLS + [t for m in _modules() for t in m.TOOLS]
+    tools = TOOLS + [t for m in _modules() for t in m.TOOLS]
+    return [t for t in tools if t["function"]["name"] not in _LOCAL_READS]
 
 
 def persona(text: str) -> str:
@@ -474,13 +490,19 @@ def _chat_stream(messages: list[dict[str, Any]], mode: voice_modes.Mode | None =
 
 def _run_tool(conv: str, name: str, args: dict[str, Any], said: str = "") -> str:
     """Run a tool; the result is redacted (secrets, OTPs, cards) before the cloud sees it, and logged."""
+    if not isinstance(name, str):
+        return "This tool is unavailable to the model."
     if not voice_modes.allows(conv, name):
         return voice_modes.DENIED
+    allowed = _MODEL_ALLOWED.get()
+    if allowed is not None and (name not in allowed or name in _LOCAL_READS):
+        return "This tool is unavailable to the model."
     result = _run_tool_raw(conv, name, args, said)
     result = redact(result)
     try:
         if name in {
             "system_status",
+            "startup_apps",
             "check_email",
             "draft_email",
             "remember",
@@ -623,6 +645,7 @@ def _approved(
             try:
                 if draft["action"] in {
                     "sentinel_mode",
+                    "startup_apps",
                     "read_screen",
                     "local_projects",
                     "local_files",
@@ -702,6 +725,7 @@ def _approved(
                 result = "I could not complete that action. Check its status before retrying."
             if draft["action"] in {
                 "check_email",
+                "startup_apps",
                 "remember",
                 "set_reminder",
                 "cancel_reminder",
@@ -879,6 +903,8 @@ def _personal_command(conv: str, text: str) -> str | None:
         name = "sentinel_mode"
         disable = (choice[1] or "").lower() in {"disable", "hide", "turn off"}
         args = {"on": (choice[2].lower() != "orb") != disable}
+    elif re.fullmatch(r"(?:list|show|read) (?:my )?start[ -]?up apps", text, re.I):
+        name = "startup_apps"
     elif voice_diagnostics.dns_requested(text) or re.fullmatch(
         r"(?:check|diagnose) (?:my )?(?:internet|wi[ -]?fi|network)(?: connection)?"
         r"|(?:am i online|why is (?:my |the )?(?:internet|wi[ -]?fi) (?:slow|down|not working))",
@@ -1370,6 +1396,11 @@ def _turn(
     ):  # bounded tool rounds (the model often does one click per round)
         if cancelled.is_set():
             return
+        allowed = frozenset(
+            tool["function"]["name"]
+            for tool in _tools()
+            if not mode or tool["function"]["name"] in mode.tools
+        )
         gen = _chat_stream(convo, mode) if mode else _chat_stream(convo)
         buf, live, muted = "", False, False
         while True:
@@ -1438,7 +1469,11 @@ def _turn(
             yield {"type": "tool", "name": fn.get("name", ""), "phase": "start"}
             if cancelled.is_set():
                 return
-            result = _run_tool(conv, fn.get("name", ""), args, last)
+            scope = _MODEL_ALLOWED.set(allowed)
+            try:
+                result = _run_tool(conv, fn.get("name", ""), args, last)
+            finally:
+                _MODEL_ALLOWED.reset(scope)
             yield {"type": "tool", "name": fn.get("name", ""), "phase": "end"}
             logger.debug("Assistant tool finished: %s", fn.get("name"))
             if conv in _DRAFTS:
