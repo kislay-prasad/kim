@@ -208,6 +208,7 @@ jobs:
         run: >-
           uv run --locked --extra dev --extra server --extra desktop pytest -q
           tests/speech/test_faster_whisper.py tests/server/test_speech_routes.py
+          tests/speech/test_local_audio_policy.py tests/speech/test_elevenlabs_error_propagation.py
 
   rust:
     runs-on: ubuntu-latest

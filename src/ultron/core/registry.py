@@ -143,7 +143,17 @@ class SkillRegistry(RegistryBase[Any]):
 
 
 class SpeechRegistry(RegistryBase[Any]):
-    """Registry for speech backend implementations."""
+    """Keep legacy registrations inspectable, but only resolve local Whisper."""
+
+    @classmethod
+    def get(cls, key: str) -> Any:
+        if key != "faster-whisper":
+            raise KeyError("KIM only supports local Whisper recognition.")
+        from ultron.speech.faster_whisper import FasterWhisperBackend
+
+        if super().get(key) is not FasterWhisperBackend:
+            raise KeyError("Unexpected speech recognition implementation.")
+        return FasterWhisperBackend
 
 
 class CompressionRegistry(RegistryBase[Any]):
@@ -151,7 +161,17 @@ class CompressionRegistry(RegistryBase[Any]):
 
 
 class TTSRegistry(RegistryBase[Any]):
-    """Registry for text-to-speech backend implementations."""
+    """Apply the same local policy to CLI, server and tool synthesis."""
+
+    @classmethod
+    def get(cls, key: str) -> Any:
+        if key != "kokoro":
+            raise KeyError("KIM only supports local Kokoro synthesis.")
+        from ultron.speech.kokoro_tts import KokoroTTSBackend
+
+        if super().get(key) is not KokoroTTSBackend:
+            raise KeyError("Unexpected speech synthesis implementation.")
+        return KokoroTTSBackend
 
 
 class ConnectorRegistry(RegistryBase[Any]):

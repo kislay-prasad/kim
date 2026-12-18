@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import os
 from typing import TYPE_CHECKING, Optional
 
 if TYPE_CHECKING:
     from ultron.core.config import UltronConfig
     from ultron.speech._stubs import SpeechBackend
 
-# Priority order: local first, then cloud
+# Legacy discovery order. The KIM registry rejects nonlocal implementations.
 DISCOVERY_ORDER = [
     "faster-whisper",
     "openai",
@@ -30,24 +29,11 @@ def _create_backend(
     try:
         backend_cls = SpeechRegistry.get(key)
 
-        if key == "faster-whisper":
-            return backend_cls(
-                model_size=config.speech.model,
-                device=config.speech.device,
-                compute_type=config.speech.compute_type,
-            )
-        elif key == "openai":
-            api_key = os.environ.get("OPENAI_API_KEY", "")
-            if not api_key:
-                return None
-            return backend_cls(api_key=api_key)
-        elif key == "deepgram":
-            api_key = os.environ.get("DEEPGRAM_API_KEY", "")
-            if not api_key:
-                return None
-            return backend_cls(api_key=api_key)
-        else:
-            return backend_cls()
+        return backend_cls(
+            model_size=config.speech.model,
+            device=config.speech.device,
+            compute_type=config.speech.compute_type,
+        )
     except Exception:
         return None
 

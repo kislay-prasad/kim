@@ -41,9 +41,8 @@ class TextToSpeechTool(BaseTool):
                     },
                     "backend": {
                         "type": "string",
-                        "description": (
-                            "TTS backend (cartesia, elevenlabs, kokoro, openai_tts)."
-                        ),
+                        "description": "Local speech synthesis backend.",
+                        "enum": ["kokoro"],
                     },
                     "output_dir": {
                         "type": "string",
@@ -78,9 +77,7 @@ class TextToSpeechTool(BaseTool):
                     voice_id = getattr(speech, "voice_id", "") or ""
             except Exception:
                 pass
-        backend_key = backend_key or "cartesia"
-        _ALIASES = {"openai": "openai_tts"}
-        backend_key = _ALIASES.get(backend_key, backend_key)
+        backend_key = backend_key or "kokoro"
         output_dir = params.get("output_dir", "")
         # Read speed without a falsy default so "the caller did not set speed"
         # stays distinct from a real value. Note 0 is a legitimate value and
@@ -95,14 +92,15 @@ class TextToSpeechTool(BaseTool):
                 success=False,
             )
 
-        if not TTSRegistry.contains(backend_key):
+        try:
+            backend_cls = TTSRegistry.get(backend_key)
+        except (KeyError, TypeError):
             return ToolResult(
                 tool_name="text_to_speech",
-                content=f"TTS backend '{backend_key}' not available.",
+                content="Local speech synthesis unavailable. Choose Kokoro.",
                 success=False,
             )
 
-        backend_cls = TTSRegistry.get(backend_key)
         backend = backend_cls()
 
         # Only forward parameters the caller (or config) actually set. Passing
