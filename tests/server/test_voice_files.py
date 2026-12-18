@@ -1353,3 +1353,91 @@ def test_low_memory_blocks_approved_local_research(home, monkeypatch):
     text, pending = say("yes")
     assert "RAM" in text and not pending
     client.assert_not_called()
+
+
+def _table(*rows):
+    grid = "<w:tblGrid><w:gridCol/><w:gridCol/></w:tblGrid>"
+    content = "".join(
+        "<w:tr>"
+        + "".join(
+            f"<w:tc><w:tcPr/><w:p><w:r><w:t>{value}</w:t></w:r></w:p></w:tc>"
+            for value in row
+        )
+        + "</w:tr>"
+        for row in rows
+    )
+    return f"<w:tbl><w:tblPr/>{grid}{content}</w:tbl>"
+
+
+def test_contract_table_voice_diff(home, monkeypatch):
+    say, file, start = home
+    for version, price in enumerate(("USD 250", "USD 350")):
+        _word(
+            file.with_name(f"v{version}.docx"),
+            _table(("Term", "Value"), ("Rate", price), ("Due", "1 May")),
+        )
+    say("find docx files in Documents")
+    first = voice_files.lookup("files", 1)
+    assert first is not None
+    order = "one and two" if first.path.name == "v0.docx" else "two and one"
+    command = "Hey Kim, compare files " + order
+    with monkeypatch.context() as patch:
+        patch.setattr(voice_files, "_checked_bytes", lambda *_: pytest.fail("early"))
+        prompt, pending = say(command)
+        assert pending and "table" in prompt
+        say("cancel")
+    assert say(command)[1]
+    result, pending = say("yes")
+    assert not pending and "Changed sections: 1." in result
+    assert "Original table 1 row 2 column 2: USD 250" in result
+    assert "New table 1 row 2 column 2: USD 350" in result
+    assert "1 May" not in result and "USD" not in str(ultron_safety.recent_actions())
+    start.assert_not_called()
+
+
+def test_empty_cell_and_table_boundaries_are_significant(home):
+    say, file, _ = home
+    body = _table(("A", "B"))
+    for other in (
+        body,
+        body + _table(("", "")),
+        "<w:p><w:r><w:t>A</w:t></w:r></w:p><w:p><w:r><w:t>B</w:t></w:r></w:p>",
+    ):
+        _word(file.with_name("a.docx"), body)
+        _word(file.with_name("b.docx"), other)
+        say("find docx files in Documents")
+        assert say("compare files one and two")[1]
+        text = say("yes")[0]
+        if other == body:
+            assert "Other content was not compared" in text
+        else:
+            assert "Changed sections" in text and "table" in text
+
+
+@pytest.mark.parametrize(
+    "table",
+    [
+        _table(("Rate",)),
+        _table(("Rate", "10")).replace("<w:tcPr/>", "<w:tcPr><w:t>55</w:t></w:tcPr>"),
+        _table(("Rate", "10")).replace("</w:tc>", "90</w:tc>"),
+        _table(("Rate", "10")).replace("<w:tcPr/>", "<w:tcPr><w:gridSpan/></w:tcPr>"),
+        _table(("Rate", "10")).replace("<w:tcPr/>", "<w:tcPr><w:vMerge/></w:tcPr>"),
+        _table(("Rate", "10")).replace(
+            "<w:tblPr/>", "<w:tblPr><w:tblPrChange/></w:tblPr>"
+        ),
+        _table(("Rate", "10")).replace("<w:tcPr/>", "<w:tcPr><w:cellDel/></w:tcPr>"),
+        _table(("Rate", "10")).replace("<w:tcPr/>", "<w:p/>"),
+        _table(("Rate", "10")).replace("<w:tcPr/>", _table(("a", "b"))),
+        _table(("Rate", "10")).replace("<w:r>", "<w:r><w:rPr><w:vanish/></w:rPr>"),
+        _table(("Rate", "password: hunter2")),
+        _table(("password:", "hunter2")),
+        _table(*[("a", "b")] * 251),
+    ],
+)
+def test_reject_ambiguous_or_sensitive_tables(home, table):
+    say, file, _ = home
+    _word(file.with_name("a.docx"), _table(("Rate", "15")))
+    _word(file.with_name("b.docx"), table)
+    say("find docx files in Documents")
+    assert say("compare files one and two")[1]
+    assert "Cannot compare" in say("yes")[0]
