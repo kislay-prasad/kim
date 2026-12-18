@@ -147,13 +147,13 @@ jobs:
         run: >-
           uv run --locked --extra dev --extra server --extra desktop pytest -q
           tests/server/test_windows_app_voice.py tests/server/test_voice_sessions.py
+          tests/server/test_tray_mic.py
           tests/server/test_offline_voice_commands.py tests/server/test_voice_modes.py
           tests/server/test_voice_providers.py tests/server/test_speech_routes.py
           tests/server/test_memory_review.py tests/server/test_goal_briefing.py
           tests/server/test_recurring_reminders.py tests/test_voice_id.py
           tests/server/test_voice_files.py tests/server/test_voice_projects.py
           tests/server/test_activity_recall.py
-          tests/server/test_tray_mic.py
           tests/server/test_voice_stop.py tests/server/test_voice_diagnostics.py
           tests/server/test_private_screen.py tests/server/test_ollama_voice_stream.py
 
