@@ -39,11 +39,15 @@ def device_request(text: str) -> str | None:
 
 
 _CREATE = re.compile(r"(?:add|create|start) (?:a )?project (?:called )?(.+)", re.I)
-_LIST = re.compile(r"(?:list|show|read)(?: me)? (?:my )?projects", re.I)
+_LIST = re.compile(
+    r"(?:list|show|read)(?: me)? (?:my )?projects(?: page (\d{1,6}))?", re.I
+)
+_PAGE_SIZE = 8
 _ITEM = re.compile(r"(show|read|delete) project (\d{1,12})", re.I)
+_FIELD = r"(objective|decision|milestone|deadline|blocker|task)"
+_CLEAR = re.compile(r"clear project (\d{1,12}) " + _FIELD, re.I)
 _UPDATE = re.compile(
-    r"(?:set|update) project (\d{1,12}) "
-    r"(objective|decision|milestone|deadline|blocker|task) (?:to )?(.+)",
+    r"(?:set|update) project (\d{1,12}) " + _FIELD + r" (?:to )?(.+)",
     re.I,
 )
 _HELP = "Try create project Atlas, then set project 1 objective to finish the design."
@@ -52,9 +56,10 @@ _HELP = "Try create project Atlas, then set project 1 objective to finish the de
 def matches(text: str) -> bool:
     return bool(
         _PREVIEW.fullmatch(text)
-        or _LIST.fullmatch(text)
+        or re.match(r"(?:list|show|read)(?: me)? (?:my )?projects\b", text, re.I)
         or re.match(
-            r"(?:(?:add|create|start|show|read|delete|set|update) (?:a )?)?project\b",
+            r"(?:(?:add|create|start|show|read|delete|set|update|clear) "
+            r"(?:a )?)?project\b",
             text,
             re.I,
         )
@@ -80,11 +85,23 @@ def _preview(question: str, **args: Any) -> dict[str, Any]:
 
 
 def prepare(text: str) -> str | dict[str, Any]:
-    if _LIST.fullmatch(text):
-        projects = snapshots()
-        if not projects:
-            return "You have no saved projects."
-        return ". ".join(f"Project {p['id']}, {p['name']}" for p in projects[:8])
+    if listing := _LIST.fullmatch(text):
+        page = max(1, int(listing[1] or 1))
+        with _lock, db() as con:
+            rows = con.execute(
+                "SELECT id,name FROM projects ORDER BY id DESC LIMIT ? OFFSET ?",
+                (_PAGE_SIZE + 1, (page - 1) * _PAGE_SIZE),
+            ).fetchall()
+        if not rows:
+            return (
+                "You have no saved projects."
+                if page == 1
+                else "No projects on this page."
+            )
+        lines = [f"Project {number}, {name}" for number, name in rows[:_PAGE_SIZE]]
+        if len(rows) > _PAGE_SIZE:
+            lines.append(f"Say list projects page {page + 1}")
+        return ". ".join(lines)
     if len(text) > 240 or looks_secret(text):
         return "Keep project entries short and leave out passwords, codes and keys."
     if create := _CREATE.fullmatch(text):
@@ -108,7 +125,7 @@ def prepare(text: str) -> str | dict[str, Any]:
             handoff=True,
         )
     item = _ITEM.fullmatch(text)
-    update = _UPDATE.fullmatch(text)
+    update = _UPDATE.fullmatch(text) or _CLEAR.fullmatch(text)
     if not item and not update:
         return _HELP
     number = int(item[2] if item else update[1])
@@ -130,7 +147,20 @@ def prepare(text: str) -> str | dict[str, Any]:
                 delete=True,
             )
         return ". ".join([title, *(f"{k.title()}, {v}" for k, v in details.items())])
-    field, value = update[2].lower(), update[3].strip()
+    field = update[2].lower()
+    if update.re is _CLEAR:
+        if field not in details:
+            return f"Project {number} has no saved {field}."
+        old = details.pop(field)
+        return _preview(
+            f"{title}. Clear the {field}, {old}?",
+            number=number,
+            revision=revision,
+            details=details,
+        )
+    value = update[3].strip()
+    if not value or value.lower() == "to":
+        return f"Provide a new {field} or say clear project {number} {field}."
     if field == "deadline":
         try:
             value = date.fromisoformat(value).isoformat()

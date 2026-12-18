@@ -1140,7 +1140,7 @@ export function UltronPage() {
         }} />
       )}
       {showProjects && (
-        <VoiceProjects close={() => setShowProjects(false)} prepare={(command) => {
+        <VoiceProjects hasDraft={!!draft} close={() => setShowProjects(false)} prepare={(command) => {
           setDraft(command);
           setShowProjects(false);
           requestAnimationFrame(() => document.getElementById('jv-input')?.focus());
@@ -1402,6 +1402,8 @@ const CSS = `
 .jv-guide input{color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px;font-size:16px}
 .jv-guide button:disabled{opacity:.55;cursor:default}
 .jv-project{display:grid;gap:6px;overflow-wrap:anywhere}
+.jv-project-field{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
+.jv-project button:disabled{opacity:.55;cursor:default}
 .jv-project h3{margin:0 0 4px;font-size:17px}
 .jv-project button{padding:10px 12px;background:#0a1a22;color:var(--text);border:1px solid var(--line);border-radius:10px;text-align:left;cursor:pointer;white-space:normal;overflow-wrap:anywhere}
 .jv-project button:hover,.jv-project button:focus-visible{border-color:var(--acc)}

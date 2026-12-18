@@ -143,3 +143,54 @@ def test_handoff_rechecks_mode_before_speaking(say, monkeypatch):
     voice_modes.command("projects", "companion mode")
     assert say("yes") == (voice_modes.DENIED, False)
     assert say("preview handoff for project 1") == (voice_modes.DENIED, False)
+
+
+def test_voice_lists_reach_older_projects_without_disclosing_other_pages(say):
+    for n in range(10):
+        assert say(f"create project Atlas {n}")[1]
+        say("yes")
+    first, pending = say("list my projects")
+    assert not pending and "Atlas 9" in first and "Atlas 1" not in first
+    assert "page 2" in first
+    second, pending = say("Hey Kim, list projects page 2.")
+    assert not pending and "Atlas 0" in second and "Atlas 1" in second
+    assert "Atlas 9" not in second and "page 3" not in second
+    assert "No projects" in say("show my projects page 3")[0]
+    assert "Atlas" not in str(ultron_safety.recent_actions())
+
+
+def test_clear_project_field_preserves_other_details_and_rechecks_revision(say):
+    for cmd in (
+        "create project Atlas",
+        "set project 1 blocker to waiting for parts",
+        "set project 1 task to build prototype",
+    ):
+        assert say(cmd)[1]
+        say("yes")
+    prompt, pending = say("Hey Kim, clear project 1 blocker.")
+    assert pending and "waiting for parts" in prompt and "Atlas" in prompt
+    assert "build prototype" not in prompt
+    say("cancel")
+    assert "waiting for parts" in say("read project 1")[0]
+    assert say("clear project 1 blocker")[1]
+    assert say("set project 1 blocker to waiting for budget", "other")[1]
+    say("yes", "other")
+    assert "changed" in say("yes")[0]
+    assert "waiting for budget" in say("read project 1")[0]
+    assert say("clear project 1 blocker")[1]
+    assert "updated" in say("confirm")[0]
+    assert voice_projects.snapshots()[0]["details"] == {"task": "build prototype"}
+    assert not say("clear project 1 blocker")[1]
+    assert "waiting for budget" not in str(ultron_safety.recent_actions())
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["set project 1 task to", "clear project 1", "clear project 1 task and deadline"],
+)
+def test_incomplete_project_edits_are_local_and_never_mutate(say, command):
+    say("create project Atlas")
+    say("yes")
+    answer, pending = say(command)
+    assert answer and not pending
+    assert voice_projects.snapshots()[0]["details"] == {}

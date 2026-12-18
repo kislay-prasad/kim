@@ -6,7 +6,7 @@ import { voiceFetch } from '../lib/localVoice';
 type Project = { id: number; name: string; details: Record<string, string> };
 const fields = ['objective', 'decision', 'milestone', 'deadline', 'blocker', 'task'];
 
-export function VoiceProjects({ close, prepare }: { close: () => void; prepare: (command: string) => void }) {
+export function VoiceProjects({ close, prepare, hasDraft }: { hasDraft: boolean; close: () => void; prepare: (command: string) => void }) {
   const [items, setItems] = useState<Project[]>([]);
   const [status, setStatus] = useState('Reading local projects…');
   useEffect(() => {
@@ -34,18 +34,25 @@ export function VoiceProjects({ close, prepare }: { close: () => void; prepare: 
           <button className="jv-icon" onClick={close} aria-label="Close projects" autoFocus><X size={18} /></button>
         </div>
         <p className="jv-hint">Choose a field to prepare a command. Complete it in the chat box, then review the change before confirming.</p>
-        <button className="jv-reset" onClick={() => prepare('Create project ')}>New project</button>
+        {hasDraft && <p role="status">Your draft is saved. Clear the chat input before preparing a project change.</p>}
+        <button className="jv-reset" disabled={hasDraft} onClick={() => prepare('Create project ')}>New project</button>
         <span role="status">{status}</span>
         {items.map(({ id, name, details }) => (
           <article className="jv-project" key={id}>
             <h3>#{id} · {name}</h3>
             {fields.map((field) => (
-              <button key={field} onClick={() => prepare(`Set project ${id} ${field} to ${details[field] ?? ''}`)}>
-                <small>{field}</small>
-                <span>{details[field] ?? (field === 'deadline' ? 'Add date · YYYY-MM-DD' : 'Add ' + field)}</span>
-              </button>
+              <div key={field} className="jv-project-field">
+                <button disabled={hasDraft} onClick={() => prepare(`Set project ${id} ${field} to ${details[field] ?? ''}`)}>
+                  <small>{field}</small>
+                  <span>{details[field] ?? (field === 'deadline' ? 'Add date · YYYY-MM-DD' : 'Add ' + field)}</span>
+                </button>
+                {details[field] && (
+                  <button disabled={hasDraft} aria-label={`Review clearing ${field} for ${name}`}
+                    onClick={() => prepare(`Clear project ${id} ${field}`)}>Clear</button>
+                )}
+              </div>
             ))}
-            <button onClick={() => prepare(`Delete project ${id}`)}>Review deletion</button>
+            <button disabled={hasDraft} onClick={() => prepare(`Delete project ${id}`)}>Review deletion</button>
           </article>
         ))}
       </aside>
