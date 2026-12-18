@@ -26,24 +26,30 @@ _READ = re.compile(
 _TRANSLATE = re.compile(
     r"translate (?:the text on )?(?:my |the )?screen (?:to|into) (english|tamil)", re.I
 )
+_WINDOW = r"(?:this|(?:my |the )?(?:active|current)) window"
+_WINDOW_READ = re.compile(r"(?:describe|what(?:'?s| is) in) " + _WINDOW, re.I)
+_WINDOW_TRANSLATE = re.compile(
+    r"translate (?:the text (?:in|on) )?" + _WINDOW + r" (?:to|into) (english|tamil)",
+    re.I,
+)
 _REGION = re.compile(
     r"translate (?:the text (?:in|on) )?(?:the )?(left|right|top|bottom) half "
     r"of (?:my |the |this )?(?:active |current )?window (?:to|into) (english|tamil)",
     re.I,
 )
 _PROMPTS = {
-    "describe": "Briefly describe the visible screen in English.",
-    "english": "Translate visible text into English, keeping the reading order.",
-    "tamil": "Translate visible text into Tamil, keeping the reading order.",
+    "describe": "Briefly describe the {target} in English.",
+    "english": "Translate the {target} into English in reading order.",
+    "tamil": "Translate the {target} into Tamil in reading order.",
 }
 
 
 def mode(text: str) -> str | None:
-    if _READ.fullmatch(text):
+    if _READ.fullmatch(text) or _WINDOW_READ.fullmatch(text):
         return "describe"
     if match := _REGION.fullmatch(text):
         return match[2].lower()
-    if match := _TRANSLATE.fullmatch(text):
+    if match := _TRANSLATE.fullmatch(text) or _WINDOW_TRANSLATE.fullmatch(text):
         return match[1].lower()
     return None
 
@@ -59,16 +65,29 @@ def preview(text: str) -> str | dict[str, Any]:
     )
     args: dict[str, Any] = {"task": task, "model": VISION_MODEL, "service": LOCAL_URL}
     confirm = f"Capture the primary screen once and {purpose} locally? "
-    if match := _REGION.fullmatch(text):
+    args["scope"] = "screen"
+    region = _REGION.fullmatch(text)
+    if region or _WINDOW_READ.fullmatch(text) or _WINDOW_TRANSLATE.fullmatch(text):
         try:
-            args["window"] = voice_highlight._active()
+            window = voice_highlight._active()
+            if not all(window):
+                raise OSError
+            args["window"] = window
         except (AttributeError, OSError):
             return "I can't identify the active window. No capture requested."
-        side = args["side"] = match[1].lower()
-        confirm = (
-            f"Capture the active window once and translate its {side} half into "
-            f"{task.title()}? Only that half goes to local Ollama. Stay here. "
-        )
+        if region:
+            args["scope"] = "region"
+            side = args["side"] = region[1].lower()
+            confirm = (
+                f"Capture the active window once and translate its {side} half into "
+                f"{task.title()}? Only that half goes to local Ollama. Stay here. "
+            )
+        else:
+            args["scope"] = "window"
+            confirm = (
+                f"Capture the entire active window once and {purpose} with "
+                "local Ollama? Keep that window active. "
+            )
     return {
         "confirm": confirm + "Hide private information first. Say yes or cancel.",
         "action": "read_screen",
@@ -83,7 +102,9 @@ def _image() -> str:
         return _encode(img)
 
 
-def _half(window: tuple[int, int], side: str, stop: threading.Event) -> str:
+def _window_image(
+    window: tuple[int, int], side: str | None, stop: threading.Event
+) -> str:
     from PIL import ImageGrab
 
     if not window[0] or voice_highlight._active() != window or stop.is_set():
@@ -95,6 +116,8 @@ def _half(window: tuple[int, int], side: str, stop: threading.Event) -> str:
         w, h = img.size
         if min(w, h) < 2:
             raise ValueError
+        if side is None:
+            return _encode(img)
         # Omit the centre line for odd dimensions. Crop before any resampling.
         box = {
             "left": (0, 0, w // 2, h),
@@ -125,6 +148,17 @@ def execute(args: dict[str, Any]) -> str:
         or "cloud" in VISION_MODEL.casefold()
     ):
         return "Vision settings changed. Ask me again."
+    scope = args.get("scope")
+    if not (
+        (scope == "screen" and "window" not in args and "side" not in args)
+        or (scope == "window" and "window" in args and "side" not in args)
+        or (
+            scope == "region"
+            and "window" in args
+            and args.get("side") in ("left", "right", "top", "bottom")
+        )
+    ):
+        return "Capture scope unavailable. Ask again."
     try:
         with (
             voice_ollama.reserve_model(),
@@ -145,13 +179,19 @@ def execute(args: dict[str, Any]) -> str:
                 return "I couldn't verify a local vision model. No screen was captured."
             if stop.is_set():
                 return "Stopped before capture."
-            prompt = _PROMPTS[args["task"]]
-            if "side" in args or "window" in args:
+            target = {
+                "screen": "visible screen",
+                "window": "active window",
+                "region": "selected window region",
+            }[scope]
+            prompt = _PROMPTS[args["task"]].format(target=target)
+            if scope != "screen":
                 try:
-                    image = _half(args["window"], args["side"], stop)
+                    image = _window_image(args["window"], args.get("side"), stop)
                 except (AttributeError, OSError, TypeError, ValueError, KeyError):
                     return "Window changed or capture unavailable. Ask again."
-                prompt += " Preserve line breaks and group related labels together."
+                if args["task"] != "describe":
+                    prompt += " Preserve line breaks and group related labels together."
             else:
                 image = _image()
             if stop.is_set():
