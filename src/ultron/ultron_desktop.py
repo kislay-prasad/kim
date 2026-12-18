@@ -21,6 +21,7 @@ import threading
 import time
 import uuid
 import webbrowser
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 
 import httpx
@@ -346,6 +347,32 @@ def _persona(text: str) -> str:
     return text
 
 
+def _tray_parts(chunks: Iterable[str]) -> Iterator[str | dict]:
+    """Keep server status frames out of speech even across HTTP boundaries."""
+    partial = ""
+    for chunk in chunks:
+        data = partial + chunk
+        partial = ""
+        while data:
+            text, mark, frame = data.partition("\x1e")
+            if text:
+                yield text
+            if not mark:
+                break
+            line, end, data = frame.partition("\n")
+            if len(line) > 4096:
+                raise ValueError("Oversized voice status")
+            if not end:
+                partial = mark + line
+                break
+            status = json.loads(line)
+            if not isinstance(status, dict):
+                raise ValueError("Invalid voice status")
+            yield status
+    if partial:
+        raise ValueError("Incomplete voice status")
+
+
 class Brain:
     SYSTEM = (
         "You are KIM, the user's personal AI assistant. Never claim success without evidence. "
@@ -381,42 +408,57 @@ class Brain:
     def ask(self, text: str, on_text=None) -> str:
         session = self.conversation_id
         history = self.history
-        history.append({"role": "user", "content": text})
+        user = {"role": "user", "content": text}
         messages = [
             {"role": "system", "content": self.SYSTEM},
-            *history[-21:],
+            *history[-20:],
+            user,
         ]
         gen = self.mouth.gen
         full = pending = ""
+        complete = excluded = False
         try:
             with httpx.stream(
                 "POST",
                 f"{API}/v1/ultron/reply/stream",
                 timeout=180,
+                trust_env=False,
+                follow_redirects=False,
                 json={
                     "conversation_id": session,
                     "messages": messages,
                     "local_only": True,
+                    "events": True,
                 },
             ) as r:
                 r.raise_for_status()
-                for delta in r.iter_text():
-                    if gen != self.mouth.gen:  # interrupted
-                        break
+                for delta in _tray_parts(r.iter_text()):
+                    if gen != self.mouth.gen or session != self.conversation_id:
+                        return full
+                    if complete:
+                        excluded = True
+                    if isinstance(delta, dict):
+                        if delta == {"type": "chat_complete"}:
+                            complete = True
+                        else:
+                            excluded = True
+                        continue
                     full += delta
                     pending += delta
                     while m := re.match(r"^([\s\S]*?[.!?…।])(\s+)", pending):
                         self.mouth.say(_persona(m.group(1)))
                         pending = pending[m.end() :]
         except Exception as exc:
-            log.warning("Brain request failed: %s", exc)
-            full = full or "Sorry sir, I can't reach my brain right now."
-            pending = pending or full
-        if gen == self.mouth.gen:
+            excluded = True
+            log.warning("Brain request failed: %s", type(exc).__name__)
+            pending = "I couldn't finish the reply. Check the local service."
+            full = full or pending
+        if gen == self.mouth.gen and session == self.conversation_id:
             self.mouth.say(_persona(pending))
-        # History goes back to the cloud, so it keeps "my creator" (no name).
-        history.append({"role": "assistant", "content": full.strip()})
-        del history[:-20]
+            # Only a complete, tool-free local chat may inform the next turn.
+            if complete and not excluded and full.strip():
+                history.extend([user, {"role": "assistant", "content": full.strip()}])
+                del history[:-20]
         return full
 
 
