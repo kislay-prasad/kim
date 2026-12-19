@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import secrets
+import sqlite3
 import time
 from datetime import datetime, timedelta
 from typing import Any
@@ -57,6 +58,76 @@ def next_time(now: datetime, pattern: str, hour: int, minute: int) -> datetime:
     raise ValueError("No matching local time")
 
 
+def _once(
+    day: str, h: int, m: int, task: str, *, goal: tuple[int, int] | None = None
+) -> str | dict[str, Any]:
+    from ultron.server.voice_calendar import stamp
+
+    now = datetime.now()
+    due = (now + timedelta(days=int(day.lower() == "tomorrow"))).replace(
+        hour=h, minute=m, second=0, microsecond=0, fold=0
+    )
+    try:
+        timestamp = stamp(due)
+    except ValueError:
+        return "That time is missing or ambiguous locally. Choose another time."
+    if timestamp <= now.timestamp():
+        return "That time has passed. Choose a future time."
+    args: dict[str, Any] = {"text": task, "due": timestamp}
+    when = f"{due:%d %b %Y %H:%M} local time"
+    if goal is None:
+        question = f"On {when}, remind you once to {task}?"
+    else:
+        args["goal"] = goal
+        question = (
+            f"Save a one-time reminder for {when}? {task}. "
+            "This copy stays even if you change or delete the goal."
+        )
+    return {
+        "confirm": question + " Say yes or cancel.",
+        "action": "set_reminder",
+        "args": args,
+    }
+
+
+_GOAL_PREFIX = r"remind me about (?:the |my )?next step"
+_GOAL = re.compile(
+    _GOAL_PREFIX + r" (?:for|of) (?:my )?goal (?:number )?(.{1,32}?) "
+    r"(today|tomorrow) at (.{1,40})",
+    re.I,
+)
+
+
+def goal_requested(text: str) -> bool:
+    return bool(re.match(_GOAL_PREFIX + r"\b", text, re.I))
+
+
+def goal_step(con: sqlite3.Connection, number: int) -> tuple[int, str] | None:
+    row = con.execute(
+        "SELECT revision,next_step FROM goals WHERE id=? AND progress<100", (number,)
+    ).fetchone()
+    if not row or not row[1] or not row[1].strip():
+        return None
+    task = f"Goal {number}, {row[1]}"
+    if len(task) > 200 or looks_secret(task):
+        return None
+    return row[0], task
+
+
+def goal_preview(text: str) -> str | dict[str, Any]:
+    match = _GOAL.fullmatch(text)
+    number = voice_numbers.number(match[1]) if match else None
+    clock = voice_numbers.clock(match[3]) if match else None
+    if not match or not number or not clock:
+        return "Try remind me about the next step for goal one tomorrow at nine AM."
+    with _lock, db() as con:
+        current = goal_step(con, number)
+    if not current:
+        return "Choose an active goal with a short, non-sensitive next step."
+    revision, task = current
+    return _once(match[2], *clock, task, goal=(number, revision))
+
+
 def preview(text: str) -> str | dict[str, Any]:
     once = _ONCE.fullmatch(text)
     match = once or _REPEAT.fullmatch(text)
@@ -72,26 +143,7 @@ def preview(text: str) -> str | dict[str, Any]:
     if len(task) > 200 or looks_secret(task):
         return "Use a short reminder without passwords, codes or keys."
     if once:
-        from ultron.server.voice_calendar import stamp
-
-        now = datetime.now()
-        due = (now + timedelta(days=int(once[1].lower() == "tomorrow"))).replace(
-            hour=h, minute=m, second=0, microsecond=0, fold=0
-        )
-        try:
-            timestamp = stamp(due)
-        except ValueError:
-            return "That time is missing or ambiguous locally. Choose another time."
-        if timestamp <= now.timestamp():
-            return "That time has passed. Choose a future time."
-        return {
-            "confirm": (
-                f"On {due:%d %b %Y %H:%M} local time, remind you once to {task}? "
-                "Say yes or cancel."
-            ),
-            "action": "set_reminder",
-            "args": {"text": task, "due": timestamp},
-        }
+        return _once(once[1], h, m, task)
     day, adverb = match.groups()[:2]
     pattern = (
         day.lower() if day else ("day" if adverb.lower() == "daily" else "weekday")
