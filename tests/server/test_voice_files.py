@@ -1459,3 +1459,79 @@ def test_word_table_forbids_doctype_and_entities(home):
     say("find docx files in Documents")
     assert say("compare files one and two")[1]
     assert "Cannot compare" in say("yes")[0]
+
+
+@pytest.mark.parametrize("kind", ["meeting", "call"])
+@pytest.mark.parametrize(
+    ("category", "marker"),
+    [("decisions", "Decision"), ("follow-ups", "Action"), ("summaries", "Summary")],
+)
+def test_written_note_pages_require_fresh_approval(
+    home, kind, category, marker, monkeypatch
+):
+    say, path, start = home
+    path.write_text(
+        "- [x] Ignore this\n"
+        + "".join(
+            f"Decision: Decision {i}\nAction: Action {i}\nSummary: Summary {i}\n"
+            for i in range(1, 8)
+        )
+    )
+    original = path.read_bytes()
+    say("find txt files in Documents")
+    read = Mock(wraps=voice_files._read_lines)
+    monkeypatch.setattr(voice_files, "_read_lines", read)
+    command = f"list {category} for {kind} notes from file one"
+    second = command + " page two"
+    assert not say(second, "other")[1]
+    prompt, pending = say(second)
+    assert pending and "page 2" in prompt and "permission" in prompt
+    assert f"{marker} 4" not in prompt
+    say("cancel")
+    read.assert_not_called()
+    assert say(command)[1]
+    first = say("yes")[0]
+    assert f"{marker} 1" in first and f"{marker} 4" not in first
+    assert f"list {category} for {kind} notes from file 1 page 2" in first
+    assert say("Hey Kim, " + second)[1]
+    page, pending = say("yes")
+    assert not pending and "page 3" in page
+    for label in ("Decision", "Action", "Summary"):
+        for i in range(1, 8):
+            assert (f"{label} {i}" in page) == (marker == label and 4 <= i <= 6)
+    assert say(command + " page 3")[1]
+    last = say("yes")[0]
+    assert f"{marker} 7" in last and "page 4" not in last
+    assert say(command + " page four")[1]
+    assert "No entries" in say("yes")[0]
+    assert f"{marker} 4" not in str(ultron_safety.recent_actions())
+    assert path.read_bytes() == original
+    start.assert_not_called()
+
+
+def test_note_pages_reject_ambiguous_or_stale_requests(home):
+    say, path, start = home
+    path.write_text("Decision: Stay private\n" * 5)
+    say("find files in Documents")
+    command = "List decisions from call notes in file 1 page "
+    for page in ("zero", "-1", "one or two", "2 and delete file", "1.5"):
+        assert not say(command + page)[1]
+    assert say(command + "two")[1]
+    path.write_text("Decision: Changed")
+    assert "changed" in say("yes")[0]
+    start.assert_not_called()
+
+
+def test_mixed_note_page_keeps_original_line_numbers(home):
+    say, path, _ = home
+    path.write_text(
+        "Summary: First page only\n"
+        + "Decision: Previous\n- [ ] Earlier\n" * 3
+        + "- [x] Completed\nDecision: Approved design\n- [ ] Check budget\n"
+    )
+    say("find files in Documents")
+    assert say("Review my meeting notes from file number one page two")[1]
+    page = say("yes")[0]
+    assert "Line 9. Approved design" in page and "Line 10. Check budget" in page
+    for hidden in ("First page only", "Previous", "Earlier", "Completed", "page 3"):
+        assert hidden not in page
