@@ -1,0 +1,660 @@
+# KIM feature register
+
+[Progress, test runs and priorities](progress-report.md) · [Integrated snapshot](https://github.com/kislay-prasad/kim/commit/fdc211c7adae8280df4e375af5d8f2b1c978f075)
+
+The numbered titles, tiers and acceptance criteria come from the original product register. Each entry assesses the full scope. The final line gives the target to verify on physical hardware. No device pass is recorded here.
+
+Sources and representative test files are pinned to the audited revision. PR links give development history. Closed, unmerged PRs are labeled explicitly. Test counts cover only the named examples in the local run. Python names omit the common `test_` prefix. Parameter cases count separately. Spoken-command fixtures usually inject recognized text and bypass the microphone.
+
+<a id="f01"></a>
+
+### F01 · Screen awareness
+
+**Partial** · Core · Ask about anything on screen and get help with the current task.
+
+- **Implemented scope** — A spoken description request previews a local vision capture of the screen or foreground window and rechecks the target.
+- **Sources** — [`src/ultron/server/private_screen.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/private_screen.py), [`src/ultron/server/voice_ollama.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/voice_ollama.py)
+- **Related PRs** — [#23](https://github.com/kislay-prasad/kim/pull/23), [#75](https://github.com/kislay-prasad/kim/pull/75), [#105](https://github.com/kislay-prasad/kim/pull/105)
+- **Automated evidence** — Synthetic capture checks scope and cancellation. It does not measure the answer.
+  - [`tests/server/test_private_screen.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_private_screen.py) · `one_local_capture_after_approval` (3 passed), `describe_window_never_widens_scope` (4 passed), `stop_during_foreground_check_prevents_window_grab` (1 passed)
+- **Missing functionality** — A single description lacks accessible control text, task context and a general question about a selected element.
+- **Remaining engineering** — Combine UI Automation text with the approved region, isolate untrusted screen instructions and benchmark five applications with warm timings.
+- **Windows 11 device · Unverified** — KIM correctly answers what is on screen in five common apps within 10 seconds warm, and no screenshot leaves the PC without permission.
+
+<a id="f02"></a>
+
+### F02 · Live visual guidance (Teach Me Mode)
+
+**Partial** · Advanced · KIM shows step by step how to do something in an app, highlighting where to click.
+
+- **Implemented scope** — KIM can outline one uniquely named visible control after approval.
+- **Sources** — [`src/ultron/server/voice_highlight.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/voice_highlight.py), [`src/ultron/server/private_screen.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/private_screen.py)
+- **Related PRs** — [#35](https://github.com/kislay-prasad/kim/pull/35), [#106](https://github.com/kislay-prasad/kim/pull/106)
+- **Automated evidence** — Fixture control trees cover ambiguity and target changes. Native DPI restoration skipped here.
+  - [`tests/server/test_private_screen.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_private_screen.py) · `highlight_requires_one_visible_exact_match` (1 passed), `highlight_revalidates_after_walk` (4 passed), `outline_physical_pixels_and_context_cleanup` (4 passed), `native_windows_outline_dpi_restores_caller_without_drawing` (1 skipped)
+- **Missing functionality** — There is no multi-step walkthrough that knows when a step succeeded or a window changed.
+- **Remaining engineering** — Build a step runner with per-step target checks, back and stop controls, and separate approval for consequential actions. Exercise five Settings and Office flows at mixed scaling.
+- **Windows 11 device · Unverified** — KIM guides a first-time user through five set tasks with correct highlights.
+
+<a id="f03"></a>
+
+### F03 · Natural voice conversations
+
+**Partial** · Core · Wake word, hotkey, speech recognition, natural speech, barge-in and multi-turn context.
+
+- **Implemented scope** — Wake handling, a hotkey, local speech, direct Gemini and Ollama streams, tool-free chat history, cancellation and session-bound approvals exist.
+- **Sources** — [`src/ultron/server/ultron_brain.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/ultron_brain.py), [`src/ultron/server/voice_ollama.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/voice_ollama.py), [`src/ultron/server/voice_gemini.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/voice_gemini.py), [`src/ultron/ultron_desktop.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/ultron_desktop.py), [`frontend/src/pages/UltronPage.tsx`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/frontend/src/pages/UltronPage.tsx), [`frontend/src/lib/voiceShortcut.ts`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/frontend/src/lib/voiceShortcut.ts)
+- **Related PRs** — [#8](https://github.com/kislay-prasad/kim/pull/8), [#12](https://github.com/kislay-prasad/kim/pull/12), [#16](https://github.com/kislay-prasad/kim/pull/16), [#20](https://github.com/kislay-prasad/kim/pull/20), [#21](https://github.com/kislay-prasad/kim/pull/21), [#82](https://github.com/kislay-prasad/kim/pull/82), [#86](https://github.com/kislay-prasad/kim/pull/86), [#99](https://github.com/kislay-prasad/kim/pull/99), [#118](https://github.com/kislay-prasad/kim/pull/118), [#125](https://github.com/kislay-prasad/kim/pull/125)
+- **Automated evidence** — Synthetic turns test retention, stopping, input loss and provider failure. Frontend shortcut tests simulate event registration.
+  - [`tests/server/test_voice_sessions.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_voice_sessions.py) · `tray_retains_at_most_ten_pairs_until_reset` (1 passed), `tray_drops_late_data_after_completion_frame` (4 passed)
+  - [`tests/server/test_voice_stop.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_voice_stop.py) · `stop_discards_pending_approval_and_profile` (1 passed)
+  - [`tests/server/test_voice_providers.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_voice_providers.py) · `gemini_failure_never_switches_models` (2 passed)
+  - [`tests/server/test_tray_mic.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_tray_mic.py) · `lost_input_pauses_and_cancels_instead_of_using_default` (5 passed)
+  - [`frontend/src/lib/voiceShortcut.test.ts`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/frontend/src/lib/voiceShortcut.test.ts) · 2 passed
+- **Missing functionality** — A ten-pair buffer does not establish conversation continuity. The tray and window have separate state. Seamless resumption after an interrupted approval and the latency budget are unproven.
+- **Remaining engineering** — Unify turn ownership and cancellation, preserve safe context across view changes and verify barge-in during generation, playback and pending actions. Measure first audio on both approved paths.
+- **Windows 11 device · Unverified** — first spoken word within about 1.5 seconds of the end of the request on Gemini, barge-in stops speech and pending actions, and a ten-turn conversation keeps context.
+
+<a id="f04"></a>
+
+### F04 · Human-like avatar
+
+**Partial** · Experimental · A face that lip-syncs, shows expressions and reacts to state.
+
+- **Implemented scope** — An original SVG face reacts to state and samples local playback to choose mouth shapes.
+- **Sources** — [`frontend/src/components/KimFace.tsx`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/frontend/src/components/KimFace.tsx), [`frontend/src/lib/avatarPose.ts`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/frontend/src/lib/avatarPose.ts), [`frontend/src/pages/UltronPage.tsx`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/frontend/src/pages/UltronPage.tsx)
+- **Related PRs** — [#50](https://github.com/kislay-prasad/kim/pull/50), [#51](https://github.com/kislay-prasad/kim/pull/51) (closed, unmerged)
+- **Automated evidence** — Synthetic tones exercise four poses, silence and interruption. Appearance changes require approval.
+  - [`frontend/src/lib/avatarPose.test.tsx`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/frontend/src/lib/avatarPose.test.tsx) · 4 passed
+  - [`tests/server/test_offline_voice_commands.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_offline_voice_commands.py) · `appearance_requires_confirmation_and_rechecks_setting` (1 passed)
+- **Missing functionality** — Audio energy and frequency are proxies for mouth movement. Other playback paths lack equivalent timing and there is no measured GPU budget.
+- **Remaining engineering** — Drive visemes from synthesis timing, reset on interruption and reduce animation under model load. Compare recorded lip movement with audio.
+- **Windows 11 device · Unverified** — lips match speech within about 100 ms and the avatar never costs more than a few percent of GPU during model work.
+
+<a id="f05"></a>
+
+### F05 · Multiple personalities
+
+**Partial** · High Priority · Secretary, developer, researcher and casual companion modes with different tone and default tools.
+
+- **Implemented scope** — Secretary, developer, researcher and companion switch by voice and restrict tools per session.
+- **Sources** — [`src/ultron/server/voice_modes.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/voice_modes.py), [`src/ultron/server/ultron_brain.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/ultron_brain.py)
+- **Related PRs** — [#13](https://github.com/kislay-prasad/kim/pull/13) (closed, unmerged), [#93](https://github.com/kislay-prasad/kim/pull/93)
+- **Automated evidence** — Synthetic commands check mode changes, denied shortcuts and pending approval invalidation.
+  - [`tests/server/test_voice_modes.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_voice_modes.py) · `session_style` (4 passed), `restriction_applies_to_model_and_shortcuts` (1 passed), `secretary_still_asks_and_switch_discards_draft` (1 passed)
+- **Missing functionality** — Session prompts lack reviewed links to saved preferences. Real tone and suggestion consistency across both model paths are unknown.
+- **Remaining engineering** — Bind only approved preferences, enforce the same restrictions at every executor and compare identical requests in each mode.
+- **Windows 11 device · Unverified** — switching by voice changes tone and suggested tools, and no persona can do what the base permissions forbid.
+
+<a id="f06"></a>
+
+### F06 · Universal screen translator
+
+**Partial** · High Priority · Translate text on screen or in an app.
+
+- **Implemented scope** — English or Tamil translation can target the screen, current window or one named half.
+- **Sources** — [`src/ultron/server/private_screen.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/private_screen.py)
+- **Related PRs** — [#23](https://github.com/kislay-prasad/kim/pull/23), [#79](https://github.com/kislay-prasad/kim/pull/79), [#105](https://github.com/kislay-prasad/kim/pull/105)
+- **Automated evidence** — Simulated vision responses check scope and refusal, not language quality.
+  - [`tests/server/test_private_screen.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_private_screen.py) · `approved_window_translation` (8 passed), `window_capture_fails_closed` (4 passed), `whole_window_requires_explicit_consent` (4 passed)
+- **Missing functionality** — No arbitrary region picker, accessible text and OCR fallback chain, or layout-preserving translation view.
+- **Remaining engineering** — Bind a selection to its window and approval, preserve reading order and verify bilingual text and layout in real applications.
+- **Windows 11 device · Unverified** — KIM translates a selected window region into English or Tamil with readable layout.
+
+<a id="f07"></a>
+
+### F07 · Clipboard intelligence
+
+**Partial** · Core · Understand and organise what you copy, keep a history and help reuse it.
+
+- **Implemented scope** — A single approved clipboard item can be classified or read aloud with owner and sequence checks.
+- **Sources** — [`src/ultron/server/voice_clipboard.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/voice_clipboard.py), [`src/ultron/server/ultron_brain.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/ultron_brain.py)
+- **Related PRs** — [#30](https://github.com/kislay-prasad/kim/pull/30) (closed, unmerged), [#91](https://github.com/kislay-prasad/kim/pull/91)
+- **Automated evidence** — Synthetic clipboard tests reject replaced and sensitive text.
+  - [`tests/server/test_offline_voice_commands.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_offline_voice_commands.py) · `one_clipboard_read_only_after_current_consent` (1 passed), `clipboard_blocks_replaced_or_excluded_data` (2 passed), `disguised_secrets_block_both_clipboard_operations` (12 passed)
+- **Missing functionality** — There is no opt-in expiring history, relative lookup or confirmed paste. Pattern matching alone cannot guarantee secret exclusion.
+- **Remaining engineering** — Exclude sensitive sources before capture, add pause, expiry and deletion, then preview both the retrieved item and the paste target.
+- **Windows 11 device · Unverified** — history is opt-in, secrets are never stored, and "paste what I copied before the address" works.
+
+<a id="f08"></a>
+
+### F08 · File and folder management
+
+**Partial** · Core · Search, organise, rename, move, open and safely manage files.
+
+- **Implemented scope** — Named-root searches return up to ten files. Prefix renaming, batch moves and bounded undo use previews.
+- **Sources** — [`src/ultron/server/voice_files.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/voice_files.py)
+- **Related PRs** — [#26](https://github.com/kislay-prasad/kim/pull/26) (closed, unmerged), [#28](https://github.com/kislay-prasad/kim/pull/28) (closed, unmerged)
+- **Automated evidence** — Temporary files cover collisions and undo. Windows rename semantics skipped on Linux.
+  - [`tests/server/test_voice_files.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_voice_files.py) · `batch_preview_move_rename_and_reverse_in_order` (1 passed), `batch_blocks_collisions_outside_and_changes` (1 passed), `undo_refuses_changed_file_and_expiry` (1 passed), `windows_move_only_after_confirmation` (1 skipped)
+- **Missing functionality** — General folder operations and recycle-bin recovery are absent from this path. Redirected known folders and Windows locks need coverage.
+- **Remaining engineering** — Resolve authorized Windows known folders, add reversible folder operations, and verify interruption, collision, system-folder refusal and undo on NTFS.
+- **Windows 11 device · Unverified** — KIM renames and moves a batch after showing the plan, can undo it, and refuses system folders.
+
+<a id="f09"></a>
+
+### F09 · Workspace management
+
+**Partial** · Core · Open, close, switch, focus and arrange apps and windows.
+
+- **Implemented scope** — Voice can discover and launch apps, focus windows and request a left/right layout. Claude Desktop is an app only.
+- **Sources** — [`src/ultron/server/windows_apps.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/windows_apps.py), [`src/ultron/server/window_layout.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/window_layout.py), [`src/ultron/server/pc_control.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/pc_control.py)
+- **Related PRs** — [#19](https://github.com/kislay-prasad/kim/pull/19) (closed, unmerged), [#43](https://github.com/kislay-prasad/kim/pull/43) (closed, unmerged)
+- **Automated evidence** — Mock launches and window identities cover approvals and partial failure. Shell inventory skipped here.
+  - [`tests/server/test_windows_app_voice.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_windows_app_voice.py) · `claude_desktop_requires_confirmation_and_revalidation` (1 passed), `focus_and_arrange_only_after_exact_confirmation` (1 passed), `layout_reports_partial_failure` (1 passed), `windows_shell_inventory_is_readable` (1 skipped)
+- **Missing functionality** — No verified unified close and switch flow for unsaved windows or reliable multi-display placement across packaged and classic apps.
+- **Remaining engineering** — Handle unsaved changes and monitor geometry, test Store and desktop aliases, and verify VS Code, Edge, WhatsApp, Spotify and Claude Desktop.
+- **Windows 11 device · Unverified** — "put VS Code on the left and Edge on the right" works, and WhatsApp, Spotify and Claude Desktop are found.
+
+<a id="f10"></a>
+
+### F10 · Digital Workspace Replay
+
+**Partial** · Advanced · Restore a saved working setup: apps, window positions, browser tabs and project files.
+
+- **Implemented scope** — Named two-app layouts can be saved and restored with missing launches previewed.
+- **Sources** — [`src/ultron/server/saved_workspaces.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/saved_workspaces.py), [`src/ultron/server/windows_apps.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/windows_apps.py), [`src/ultron/server/window_layout.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/window_layout.py)
+- **Related PRs** — [#44](https://github.com/kislay-prasad/kim/pull/44)
+- **Automated evidence** — Simulated window state checks stale previews and launch selection.
+  - [`tests/server/test_windows_app_voice.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_windows_app_voice.py) · `local_setup_lifecycle_no_implicit_replay` (1 passed), `restore_only_opens_previewed_missing_app` (1 passed), `replay_declines_if_snapshot_or_running_windows_changed` (1 passed)
+- **Missing functionality** — No capture of a working session, browser tabs, project files or free-form window placement.
+- **Remaining engineering** — Save a consented manifest excluding private tabs, preview each resource and restore a named setup with safe handling of missing items.
+- **Windows 11 device · Unverified** — "restore my GEPER setup" reopens the saved apps, files and tabs in place.
+
+<a id="f11"></a>
+
+### F11 · Personal workflow recorder
+
+**Partial** · Advanced · Watch a repetitive task, turn it into an editable workflow, test it safely and replay it after approval.
+
+- **Implemented scope** — Explicitly dictated app steps can be edited, dry-run and replayed with step approval.
+- **Sources** — [`src/ultron/server/voice_workflows.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/voice_workflows.py), [`src/ultron/server/windows_apps.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/windows_apps.py), [`src/ultron/server/window_layout.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/window_layout.py)
+- **Related PRs** — [#45](https://github.com/kislay-prasad/kim/pull/45) (closed, unmerged)
+- **Automated evidence** — The five-step test simulates launches and verifies no dry-run execution.
+  - [`tests/server/test_windows_app_voice.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_windows_app_voice.py) · `five_step_workflow_is_editable_and_dry_run_does_nothing` (1 passed), `workflow_rechecks_revision_and_permission` (1 passed)
+- **Missing functionality** — There is no user-started observation of real UI actions or general selector-based replay.
+- **Remaining engineering** — Add visible opt-in capture with sensitive input exclusion, an editable event timeline, and stop-on-mismatch replay. Verify five real steps.
+- **Windows 11 device · Unverified** — a recorded five-step task can be edited, dry-run and replayed with approval.
+
+<a id="f12"></a>
+
+### F12 · Computer health assistant
+
+**Partial** · Core · Monitor CPU, RAM, GPU, disk, battery and health — diagnose and suggest safe fixes.
+
+- **Implemented scope** — On-demand CPU, RAM, C-drive, battery and NVIDIA samples generate threshold-based advice.
+- **Sources** — [`src/ultron/server/voice_health.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/voice_health.py), [`src/ultron/server/pc_control.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/pc_control.py), [`src/ultron/server/voice_ollama.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/voice_ollama.py)
+- **Related PRs** — [#29](https://github.com/kislay-prasad/kim/pull/29), [#81](https://github.com/kislay-prasad/kim/pull/81)
+- **Automated evidence** — Injected readings cover missing data and GPU cleanup.
+  - [`tests/server/test_offline_voice_commands.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_offline_voice_commands.py) · `slow_laptop_reports_evidence_without_logging_processes` (1 passed), `slow_laptop_does_not_guess_at_missing_metrics` (1 passed), `gpu_sampling_releases_driver_on_read_failure` (1 passed)
+- **Missing functionality** — A snapshot cannot distinguish sustained pressure, thermal throttling or a transient spike. There is no demonstrated root-cause diagnosis.
+- **Remaining engineering** — Collect short local time series, correlate bottlenecks and verify against controlled loads and Task Manager before suggesting fixes.
+- **Windows 11 device · Unverified** — "why is my laptop slow" names the real cause from measured data.
+
+<a id="f13"></a>
+
+### F13 · Network diagnostics
+
+**Partial** · High Priority · Find why the internet or Wi-Fi is not working.
+
+- **Implemented scope** — Windows connectivity level, Wi-Fi bars and recent DNS timeout events support read-only advice.
+- **Sources** — [`src/ultron/server/voice_diagnostics.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/voice_diagnostics.py)
+- **Related PRs** — [#39](https://github.com/kislay-prasad/kim/pull/39), [#90](https://github.com/kislay-prasad/kim/pull/90)
+- **Automated evidence** — Simulated profiles distinguish connectivity levels. The Windows event filter skipped here.
+  - [`tests/server/test_voice_diagnostics.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_voice_diagnostics.py) · `connection_status_uses_existing_windows_data_only` (5 passed), `dns_access_denied_is_not_a_clean_result` (1 passed), `windows_dns_event_filter` (1 skipped)
+- **Missing functionality** — An event is historical evidence. Live DNS, router reachability, latency and throughput remain unknown.
+- **Remaining engineering** — Offer separately consented, bounded probes with clear destinations and distinguish access failures from negative results.
+- **Windows 11 device · Unverified** — KIM distinguishes no Wi-Fi, no internet, DNS failure and slow connection correctly.
+
+<a id="f14"></a>
+
+### F14 · Backup manager
+
+**Partial** · Advanced · Create, inspect and restore backups with confirmation.
+
+- **Implemented scope** — Local folder copies have dated manifests, spoken pages, explicit restore approval and a separate destination. The limit is 200 entries and 100 MiB.
+- **Sources** — [`src/ultron/server/voice_backups.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/voice_backups.py), [`src/ultron/server/voice_files.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/voice_files.py), [`deploy/windows/check_offline.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/deploy/windows/check_offline.py)
+- **Related PRs** — [#40](https://github.com/kislay-prasad/kim/pull/40), [#123](https://github.com/kislay-prasad/kim/pull/123), [#126](https://github.com/kislay-prasad/kim/pull/126)
+- **Automated evidence** — Real temporary files cover leap day, tampering, collision and restore. The packaged probe also tested restart.
+  - [`tests/server/test_voice_files.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_voice_files.py) · `spoken_backup_file_pages_and_version_restore` (1 passed), `spoken_backup_dates_and_pages` (1 passed), `backup_tamper_and_stale_preview` (1 passed), `restore_destination_appearing_after_approval` (1 passed)
+- **Missing functionality** — The only destination is an unencrypted copy in Documents on the same device. External targets and a secret-excluding KIM data backup are missing.
+- **Remaining engineering** — Add authorized target selection and drive identity checks, exclude sensitive state and test unplug, partial copy, verification and recovery without overwrites.
+- **Windows 11 device · Unverified** — a folder can be backed up, browsed by date and restored after a preview.
+
+<a id="f15"></a>
+
+### F15 · Long-term personal memory
+
+**Partial** · Core · Remember approved preferences, people, projects, decisions and ongoing work.
+
+- **Implemented scope** — Approved facts have a review view, source dates, export, numbered reads, edits and deletion with stale-record checks.
+- **Sources** — [`src/ultron/server/memory_review.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/memory_review.py), [`src/ultron/server/assistant_tools.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/assistant_tools.py), [`src/ultron/server/ultron_safety.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/ultron_safety.py), [`frontend/src/components/SavedMemories.tsx`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/frontend/src/components/SavedMemories.tsx)
+- **Related PRs** — [#14](https://github.com/kislay-prasad/kim/pull/14), [#107](https://github.com/kislay-prasad/kim/pull/107), [#108](https://github.com/kislay-prasad/kim/pull/108), [#119](https://github.com/kislay-prasad/kim/pull/119), [#120](https://github.com/kislay-prasad/kim/pull/120)
+- **Automated evidence** — SQLite and API tests exercise consent, revisions and provenance. The packaged memory probe spans two interpreters.
+  - [`tests/server/test_memory_review.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_memory_review.py) · `preview_edit_remove_and_review` (1 passed), `source_survives_edits_without_retaining_old_text` (1 passed), `spoken_memory_numbers_keep_approvals_and_identity` (1 passed)
+- **Missing functionality** — The reviewed fact table does not establish a single inspectable store for inferred items, people, projects and all inherited memory writers. Legacy sources can be unknown.
+- **Remaining engineering** — Inventory every writer and retrieval path, reconcile records under the same approval gate, and test review, export, deletion and absence after restart.
+- **Windows 11 device · Unverified** — every remembered fact is visible, editable and deletable, and nothing is saved without consent.
+
+<a id="f16"></a>
+
+### F16 · Universal Search
+
+**Missing** · High Priority · Search files, documents, emails, messages and activity in one place.
+
+- **Implemented scope** — Separate filename search, activity totals and cached inbox counts exist. These are adjacent capabilities.
+- **Sources** — [`src/ultron/server/voice_files.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/voice_files.py), [`src/ultron/server/inbox_summary.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/inbox_summary.py), [`src/ultron/server/app_tracker.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/app_tracker.py)
+- **Related PRs** — [#26](https://github.com/kislay-prasad/kim/pull/26) (closed, unmerged), [#36](https://github.com/kislay-prasad/kim/pull/36) (closed, unmerged), [#116](https://github.com/kislay-prasad/kim/pull/116)
+- **Automated evidence** — Boundary and count-only tests show the limits of the available sources. No unified retrieval test exists.
+  - [`tests/server/test_voice_files.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_voice_files.py) · `only_visible_regular_files_in_named_roots` (1 passed), `skip_linked_files_and_directories` (1 passed)
+  - [`tests/server/test_offline_voice_commands.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_offline_voice_commands.py) · `offline_inbox_is_opt_in_and_count_only` (1 passed)
+- **Missing functionality** — The defining cross-source query is absent. No consent-scoped content index joins files, mail, messages and activity.
+- **Remaining engineering** — Implement per-source enrollment, indexing, deletion and revocation, then test a single ranked query against enabled and excluded sources.
+- **Windows 11 device · Unverified** — one query finds the right file, email and message among the enabled sources.
+
+<a id="f17"></a>
+
+### F17 · Activity Recall
+
+**Partial** · High Priority · Answer "what was I working on yesterday".
+
+- **Implemented scope** — Opt-in tracking aggregates time for known non-browser apps, supports pause and retains seven days.
+- **Sources** — [`src/ultron/server/app_tracker.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/app_tracker.py)
+- **Related PRs** — [#36](https://github.com/kislay-prasad/kim/pull/36) (closed, unmerged), [#104](https://github.com/kislay-prasad/kim/pull/104)
+- **Automated evidence** — Simulated foreground and lock events exercise pruning and exclusion.
+  - [`tests/server/test_activity_recall.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_activity_recall.py) · `local_ranked_summary_retention_and_no_model_tool` (1 passed), `only_known_non_browser_apps` (1 passed), `lock_during_process_lookup_discards_sample` (1 passed)
+- **Missing functionality** — App totals cannot explain which files, tabs or tasks were active yesterday.
+- **Remaining engineering** — Add optional, separately scoped context with private-window exclusions and deletion. Compare a day of recall with a consented reference diary.
+- **Windows 11 device · Unverified** — KIM gives a correct summary of yesterday's work from real activity.
+
+<a id="f18"></a>
+
+### F18 · Document comparison
+
+**Partial** · High Priority · Compare documents and point out changes and what matters.
+
+- **Implemented scope** — Authorized local text and simple DOCX comparisons report line, paragraph and rectangular cell changes.
+- **Sources** — [`src/ultron/server/voice_files.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/voice_files.py), [`src/ultron/server/word_comparison.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/word_comparison.py)
+- **Related PRs** — [#27](https://github.com/kislay-prasad/kim/pull/27), [#83](https://github.com/kislay-prasad/kim/pull/83), [#103](https://github.com/kislay-prasad/kim/pull/103)
+- **Automated evidence** — Document fixtures cover real changes, blank cells and unsupported structures.
+  - [`tests/server/test_voice_files.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_voice_files.py) · `compare_requires_consent_and_excludes_log` (1 passed), `word_comparison_uses_approved_body_only` (1 passed), `contract_table_voice_diff` (1 passed), `reject_ambiguous_or_sensitive_tables` (13 passed)
+- **Missing functionality** — No general PDF reader, complex Word structure comparison or grounded explanation of materiality in this command.
+- **Remaining engineering** — Extend the supported readers, preserve source anchors and compare a reviewed contract pair including omissions. Keep Gemini access document-specific.
+- **Windows 11 device · Unverified** — KIM lists the real differences between two contract versions without inventing any.
+
+<a id="f19"></a>
+
+### F19 · Project Intelligence Dashboard
+
+**Partial** · High Priority · Track objectives, decisions, milestones, deadlines, blockers and tasks per project.
+
+- **Implemented scope** — The dashboard reads saved project snapshots. Spoken changes to six fields, field clearing and deletion require confirmation.
+- **Sources** — [`src/ultron/server/voice_projects.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/voice_projects.py), [`frontend/src/components/VoiceProjects.tsx`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/frontend/src/components/VoiceProjects.tsx)
+- **Related PRs** — [#25](https://github.com/kislay-prasad/kim/pull/25), [#102](https://github.com/kislay-prasad/kim/pull/102), [#122](https://github.com/kislay-prasad/kim/pull/122)
+- **Automated evidence** — Real SQLite and API tests cover display data and conflicting updates.
+  - [`tests/server/test_voice_projects.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_voice_projects.py) · `project_lifecycle_and_local_view` (1 passed), `clear_project_field_preserves_other_details_and_rechecks_revision` (1 passed), `spoken_project_ids_preserve_review_and_revision_checks` (1 passed)
+- **Missing functionality** — The view depends on manually maintained fields. Activity and approved memory do not reconcile project state or conflicting evidence.
+- **Remaining engineering** — Show dated sources, propose changes from authorized context and require review before updating the dashboard. Exercise edits while the view is open.
+- **Windows 11 device · Unverified** — each project shows its current state, and KIM can update it from a conversation after asking.
+
+<a id="f20"></a>
+
+### F20 · Digital Twin
+
+**Partial** · Experimental · A user-controlled model of preferences and working patterns that improves help — never impersonates or acts without permission.
+
+- **Implemented scope** — Approved topic and focus-duration facts affect local task suggestions.
+- **Sources** — [`src/ultron/server/goal_briefing.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/goal_briefing.py), [`src/ultron/server/memory_review.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/memory_review.py)
+- **Related PRs** — [#33](https://github.com/kislay-prasad/kim/pull/33), [#117](https://github.com/kislay-prasad/kim/pull/117)
+- **Automated evidence** — Synthetic preferences test changes and deletion without creating a hidden profile.
+  - [`tests/server/test_goal_briefing.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_goal_briefing.py) · `suggestions_use_visible_approved_preferences_and_respect_edits` (1 passed), `no_automatic_actions_or_persistent_profile` (1 passed), `focus_duration_uses_approved_spoken_memory` (1 passed)
+- **Missing functionality** — There is no reviewed working-pattern learner or measurable evidence that suggestions improve.
+- **Remaining engineering** — Offer explainable proposals from opted-in data, keep accepted facts in shared memory and measure preference agreement before and after deletion.
+- **Windows 11 device · Unverified** — KIM's suggestions measurably match stated preferences and every learned item is visible.
+
+<a id="f21"></a>
+
+### F21 · Goal Management
+
+**Partial** · High Priority · Track goals, milestones, progress and next actions.
+
+- **Implemented scope** — Goal CRUD, progress, one milestone and next step per goal feed an on-demand local briefing.
+- **Sources** — [`src/ultron/server/goal_briefing.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/goal_briefing.py), [`src/ultron/server/ultron_safety.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/ultron_safety.py)
+- **Related PRs** — [#15](https://github.com/kislay-prasad/kim/pull/15) (closed, unmerged), [#109](https://github.com/kislay-prasad/kim/pull/109), [#117](https://github.com/kislay-prasad/kim/pull/117)
+- **Automated evidence** — SQLite tests verify approved edits and next-step inclusion. Completed goals drop from the brief.
+  - [`tests/server/test_goal_briefing.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_goal_briefing.py) · `brief_tracks_goals_and_reminders` (1 passed), `cancel_and_stale_changes` (1 passed), `spoken_goal_update_never_becomes_a_new_goal` (1 passed)
+- **Missing functionality** — The brief takes the first three active goals by ID. Later time-sensitive actions can be omitted, with no goal-linked reminder scheduling.
+- **Remaining engineering** — Connect approved next actions to reminders, expose overflow or prioritization, and test multiple active goals across a scheduled briefing and restart.
+- **Windows 11 device · Unverified** — goals appear in the morning brief with next actions.
+
+<a id="f22"></a>
+
+### F22 · Ambient Intelligence
+
+**Partial** · Advanced · Offer useful help at the right moment without being intrusive.
+
+- **Implemented scope** — A separately enabled visual break suggestion observes focus intervals and quiet hours.
+- **Sources** — [`src/ultron/server/app_tracker.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/app_tracker.py), [`src/ultron/server/ultron_brain.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/ultron_brain.py)
+- **Related PRs** — [#49](https://github.com/kislay-prasad/kim/pull/49) (closed, unmerged), [#104](https://github.com/kislay-prasad/kim/pull/104)
+- **Automated evidence** — Simulated clocks and activity test budgets, gaps and pause.
+  - [`tests/server/test_activity_recall.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_activity_recall.py) · `break_suggestions_have_separate_consent_and_stop_on_pause` (1 passed), `visual_break_budget_and_quiet_hours` (1 passed), `break_observation_resets_on_gaps_or_different_apps` (1 passed)
+- **Missing functionality** — There is no general context-aware suggestion loop using authorized screen and notification signals, or user usefulness data.
+- **Remaining engineering** — Add dismiss and feedback handling, apply one interruption budget across sources and measure daily frequency and usefulness without taking actions.
+- **Windows 11 device · Unverified** — KIM offers at most a few suggestions a day and the user rates most of them useful.
+
+<a id="f23"></a>
+
+### F23 · Self-learning skill generation
+
+**Partial** · Experimental · Read documentation or an API and propose a reusable skill with tests, declared permissions and approval.
+
+- **Implemented scope** — Integer examples produce an unsigned conversion proposal for separate review and signing.
+- **Sources** — [`src/ultron/server/conversion_proposal.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/conversion_proposal.py), [`src/ultron/server/signed_skills.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/signed_skills.py)
+- **Related PRs** — [#59](https://github.com/kislay-prasad/kim/pull/59) (closed, unmerged), [#58](https://github.com/kislay-prasad/kim/pull/58)
+- **Automated evidence** — Local examples exercise ambiguity, stale input and trust checks.
+  - [`tests/server/test_voice_files.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_voice_files.py) · `learn_conversion_requires_review_signing_and_install_approval` (1 passed), `learn_rejects_ambiguous_examples` (5 passed), `learn_refuses_changed_source_at_save` (1 passed)
+- **Missing functionality** — A linear conversion cannot ingest API documentation, declare arbitrary capabilities or generate and run its own tests.
+- **Remaining engineering** — Define a restricted skill format, generate permission manifests and tests from sample docs, run in isolation and require publisher and install approval.
+- **Windows 11 device · Unverified** — KIM produces a working skill for a simple documented API, sandboxed and approved.
+
+<a id="f24"></a>
+
+### F24 · Reminders and Calendar
+
+**Partial** · Core · One-time and repeating reminders, appointments and events.
+
+- **Implemented scope** — Recurring local reminders persist across reopen, with delivery receipts and local appointments. Connected reads have previews.
+- **Sources** — [`src/ultron/server/reminder_schedule.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/reminder_schedule.py), [`src/ultron/server/voice_calendar.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/voice_calendar.py), [`src/ultron/server/assistant_tools.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/assistant_tools.py)
+- **Related PRs** — [#18](https://github.com/kislay-prasad/kim/pull/18), [#37](https://github.com/kislay-prasad/kim/pull/37), [#68](https://github.com/kislay-prasad/kim/pull/68), [#100](https://github.com/kislay-prasad/kim/pull/100), [#110](https://github.com/kislay-prasad/kim/pull/110), [#113](https://github.com/kislay-prasad/kim/pull/113)
+- **Automated evidence** — Temporary databases and simulated clocks cover restart, daylight saving and stale receipts.
+  - [`tests/server/test_recurring_reminders.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_recurring_reminders.py) · `weekday_series_survives_reopening_and_catches_up_once` (1 passed), `dst_gap_and_fold` (1 passed), `receipt_retries_order_and_stale_acknowledgement` (1 passed), `connected_calendar_requires_preview_for_read_and_browser` (1 passed)
+- **Missing functionality** — Timely delivery when the server is stopped is unproven. Two-way sync with the chosen calendar is missing.
+- **Remaining engineering** — Implement Windows startup and missed-event reconciliation, credential storage and conflict-aware approved calendar writes. Test sleep, reboot and offline edits.
+- **Windows 11 device · Unverified** — repeating reminders fire on time across restarts.
+
+<a id="f25"></a>
+
+### F25 · Notification Intelligence
+
+**Partial** · High Priority · Summarise, sort and prioritise notifications.
+
+- **Implemented scope** — A permission-checked Windows title reader and local reminder ranking answer limited catch-up requests.
+- **Sources** — [`src/ultron/server/voice_notifications.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/voice_notifications.py), [`src/ultron/server/reminder_schedule.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/reminder_schedule.py)
+- **Related PRs** — [#32](https://github.com/kislay-prasad/kim/pull/32) (closed, unmerged), [#111](https://github.com/kislay-prasad/kim/pull/111)
+- **Automated evidence** — Fixtures exercise denial, negation and ranking. Windows import skipped here.
+  - [`tests/server/test_voice_notifications.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_voice_notifications.py) · `notification_consent_and_audit` (1 passed), `negated_priority_does_not_outrank_real_alerts` (1 passed), `windows_listener_must_be_allowed_and_only_returns_titles` (1 passed)
+  - [`tests/server/test_recurring_reminders.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_recurring_reminders.py) · `voice_summary_ranks_filters_and_limits` (1 passed), `windows_notification_projection_imports` (1 skipped)
+- **Missing functionality** — Title-only heuristics can miss urgency. First-use OS consent and useful ranking across real applications remain unverified.
+- **Remaining engineering** — Guide the user through Windows permission and revocation. Compare local summaries with labeled private fixtures and verify retention limits.
+- **Windows 11 device · Unverified** — "what did I miss" gives a correct, ranked summary.
+
+<a id="f26"></a>
+
+### F26 · Inbox Intelligence
+
+**Partial** · High Priority · Organise, understand, draft and reply to email.
+
+- **Implemented scope** — An approved Gmail IMAP read classifies subjects into counts. Offline caching stores optional aggregates.
+- **Sources** — [`src/ultron/server/inbox_summary.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/inbox_summary.py), [`src/ultron/server/ultron_brain.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/ultron_brain.py), [`src/ultron/server/assistant_tools.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/assistant_tools.py)
+- **Related PRs** — [#53](https://github.com/kislay-prasad/kim/pull/53) (closed, unmerged), [#112](https://github.com/kislay-prasad/kim/pull/112), [#116](https://github.com/kislay-prasad/kim/pull/116), [#54](https://github.com/kislay-prasad/kim/pull/54)
+- **Automated evidence** — Simulated mail tests cover account binding, certificate rejection and output privacy.
+  - [`tests/server/test_offline_voice_commands.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_offline_voice_commands.py) · `gmail_counts_require_consent_and_never_surface_headers` (1 passed), `offline_inbox_is_opt_in_and_count_only` (1 passed), `inbox_approval_binds_account_and_saved_version` (1 passed), `mail_rejects_untrusted_certificate_without_fallback` (2 passed)
+- **Missing functionality** — No message-level offline view, folder and label actions, thread summaries or contextual reply flow in this path.
+- **Remaining engineering** — Treat mail as untrusted, scope access per account, add thread review and reply previews and verify with an authorized test mailbox.
+- **Windows 11 device · Unverified** — KIM sorts the inbox, drafts replies and sends only after approval.
+
+<a id="f27"></a>
+
+### F27 · Meeting Assistant
+
+**Partial** · Advanced · With consent, transcribe meetings and produce summaries, decisions and follow-ups.
+
+- **Implemented scope** — Marked decisions and actions can be extracted from small local text or Markdown notes, three per page.
+- **Sources** — [`src/ultron/server/written_notes.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/written_notes.py), [`src/ultron/server/voice_files.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/voice_files.py)
+- **Related PRs** — [#60](https://github.com/kislay-prasad/kim/pull/60), [#121](https://github.com/kislay-prasad/kim/pull/121)
+- **Automated evidence** — Written fixtures test pagination and refusal of live recording.
+  - [`tests/server/test_voice_files.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_voice_files.py) · `written_notes_separate_actions_and_require_approval` (2 passed), `written_note_pages_require_fresh_approval` (6 passed), `recording_requests_stay_off_locally` (5 passed)
+- **Missing functionality** — No consented meeting capture, speaker separation, hour-long transcription or automatic extraction from conversation.
+- **Remaining engineering** — Define participant notice and consent controls before capture. Validate local speaker attribution, summary fidelity and action recall on authorized recordings.
+- **Windows 11 device · Unverified** — a consented one-hour meeting produces an accurate summary and action list.
+
+<a id="f28"></a>
+
+### F28 · Call Memory
+
+**Blocked** · Advanced · With consent and legal compliance, keep call notes, summaries and follow-ups.
+
+- **Implemented scope** — Written notes and ordinary audio processing exist. Live call recording stays disabled.
+- **Sources** — [`src/ultron/server/written_notes.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/written_notes.py), [`src/ultron/server/audio_studio.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/audio_studio.py)
+- **Related PRs** — [#60](https://github.com/kislay-prasad/kim/pull/60), [#121](https://github.com/kislay-prasad/kim/pull/121), [#46](https://github.com/kislay-prasad/kim/pull/46)
+- **Automated evidence** — Negative tests exercise refusal and stale files. No consented call ran.
+  - [`tests/server/test_voice_files.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_voice_files.py) · `recording_requests_stay_off_locally` (5 passed), `audio_excludes_meetings_and_stops_on_changed_file` (1 passed), `written_notes_refuse_stale_or_sensitive_sources` (1 passed)
+- **Missing functionality** — The owner has not specified a lawful call-consent and retention policy. No call pipeline records consent or handles its withdrawal.
+- **Remaining engineering** — Keep disabled pending policy. Require all-party consent evidence, revocation, local retention and deletion controls before integrating F27 and F32.
+- **Windows 11 device · Unverified** — no call is transcribed without recorded consent.
+
+<a id="f29"></a>
+
+### F29 · Appointment Coordinator
+
+**Partial** · Advanced · Help find and agree times with others.
+
+- **Implemented scope** — Local appointments yield up to three proposed times and an unsent draft.
+- **Sources** — [`src/ultron/server/voice_calendar.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/voice_calendar.py)
+- **Related PRs** — [#38](https://github.com/kislay-prasad/kim/pull/38) (closed, unmerged), [#113](https://github.com/kislay-prasad/kim/pull/113)
+- **Automated evidence** — Fixtures check free intervals and privacy without sending.
+  - [`tests/server/test_recurring_reminders.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_recurring_reminders.py) · `proposal_shows_free_intervals_without_sending_or_leaking_details` (1 passed), `spoken_appointments_and_proposal_stay_local` (1 passed)
+- **Missing functionality** — The proposals cannot reconcile participants' availability or revalidate a slot before an agreed booking.
+- **Remaining engineering** — Add availability rules, refresh conflicts, bind approval to the recipient and times, and verify rescheduling with a test calendar.
+- **Windows 11 device · Unverified** — KIM proposes free times and drafts the message for approval.
+
+<a id="f30"></a>
+
+### F30 · Social Media Assistant
+
+**Partial** · Advanced · Draft, organise and schedule posts with approval before publishing.
+
+- **Implemented scope** — Spoken drafts can be queued for review at a scheduled time.
+- **Sources** — [`src/ultron/server/social_drafts.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/social_drafts.py)
+- **Related PRs** — [#52](https://github.com/kislay-prasad/kim/pull/52), [#114](https://github.com/kislay-prasad/kim/pull/114)
+- **Automated evidence** — Queue tests cover due-once behavior and refusal of publication.
+  - [`tests/server/test_offline_voice_commands.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_offline_voice_commands.py) · `post_queue_due_once_and_no_automatic_publish` (1 passed), `spoken_post_actions_and_review_queue` (1 passed), `spoken_post_numbers_reject_ambiguity_and_publication` (1 passed)
+- **Missing functionality** — There is no approved site publishing path or delivery receipt.
+- **Remaining engineering** — Choose a supported site, preview the final account and content, require fresh approval, and reconcile uncertain delivery without duplicate posts.
+- **Windows 11 device · Unverified** — a post is drafted, scheduled and published only after approval.
+
+<a id="f31"></a>
+
+### F31 · Morning Briefing
+
+**Partial** · Core · Daily summary of calendar, tasks, reminders, projects and updates.
+
+- **Implemented scope** — A timed generic notice accompanies an on-demand briefing with appointments, goals, projects and reminders.
+- **Sources** — [`src/ultron/server/goal_briefing.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/goal_briefing.py), [`src/ultron/server/voice_calendar.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/voice_calendar.py), [`src/ultron/server/reminder_schedule.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/reminder_schedule.py), [`src/ultron/server/voice_projects.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/voice_projects.py)
+- **Related PRs** — [#15](https://github.com/kislay-prasad/kim/pull/15) (closed, unmerged), [#25](https://github.com/kislay-prasad/kim/pull/25), [#101](https://github.com/kislay-prasad/kim/pull/101), [#115](https://github.com/kislay-prasad/kim/pull/115), [#117](https://github.com/kislay-prasad/kim/pull/117)
+- **Automated evidence** — Clock and database tests cover prioritization, scheduling consent and withdrawal.
+  - [`tests/server/test_goal_briefing.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_goal_briefing.py) · `morning_notice_is_generic_once_per_day_and_can_be_withdrawn` (1 passed), `brief_prioritizes_current_and_upcoming_local_appointments` (1 passed), `spoken_morning_minutes_need_approval` (6 passed)
+- **Missing functionality** — The notice does not speak the briefing. Presence checks, connected inbox updates and handling of omitted entries are missing.
+- **Remaining engineering** — Check presence and lock state before speech, include authorized updates, expose overflow and test scheduling across sleep.
+- **Windows 11 device · Unverified** — the brief is correct, short and spoken at the chosen time.
+
+<a id="f32"></a>
+
+### F32 · WhatsApp, email and calling assistance
+
+**Partial** · Core · Detailed in review doc section 7b.
+
+- **Implemented scope** — Mail can be drafted and explicitly confirmed after readback. App discovery is separate.
+- **Sources** — [`src/ultron/server/ultron_brain.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/ultron_brain.py), [`src/ultron/server/windows_apps.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/windows_apps.py)
+- **Related PRs** — [#54](https://github.com/kislay-prasad/kim/pull/54), [#112](https://github.com/kislay-prasad/kim/pull/112), [#19](https://github.com/kislay-prasad/kim/pull/19) (closed, unmerged)
+- **Automated evidence** — Simulated SMTP checks recipient binding, account changes and ambiguous delivery failures.
+  - [`tests/server/test_offline_voice_commands.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_offline_voice_commands.py) · `email_only_explicit_send_after_exact_readback` (1 passed), `email_refuses_unstated_recipients_sensitive_text_and_account_change` (1 passed), `email_delivery_error_does_not_leak_or_retry` (1 passed)
+- **Missing functionality** — WhatsApp messages and calls lack verified recipient-bound execution. The referenced section 7b test list was absent from the supplied review.
+- **Remaining engineering** — Recover the 7b cases, specify supported app interfaces, confirm exact recipients and final content, exclude bodies from logs and use only an authorized test contact.
+- **Windows 11 device · Unverified** — the 7b acceptance tests pass on real apps with a test contact.
+
+<a id="f33"></a>
+
+### F33 · Creative Studio
+
+**Blocked** · Experimental · Creative help including image generation through an approved integration.
+
+- **Implemented scope** — Three procedural wallpaper designs can be saved as new PNG files.
+- **Sources** — [`src/ultron/server/wallpaper.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/wallpaper.py), [`src/ultron/server/voice_files.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/voice_files.py)
+- **Related PRs** — [#61](https://github.com/kislay-prasad/kim/pull/61) (closed, unmerged)
+- **Automated evidence** — Temporary files verify consent, cancellation and output format.
+  - [`tests/server/test_voice_files.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_voice_files.py) · `wallpaper_saves_new_verified_png_only_after_approval` (3 passed), `wallpaper_stop_prevents_save` (1 passed)
+- **Missing functionality** — There is no approved image-generation integration and no model resource or licensing decision.
+- **Remaining engineering** — Keep generation disabled until an approved path and license are established. Budget GPU memory, schedule exclusive work and measure peak load.
+- **Windows 11 device · Unverified** — decided integration produces images on request within resource limits.
+
+<a id="f34"></a>
+
+### F34 · Video Editing Assistant
+
+**Partial** · Experimental · Organise clips, cut, add subtitles.
+
+- **Implemented scope** — Local MP4 operations support timed subtitles and short cuts, with a ten-minute input limit and one-minute trim limit.
+- **Sources** — [`src/ultron/server/video_tools.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/video_tools.py), [`src/ultron/server/audio_studio.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/audio_studio.py)
+- **Related PRs** — [#47](https://github.com/kislay-prasad/kim/pull/47) (closed, unmerged), [#48](https://github.com/kislay-prasad/kim/pull/48)
+- **Automated evidence** — Generated media checks timing and source preservation. Recognition is simulated.
+  - [`tests/server/test_voice_files.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_voice_files.py) · `subtitles_are_local_timed_and_approval_gated` (1 passed), `trim_aligns_audio_video_and_preserves_source` (1 passed)
+- **Missing functionality** — Clip organization and timeline editing are missing. Real ten-minute subtitle accuracy is unknown.
+- **Remaining engineering** — Add an editable clip sequence, preview edits and compare speech timing, text and cut boundaries with a labeled ten-minute sample.
+- **Windows 11 device · Unverified** — KIM adds accurate subtitles to a 10-minute video and cuts by spoken instruction.
+
+<a id="f35"></a>
+
+### F35 · Audio Studio
+
+**Partial** · Advanced · Transcribe, clean up, voice over and organise audio.
+
+- **Implemented scope** — Local PCM16 WAV cleanup and cached transcription support bounded files.
+- **Sources** — [`src/ultron/server/audio_studio.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/audio_studio.py)
+- **Related PRs** — [#46](https://github.com/kislay-prasad/kim/pull/46)
+- **Automated evidence** — Synthetic tones measure filtering. Transcript privacy and cache checks do not measure recognition quality.
+  - [`tests/server/test_voice_files.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_voice_files.py) · `voice_cleanup_reduces_rumble_and_keeps_speech_band` (1 passed), `local_transcript_never_spoken_or_logged` (1 passed), `studio_model_requires_complete_offline_cache` (1 passed)
+- **Missing functionality** — No integrated voice-over or library management. Real noisy speech accuracy remains unmeasured.
+- **Remaining engineering** — Benchmark paired noisy and clean recordings, add reviewed narration and organize outputs without overwriting originals.
+- **Windows 11 device · Unverified** — a noisy recording is cleaned and transcribed accurately.
+
+<a id="f36"></a>
+
+### F36 · Presentation Builder
+
+**Partial** · High Priority · Create and edit slide decks.
+
+- **Implemented scope** — A structured outline becomes an editable PPTX with up to 30 heading slides and four short lines per slide.
+- **Sources** — [`src/ultron/server/outline_deck.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/outline_deck.py), [`src/ultron/server/voice_files.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/voice_files.py)
+- **Related PRs** — [#41](https://github.com/kislay-prasad/kim/pull/41) (closed, unmerged)
+- **Automated evidence** — A ten-slide file fixture checks creation, stale input and destination collision. PowerPoint was not run.
+  - [`tests/server/test_voice_files.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_voice_files.py) · `editable_ten_slide_outline_requires_consent` (1 passed), `outline_changed_or_destination_occupied` (1 passed)
+- **Missing functionality** — No existing-deck editing, template choice or assisted drafting.
+- **Remaining engineering** — Support template-aware edits on a copy, validate layout overflow and open, edit and resave the ten-slide sample in PowerPoint.
+- **Windows 11 device · Unverified** — KIM builds a ten-slide deck from an outline that opens correctly in PowerPoint.
+
+<a id="f37"></a>
+
+### F37 · Expense Assistant
+
+**Partial** · Advanced · Extract and organise expenses from receipts and documents — no banking access.
+
+- **Implemented scope** — Marked totals in INR, USD, GBP and EUR produce local spreadsheet rows with duplicate flags.
+- **Sources** — [`src/ultron/server/voice_expenses.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/voice_expenses.py)
+- **Related PRs** — [#42](https://github.com/kislay-prasad/kim/pull/42)
+- **Automated evidence** — Parser fixtures cover uncertainty and currency separation. Windows OCR import skipped here.
+  - [`tests/server/test_voice_files.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_voice_files.py) · `local_expenses_preserve_currency_and_flag_duplicate_rows` (1 passed), `receipt_parser_never_guesses_totals_or_currency` (1 passed), `windows_receipt_ocr_imports` (1 skipped)
+- **Missing functionality** — Real receipt layouts, image quality and ambiguous totals lack measured extraction accuracy.
+- **Remaining engineering** — Build a labeled receipt folder, review uncertain fields before export and reconcile every currency and duplicate offline. Exclude banking access.
+- **Windows 11 device · Unverified** — a folder of receipts becomes an accurate expense sheet.
+
+<a id="f38"></a>
+
+### F38 · Developer Companion
+
+**Partial** · High Priority · Understand repos, run tests, review changes — approval for commits, pushes, merges and deployments.
+
+- **Implemented scope** — A bounded snapshot of up to ten flat Python files can be submitted to a pinned offline unittest container.
+- **Sources** — [`src/ultron/server/developer_tests.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/developer_tests.py), [`src/ultron/server/voice_files.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/voice_files.py)
+- **Related PRs** — [#57](https://github.com/kislay-prasad/kim/pull/57) (closed, unmerged)
+- **Automated evidence** — Runner fixtures check isolation arguments and output bounds. The real container test skipped without the pinned image.
+  - [`tests/server/test_voice_files.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_voice_files.py) · `unittest_preview_bounds_snapshot_and_never_runs_shell` (1 passed), `unittest_container_constraints_and_output_bound` (1 passed), `unittest_real_container_pass_and_failure` (1 skipped)
+- **Missing functionality** — No general repository analysis, failure explanation, proposed patch review or unified approval for inherited Git operations.
+- **Remaining engineering** — Exercise the real image, support allowlisted project tests and read-only diffs, and verify separate approvals for every consequential Git or delivery action.
+- **Windows 11 device · Unverified** — KIM runs a repo's tests, explains failures and proposes a fix without committing.
+
+<a id="f39"></a>
+
+### F39 · Multi-Agent Workspace
+
+**Partial** · Advanced · Specialised agents under one permission and orchestration system.
+
+- **Implemented scope** — Two sequential text roles share one approved local source of up to 6,000 characters.
+- **Sources** — [`src/ultron/server/research_brief.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/research_brief.py), [`src/ultron/server/voice_ollama.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/voice_ollama.py)
+- **Related PRs** — [#56](https://github.com/kislay-prasad/kim/pull/56), [#75](https://github.com/kislay-prasad/kim/pull/75)
+- **Automated evidence** — Model doubles exercise citations and revoked consent.
+  - [`tests/server/test_voice_files.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_voice_files.py) · `local_research_and_writer_share_one_approved_source` (1 passed), `research_requires_real_line_numbers` (5 passed), `research_cannot_continue_after_revocation` (2 passed)
+- **Missing functionality** — No persistent shared task workspace or complete permission and audit trail across inherited agents.
+- **Remaining engineering** — Route roles through one task store and orchestrator, cap privileges to the parent grant and verify revocation and restart with a real local model.
+- **Windows 11 device · Unverified** — a research and writing task split between two roles finishes with one approval trail.
+
+<a id="f40"></a>
+
+### F40 · Skill Marketplace
+
+**Partial** · Future · Find, install, update and remove skills with trust, provenance and permission checks.
+
+- **Implemented scope** — Signed data-only conversions have a local install, update and revocation path.
+- **Sources** — [`src/ultron/server/signed_skills.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/signed_skills.py)
+- **Related PRs** — [#58](https://github.com/kislay-prasad/kim/pull/58)
+- **Automated evidence** — Test keys exercise trust and refusal of unexpected packages.
+  - [`tests/server/test_voice_files.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_voice_files.py) · `signed_conversion_approval_update_and_revocation` (1 passed), `reject_untrusted_or_unexpected_conversion` (8 passed)
+- **Missing functionality** — No discoverable catalog, publisher enrollment, review process or distributed revocation mechanism.
+- **Remaining engineering** — Define catalog governance, provenance and key rotation. Verify offline operation, removal, unsigned package denial and renewed permission review on updates.
+- **Windows 11 device · Unverified** — a signed skill installs with a permission review and an unsigned one is refused.
+
+<a id="f41"></a>
+
+### F41 · Self-Diagnostics and Recovery
+
+**Partial** · Core · Detect KIM's own failures, explain them and recover safely.
+
+- **Implemented scope** — Startup checks retry metadata requests. Speech reload requires consent and chat errors avoid automatic replay.
+- **Sources** — [`src/ultron/server/voice_ollama.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/voice_ollama.py), [`src/ultron/server/voice_diagnostics.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/voice_diagnostics.py), [`src/ultron/ultron_desktop.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/ultron_desktop.py)
+- **Related PRs** — [#95](https://github.com/kislay-prasad/kim/pull/95), [#98](https://github.com/kislay-prasad/kim/pull/98), [#124](https://github.com/kislay-prasad/kim/pull/124), [#125](https://github.com/kislay-prasad/kim/pull/125)
+- **Automated evidence** — Injected service errors and recognition failures test bounded retries.
+  - [`tests/server/test_ollama_voice_stream.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_ollama_voice_stream.py) · `startup_preserves_context_with_one_chat_request` (1 passed), `chat_503_is_never_replayed` (1 passed)
+  - [`tests/server/test_tray_mic.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_tray_mic.py) · `recognition_failure_reloads_only_after_new_consent` (4 passed)
+- **Missing functionality** — No reliable supervisor or durable safe resume after speech or model process death.
+- **Remaining engineering** — Persist minimal task checkpoints, redact diagnostics, explain failures and require renewed approval for uncertain actions. Kill each worker during a real task.
+- **Windows 11 device · Unverified** — killing the speech or model process is detected, explained and recovered without losing the task.
+
+<a id="f42"></a>
+
+### F42 · Cross-Device Continuity
+
+**Missing** · Future · Carry a task or conversation between the user's own devices.
+
+- **Implemented scope** — A local project handoff preview shows selected fields only.
+- **Sources** — [`src/ultron/server/voice_projects.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/voice_projects.py)
+- **Related PRs** — [#74](https://github.com/kislay-prasad/kim/pull/74), [#122](https://github.com/kislay-prasad/kim/pull/122)
+- **Automated evidence** — Tests verify preview scope and refusal of device operations.
+  - [`tests/server/test_voice_projects.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_voice_projects.py) · `local_handoff_preview_requires_approval_and_excludes_unrelated_fields` (1 passed), `unsupported_device_operations_do_not_reach_a_provider` (6 passed)
+- **Missing functionality** — No paired device, encrypted transfer, sync conflict resolution or conversation continuation.
+- **Remaining engineering** — Design revocable mutual pairing, end-to-end encrypted synchronization and conflict handling. Test two PCs offline and revoke one.
+- **Windows 11 device · Unverified** — a conversation started on the laptop continues on a second paired PC.
+
+<a id="f43"></a>
+
+### F43 · Remote Companion
+
+**Missing** · Future · Talk to your KIM from elsewhere with strong authentication and permissions.
+
+- **Implemented scope** — Local status and legacy channel guards refuse remote access.
+- **Sources** — [`src/ultron/server/ultron_brain.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/ultron_brain.py), [`src/ultron/agents/ultron.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/agents/ultron.py)
+- **Related PRs** — [#62](https://github.com/kislay-prasad/kim/pull/62)
+- **Automated evidence** — Simulated channel claims cannot approve a local action. No phone connected.
+  - [`tests/server/test_offline_voice_commands.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/tests/server/test_offline_voice_commands.py) · `legacy_channel_cannot_confirm_local_or_claim_pairing` (1 passed), `remote_status_and_enable_requests_are_local_and_closed` (1 passed)
+- **Missing functionality** — No authenticated phone session, reduced remote permissions or second-factor action approval.
+- **Remaining engineering** — Keep off by default. Specify pairing and revocation, audit remote requests and require a separate local or second-factor confirmation. Verify with a phone.
+- **Windows 11 device · Unverified** — a paired phone can ask for status and safe actions, and consequential ones need a second confirmation.
