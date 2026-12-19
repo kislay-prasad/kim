@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import re
 import time
+import unicodedata
 from dataclasses import dataclass
 from typing import Any
 
@@ -16,8 +17,14 @@ _REQUEST = re.compile(
 )
 _PRIVATE = re.compile(
     r"\b(?:otp|passcode|password|verification|pin|sign.in|authentication|token)\b"
+    r"|\b(?:2fa|mfa|one[\s\u2010\u2011-]?time|(?:security|login|log[\s-]in|access)"
+    r"[\s-]*(?:code|key))\b"
+    r"|\b\d(?:[\s\u2010-\u2013-]*\d){3,7}\b"
     r"|\b\d{4,8}\b|\S{28,}",
     re.I,
+)
+_NEGATED_URGENCY = re.compile(
+    r"\b(?:not\s+|non[\s\u2010\u2011-]?)(?:urgent|overdue|critical|emergency)\b", re.I
 )
 _URGENT = re.compile(r"\b(?:urgent|overdue|emergency|critical|due now)\b", re.I)
 _TIMED = re.compile(r"\b(?:missed call|meeting|deadline|appointment|reminder)\b", re.I)
@@ -111,16 +118,20 @@ def summary() -> str:
         if not now - 86400 <= item.timestamp <= now:
             continue
         title = " ".join(item.title.split())
+        if not title or len(title) > 120 or not title.isprintable():
+            hidden += 1
+            continue
+        # Check both representations, but only ever read the original aloud.
+        normalized = unicodedata.normalize("NFKC", title)
         if (
-            not title
-            or len(title) > 120
-            or not title.isprintable()
-            or _PRIVATE.search(title)
+            _PRIVATE.search(title)
+            or _PRIVATE.search(normalized)
             or looks_secret(title)
+            or looks_secret(normalized)
         ):
             hidden += 1
             continue
-        if _URGENT.search(title):
+        if _URGENT.search(_NEGATED_URGENCY.sub("", normalized)):
             priority = 0
         elif item.reminder or _TIMED.search(title):
             priority = 1
