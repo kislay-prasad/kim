@@ -365,7 +365,7 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
     if name == "check_email":
         from ultron.server import inbox_summary
 
-        return inbox_summary.prepare(args)
+        return inbox_summary.prepare(args, said)
     if name == "social_draft":
         from ultron.server import social_drafts
 
@@ -726,7 +726,7 @@ def execute(action: str, args: dict[str, Any]) -> str:
     if action == "check_email":
         from ultron.server import inbox_summary
 
-        return inbox_summary.summary(args["limit"])
+        return inbox_summary.execute(args)
     if action == "social_draft":
         from ultron.server import social_drafts
 
