@@ -93,6 +93,47 @@ def _probe(
     raise LocalServiceUnavailable("Local Ollama unavailable")
 
 
+def _require_chat(metadata: Any) -> None:
+    if (
+        not isinstance(metadata, dict)
+        or metadata.get("remote_model")
+        or metadata.get("remote_host")
+        or not isinstance(metadata.get("capabilities"), list)
+        or "completion" not in metadata["capabilities"]
+    ):
+        raise LocalModelRequired
+
+
+def diagnose(url: str, model: str) -> str:
+    """Check the configured model without a prompt, inference or fallback."""
+    if not local_endpoint(url):
+        return "Use a loopback address for Ollama."
+    unavailable = "Select an on-device Ollama model that supports chat."
+    if not model or "cloud" in model.casefold():
+        return unavailable
+    if _inference.locked():
+        return "The local model is busy. Check again after the current task."
+    try:
+        _check_ram()
+        with httpx.Client(trust_env=False, follow_redirects=False) as client:
+            info = client.post(f"{url}/api/show", json={"model": model}, timeout=2)
+        if info.status_code == 404:
+            return "Install the selected model in Ollama or choose an installed model."
+        info.raise_for_status()
+        _require_chat(info.json())
+    except LocalModelRequired:
+        return unavailable
+    except MemoryPressure as exc:
+        return str(exc)
+    except httpx.ConnectError:
+        return "Start Ollama on this computer, then say check my local chat model."
+    except (httpx.HTTPError, ValueError):
+        return (
+            "Ollama did not return usable model details. Check the service and retry."
+        )
+    return "The selected model supports local chat. Response generation was not tested."
+
+
 def stream(
     messages: list[dict[str, Any]],
     url: str,
@@ -112,14 +153,7 @@ def stream(
             return
         info.raise_for_status()
         metadata = info.json()
-        if (
-            not isinstance(metadata, dict)
-            or metadata.get("remote_model")
-            or metadata.get("remote_host")
-            or not isinstance(metadata.get("capabilities"), list)
-            or "completion" not in metadata["capabilities"]
-        ):
-            raise LocalModelRequired
+        _require_chat(metadata)
         if cancelled.is_set():
             return
         payload = {

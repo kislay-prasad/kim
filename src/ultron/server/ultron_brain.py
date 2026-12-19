@@ -1325,6 +1325,13 @@ def _turn(
         yield " ".join(voice_diagnostics.report(LOCAL_URL, local_model).values())
         return
     if re.fullmatch(
+        r"(?:check|diagnose) (?:my |the )?(?:local chat model|ollama(?: model)?)",
+        _command_text(last).rstrip("?.!"),
+        re.I,
+    ):
+        yield voice_ollama.diagnose(LOCAL_URL, local_model)
+        return
+    if re.fullmatch(
         r"(?:check|diagnose) (?:my |the )?(?:voice|speech|whisper) models?",
         _command_text(last).rstrip("?.!"),
         re.I,
