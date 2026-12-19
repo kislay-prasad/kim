@@ -194,3 +194,63 @@ def test_incomplete_project_edits_are_local_and_never_mutate(say, command):
     answer, pending = say(command)
     assert answer and not pending
     assert voice_projects.snapshots()[0]["details"] == {}
+
+
+def test_spoken_project_ids_preserve_review_and_revision_checks(say):
+    with ultron_safety.db() as con:
+        con.executemany(
+            "INSERT INTO projects (id,name) VALUES (?,?)",
+            [(20, "Neighbour"), (21, "Atlas"), (100, "Vega")],
+        )
+    assert "Atlas" in say("Hey Kim, read project twenty-one.")[0]
+    edit = "Set project number twenty one task to review plans"
+    prompt, pending = say(edit)
+    assert pending and "Project 21, Atlas" in prompt
+    say("cancel")
+    assert "review plans" not in say("show project 21")[0]
+    assert say(edit)[1]
+    assert "updated" in say("yes")[0]
+    prompt, pending = say("Preview handoff for project twenty-one")
+    assert pending and "review plans" not in prompt
+    reply = say("yes")[0]
+    assert "review plans" in reply and "Nothing was sent" in reply
+    assert say("clear project TWENTY ONE task")[1]
+    assert say("update project 21 task to inspect parts", "other")[1]
+    say("yes", "other")
+    assert "changed" in say("yes")[0]
+    assert say("delete project one hundred")[1]
+    assert "deleted" in say("yes")[0]
+    assert "inspect parts" in say("read project twenty one")[0]
+    assert "Neighbour" in say("read project twenty")[0]
+    assert "review plans" not in str(ultron_safety.recent_actions())
+
+
+def test_spoken_project_pages_and_malformed_numbers(say):
+    with ultron_safety.db() as con:
+        con.executemany(
+            "INSERT INTO projects (id,name) VALUES (?,?)",
+            [(i, f"Saffron {i}") for i in range(1, 11)],
+        )
+    assert say("show my projects page two") == say("list projects page 2")
+    assert "Saffron 1" in say("read projects page two")[0]
+    before = voice_projects.snapshots()
+    for token in ("zero", "one and two", "two-three", "one hundred one", "1.5"):
+        for cmd in (
+            f"delete project {token}",
+            f"list projects page {token}",
+            f"set project {token} task to wrong",
+            f"preview handoff for project {token}",
+        ):
+            text, pending = say(cmd)
+            assert not pending and "Saffron" not in text
+    text, pending = say("Preview handoff for project two and send it to my phone")
+    assert not pending and "disabled" in text
+    assert voice_projects.snapshots() == before
+
+
+def test_project_task_can_start_with_another_field_name(say):
+    assert say("create project Delta")[1]
+    say("yes")
+    assert say("set project one task decision review")[1]
+    assert "updated" in say("yes")[0]
+    assert voice_projects.snapshots()[0]["details"] == {"task": "decision review"}
