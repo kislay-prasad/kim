@@ -138,8 +138,9 @@ def summary(brief: bool, page: int = 1) -> str:
     if brief:
         from ultron.server import voice_calendar, voice_projects
 
-        lines.append(f"Today is {datetime.now():%A, %d %B}.")
-        lines.extend(voice_calendar.agenda(datetime.now().date())[:3])
+        now = datetime.now()
+        lines.append(f"Today is {now:%A, %d %B}.")
+        lines.extend(voice_calendar.agenda(now.date(), brief_at=now.timestamp()))
         for project in voice_projects.snapshots()[:2]:
             info = project["details"]
             if info.get("task"):
