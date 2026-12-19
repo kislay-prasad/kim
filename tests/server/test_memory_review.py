@@ -201,3 +201,46 @@ def test_pending_memory_writes_recheck_mode(client, monkeypatch, request_text):
     voice_modes.command("a", "companion mode")
     assert say(client, "yes") == voice_modes.DENIED
     assert assistant_tools.memory_facts() == ["I like tea"]
+
+
+def test_spoken_memory_numbers_keep_approvals_and_identity(client, monkeypatch):
+    def forbidden(*args, **kwargs):
+        pytest.fail("Memory command reached a provider")
+
+    monkeypatch.setattr(ultron_brain, "_chat_stream", forbidden)
+    monkeypatch.setattr(ultron_brain, "_prefetch", forbidden)
+    with ultron_safety.db() as con:
+        con.executemany(
+            "INSERT INTO memory VALUES(?,?,1)",
+            [(20, "Neighbour"), (21, "Violet"), (100, "Amber")],
+        )
+    prompt = say(client, "Hey Kim, read memory number twenty-one.")
+    assert "memory 21" in prompt and "Violet" not in prompt
+    assert "Violet" in say(client, "yes")
+    assert "Say yes" in say(client, "Edit memory TWENTY ONE to Indigo")
+    say(client, "cancel")
+    assert "Violet" in assistant_tools.memory_facts()
+    assert "Say yes" in say(client, "Edit memory twenty-one to Indigo")
+    assert "updated" in say(client, "yes")
+    assert "Say yes" in say(client, "Where did memory twenty one come from?")
+    assert "approved edit" in say(client, "yes")
+    assert "Say yes" in say(client, "Delete memory one hundred")
+    assert "Amber" in assistant_tools.memory_facts()
+    assert "deleted" in say(client, "yes")
+    assert assistant_tools.memory_facts() == ["Indigo", "Neighbour"]
+    for word in ("Indigo", "Violet", "Amber"):
+        assert word not in str(ultron_safety.recent_actions())
+
+
+def test_ambiguous_memory_numbers_never_select_a_prefix(client):
+    with ultron_safety.db() as con:
+        con.execute("INSERT INTO memory VALUES(20,'Private',1)")
+        con.execute("INSERT INTO memory VALUES(123456789012345,'Large',1)")
+    for token in ("twenty zero", "twenty 1", "twenty-one and two", "one hundred one"):
+        for action in ("read", "delete", "edit"):
+            suffix = " to Replacement" if action == "edit" else ""
+            reply = say(client, f"{action} memory {token}{suffix}")
+            assert "number" in reply and "Private" not in reply
+            assert "a" not in ultron_brain._DRAFTS
+    assert "Say yes" in say(client, "read memory 123456789012345")
+    assert "Large" in say(client, "yes")
