@@ -7,13 +7,16 @@ import time
 from datetime import date, datetime, timedelta
 from typing import Any
 
+from ultron.server import voice_numbers
 from ultron.server.ultron_safety import _lock, db, looks_secret
 
 _DAY = r"(today|tomorrow|\d{4}-\d\d-\d\d)"
+_CLOCK = r"([a-z0-9:.\- ]{1,40})"
+_LENGTH = r"([0-9]{1,3}|[a-z]+(?:[ -][a-z]+)?) minutes?"
 _ADD = re.compile(
     r"(?:add|create|schedule) (?:an? )?(?:appointment|event) (.+?) (?:on )?"
     + _DAY
-    + r" at (\d{1,2})(?::(\d\d))?\s*(am|pm)? for (\d{1,3}) minutes?",
+    + rf" at {_CLOCK} for {_LENGTH}",
     re.I,
 )
 _SHOW = re.compile(
@@ -22,7 +25,10 @@ _SHOW = re.compile(
     + r")?",
     re.I,
 )
-_CANCEL = re.compile(r"cancel (?:appointment|event) (\d{1,12})", re.I)
+_CANCEL = re.compile(
+    r"cancel (?:appointment|event) (?:number )?([0-9]{1,12}|[a-z]+(?:[ -][a-z]+)?)",
+    re.I,
+)
 _GUARD = re.compile(
     r"(?:(?:add|create|schedule|cancel) (?:an? )?(?:appointment|event)"
     r"|(?:list|read|show)(?: me)? (?:my )?(?:calendar|events|appointments))\b",
@@ -31,8 +37,7 @@ _GUARD = re.compile(
 _PROPOSE = re.compile(
     r"(?:find (?:free |available )?(?:meeting )?times|"
     r"draft (?:a |an )?(?:meeting|appointment) proposal)"
-    r"(?: for)? " + _DAY + r" for (\d{1,3}) minutes?"
-    r"(?: between (\d{1,2})(?::(\d\d))? and (\d{1,2})(?::(\d\d))?)?",
+    r"(?: for)? " + _DAY + rf" for {_LENGTH}(?: between {_CLOCK} and {_CLOCK})?",
     re.I,
 )
 _PROPOSAL_GUARD = re.compile(
@@ -96,12 +101,16 @@ def _proposal(text: str) -> str:
     match = _PROPOSE.fullmatch(text)
     if not match:
         return _EXAMPLE
-    raw, length, h1, m1, h2, m2 = match.groups()
+    raw, length, first_clock, last_clock = match.groups()
     target = day(raw)
-    minutes = int(length)
+    minutes = voice_numbers.number(length)
+    start_time = voice_numbers.clock(first_clock or "09:00")
+    end_time = voice_numbers.clock(last_clock or "17:00")
+    if minutes is None or start_time is None or end_time is None:
+        return _EXAMPLE
     midnight = datetime.combine(target, datetime.min.time())
-    first = midnight.replace(hour=int(h1 or 9), minute=int(m1 or 0))
-    last = midnight.replace(hour=int(h2 or 17), minute=int(m2 or 0))
+    first = midnight.replace(hour=start_time[0], minute=start_time[1])
+    last = midnight.replace(hour=end_time[0], minute=end_time[1])
     if not 5 <= minutes <= 240 or first >= last or target < date.today():
         return _EXAMPLE
     start, end = stamp(first), stamp(last)
@@ -149,10 +158,13 @@ def prepare(text: str) -> str | dict[str, Any]:
             rows = agenda(day(match[1] or "today"))
             return "Local calendar. " + (" ".join(rows) or "No appointments.")
         if match := _CANCEL.fullmatch(text):
+            appointment = voice_numbers.number(match[1])
+            if not appointment:
+                return "Say cancel appointment followed by its number."
             with _lock, db() as con:
                 row = con.execute(
                     "SELECT id,title,start,finish FROM appointments WHERE id=?",
-                    (int(match[1]),),
+                    (appointment,),
                 ).fetchone()
             if not row:
                 return "No matching local appointment."
@@ -160,14 +172,18 @@ def prepare(text: str) -> str | dict[str, Any]:
             question = f"Cancel local appointment {number}, {title}, {_when(a, b)}?"
             args = {"remove": row}
         elif match := _ADD.fullmatch(text):
-            title, raw_day, hour, minute, period, length = match.groups()
-            h, m, duration = int(hour), int(minute or 0), int(length)
-            if not 1 <= duration <= 480 or len(title) > 100 or looks_secret(title):
+            title, raw_day, clock, length = match.groups()
+            parsed = voice_numbers.clock(clock)
+            duration = voice_numbers.number(length)
+            if (
+                parsed is None
+                or duration is None
+                or not 1 <= duration <= 480
+                or len(title) > 100
+                or looks_secret(title)
+            ):
                 return _HELP
-            if period:
-                if not 1 <= h <= 12:
-                    return _HELP
-                h = h % 12 + (12 if period.lower() == "pm" else 0)
+            h, m = parsed
             start = datetime.combine(day(raw_day), datetime.min.time()).replace(
                 hour=h, minute=m
             )

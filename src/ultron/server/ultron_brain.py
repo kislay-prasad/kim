@@ -658,6 +658,7 @@ def _approved(
                     "local_goals",
                     "local_files",
                     "check_email",
+                    "local_calendar",
                     "social_draft",
                 } and not voice_modes.allows(conv, draft["action"]):
                     return voice_modes.DENIED
