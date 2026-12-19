@@ -14,6 +14,7 @@ import logging
 import os
 import re
 import smtplib
+import ssl
 import threading
 import time
 import uuid
@@ -233,7 +234,9 @@ def send_email(to: str, subject: str, body: str, *, sender: str) -> None:
     msg = EmailMessage()
     msg["From"], msg["To"], msg["Subject"] = addr, to, subject
     msg.set_content(body)
-    with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=30) as smtp:
+    with smtplib.SMTP_SSL(
+        "smtp.gmail.com", 465, context=ssl.create_default_context(), timeout=30
+    ) as smtp:
         smtp.login(addr, pw)
         smtp.send_message(msg)
 

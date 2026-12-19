@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import imaplib
 import re
+import ssl
 from collections import Counter
 from email import policy
 from email.parser import BytesHeaderParser
@@ -53,7 +54,9 @@ def summary(limit: int) -> str:
     except RuntimeError:
         return "Gmail is not configured. No connection made."
     try:
-        with imaplib.IMAP4_SSL("imap.gmail.com", timeout=20) as mailbox:
+        with imaplib.IMAP4_SSL(
+            "imap.gmail.com", ssl_context=ssl.create_default_context(), timeout=20
+        ) as mailbox:
             mailbox.login(address, password)
             status, _ = mailbox.select("INBOX", readonly=True)
             if status != "OK":
