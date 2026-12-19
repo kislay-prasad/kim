@@ -19,8 +19,6 @@ _REPEAT = re.compile(
     re.I,
 )
 _ONCE = re.compile(r"remind me (today|tomorrow) at (.{1,40}?) to (.+)", re.I)
-_DIGITAL = re.compile(r"([0-9]{1,2})(?::([0-9]{2}))?", re.I)
-_PERIOD = re.compile(r"([ap])\.?m\.?$", re.I)
 _CANCEL = re.compile(
     r"(?:cancel|remove|delete) (?:my )?reminder(?: number)? "
     r"([0-9]{1,15}|[a-z]+(?:[ -][a-z]+)?)",
@@ -59,31 +57,6 @@ def next_time(now: datetime, pattern: str, hour: int, minute: int) -> datetime:
     raise ValueError("No matching local time")
 
 
-def _clock(value: str) -> tuple[int, int] | None:
-    text = value.lower().strip()
-    if text in {"noon", "midnight"}:
-        return (12 if text == "noon" else 0), 0
-    period = _PERIOD.search(text)
-    if period:
-        text = text[: period.start()].rstrip()
-    if digital := _DIGITAL.fullmatch(text):
-        h, m = int(digital[1]), int(digital[2] or 0)
-    else:
-        # Spoken twelve-hour times need an explicit period.
-        if not period:
-            return None
-        hour, _, minute = text.partition(" ")
-        h = voice_numbers.number(hour)
-        m = voice_numbers.number(minute.removeprefix("oh ")) if minute else 0
-        if h is None or m is None or (minute.startswith("oh ") and m > 9):
-            return None
-    if h > 23 or m > 59 or (period and not 1 <= h <= 12):
-        return None
-    if period:
-        h = h % 12 + (12 if period[1] == "p" else 0)
-    return h, m
-
-
 def preview(text: str) -> str | dict[str, Any]:
     once = _ONCE.fullmatch(text)
     match = once or _REPEAT.fullmatch(text)
@@ -92,7 +65,7 @@ def preview(text: str) -> str | dict[str, Any]:
             return "Try remind me tomorrow at nine AM to review my goals."
         return EXAMPLE
     clock, task = match.groups()[-2:]
-    parsed = _clock(clock)
+    parsed = voice_numbers.clock(clock)
     if not parsed:
         return "Use a time like nine fifteen AM or 18:30."
     h, m = parsed

@@ -498,3 +498,86 @@ def test_one_shot_refuses_invalid_wall_time(say, monkeypatch):
     response, pending = say("Remind me tomorrow at one thirty AM to stretch")
     assert "ambiguous" in response and not pending
     assert "no upcoming" in say("list reminders")[0]
+
+
+def test_spoken_appointments_and_proposal_stay_local(say):
+    request = (
+        "Hey Kim, add appointment design review tomorrow "
+        "at nine fifteen AM for forty-five minutes"
+    )
+    prompt, pending = say(request)
+    assert pending and "09:15 to 10:00" in prompt
+    say("cancel")
+    assert "No appointments" in say("show calendar tomorrow")[0]
+    assert say(request)[1]
+    assert "Added local appointment 1" in say("yes")[0]
+    draft, pending = say(
+        "draft a meeting proposal tomorrow for thirty minutes "
+        "between nine AM and eleven AM"
+    )
+    assert not pending and "Unsent draft" in draft
+    assert "10:00–10:30" in draft and "10:30–11:00" in draft
+    assert "09:00–" not in draft and "design review" not in draft
+    assert say("cancel appointment number one")[1]
+    say("cancel")
+    assert "design review" in say("show calendar tomorrow")[0]
+    assert say("cancel event one")[1]
+    assert "cancelled" in say("yes")[0]
+    assert "No appointments" in say("show calendar tomorrow")[0]
+    assert "design review" not in str(ultron_safety.recent_actions())
+
+
+def test_calendar_mode_is_rechecked_before_writing(say, monkeypatch):
+    from ultron.server import voice_modes
+
+    monkeypatch.setattr(voice_modes, "_sessions", {})
+    command = "schedule event workshop tomorrow at 10 am for 15 minutes"
+    assert say(command)[1]
+    voice_modes.command("reminder-test", "companion mode")
+    assert say("yes")[0] == voice_modes.DENIED
+    voice_modes.clear("reminder-test")
+    assert "No appointments" in say("show calendar tomorrow")[0]
+    assert say(command)[1]
+    assert "Added" in say("yes")[0]
+    assert say("cancel appointment one")[1]
+    voice_modes.command("reminder-test", "companion mode")
+    assert say("yes")[0] == voice_modes.DENIED
+    voice_modes.clear("reminder-test")
+    assert "workshop" in say("show calendar tomorrow")[0]
+
+
+@pytest.mark.parametrize(
+    ("clock", "duration", "expected"),
+    [
+        ("noon", "twenty five", "12:00 to 12:25"),
+        ("three oh five p.m.", "ten", "15:05 to 15:15"),
+        ("12 am", "480", "00:00 to 08:00"),
+        ("18:45", "one hundred", "18:45 to 20:25"),
+    ],
+)
+def test_spoken_and_numeric_calendar_times(say, clock, duration, expected):
+    prompt, pending = say(
+        f"add event review tomorrow at {clock} for {duration} minutes"
+    )
+    assert pending and expected in prompt
+    say("cancel")
+
+
+def test_ambiguous_appointment_commands_are_refused(say):
+    for value in (
+        "nine",
+        "one thirteen",
+        "thirteen PM",
+        "three oh ten PM",
+        "eleven sixty AM",
+    ):
+        assert not say(f"add event visit tomorrow at {value} for ten minutes")[1]
+    for length in ("zero", "one hundred ten", "ten or twenty", "12.5", "481"):
+        assert not say(f"add event visit tomorrow at noon for {length} minutes")[1]
+    assert not say("cancel appointment one and two")[1]
+    for window in ("nine and noon", "noon and nine am", "9 am and 13 pm"):
+        assert (
+            "Try"
+            in say("find free times tomorrow for twenty minutes between " + window)[0]
+        )
+    assert "No appointments" in say("show calendar tomorrow")[0]
