@@ -8,13 +8,10 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 
+from ultron.server import voice_numbers
 from ultron.server.ultron_safety import _lock, db, looks_secret, redact
 
-_WORDS = (
-    "one two three four five six seven eight nine ten eleven twelve thirteen "
-    "fourteen fifteen sixteen seventeen eighteen nineteen twenty"
-).split()
-_NUMBER = r"(?:number )?([0-9]{1,15}|" + "|".join(_WORDS) + ")"
+_NUMBER = r"(?:number )?([0-9]{1,15}|[a-z]{1,9}(?:[ -][a-z]{1,9})??)"
 _READ = re.compile(r"(?:read|show|recall) (?:my )?memory\b|where did memory\b", re.I)
 _SELECT = """
     SELECT m.id, m.fact, m.ts, s.created_at, COALESCE(s.source, 'unknown')
@@ -23,8 +20,9 @@ _SELECT = """
 """
 
 
-def _number(token: str) -> int:
-    return int(token) if token.isdigit() else _WORDS.index(token.lower()) + 1
+def _number(token: str) -> int | None:
+    # Preserve 15-digit database IDs alongside the shared spoken vocabulary.
+    return int(token) if token.isdigit() else voice_numbers.number(token)
 
 
 def entries() -> list[dict[str, Any]]:
@@ -115,9 +113,8 @@ def preview(said: str) -> str | dict[str, Any]:
         r"(?:edit|change|update) memory " + _NUMBER + " to (.+)", said, re.I
     )
     remove = re.fullmatch(r"(?:forget|delete|remove) memory " + _NUMBER, said, re.I)
-    if not (match := change or remove):
-        return "Say delete memory followed by its number from Saved memories."
-    number = _number(match[1])
+    if not (match := change or remove) or not (number := _number(match[1])):
+        return "Use one memory number from Saved memories."
     with _lock, db() as con:
         row = con.execute("SELECT fact,ts FROM memory WHERE id=?", (number,)).fetchone()
     if not row:
