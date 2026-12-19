@@ -742,3 +742,89 @@ def test_clipboard_category_cannot_default_to_read_aloud(say, monkeypatch):
     assert say("classify my clipboard")[1]
     assert "protected" in say("yes")[0]
     read.assert_called_once_with(15)
+
+
+def test_spoken_post_actions_and_review_queue(say, monkeypatch):
+    from types import SimpleNamespace
+
+    from ultron.server import social_drafts
+
+    now = 1752000000
+    monkeypatch.setattr(social_drafts, "time", SimpleNamespace(time=lambda: now))
+    for body in ("first story", "second story", "unscheduled story"):
+        assert say("draft a post saying " + body)[1]
+        say("yes")
+    assert say("Hey Kim, edit post number one to saying hello!")[1]
+    say("yes")
+    assert say("read social post one")[1]
+    assert "saying hello!" in say("yes")[0]
+    assert say("schedule post one in two hours")[1]
+    say("yes")
+    command = "schedule social post number two for review in twenty-five minutes"
+    assert say(command)[1]
+    say("cancel")
+    assert say("list my scheduled posts")[1]
+    result = say("yes")[0]
+    assert "Post 1" in result and "Post 2" not in result
+    assert say(command)[1]
+    say("yes")
+    assert say("show scheduled social posts")[1]
+    result = say("yes")[0]
+    assert result.index("Post 2") < result.index("Post 1")
+    assert "Post 3" not in result and "story" not in result
+    assert say("cancel post number one")[1]
+    say("yes")
+    now += 25 * 60
+    (event,) = social_drafts.take_reviews()
+    assert "Post 2" in event["text"] and "story" not in event["text"]
+    now += 7200
+    assert not social_drafts.take_reviews()
+    assert say("list scheduled posts")[1]
+    assert "No scheduled" in say("yes")[0]
+    assert say("delete post number two")[1]
+    say("cancel")
+    assert say("read post two")[1]
+    assert "second story" in say("yes")[0]
+    assert "story" not in str(ultron_safety.recent_actions())
+
+
+def test_spoken_post_numbers_reject_ambiguity_and_publication(say):
+    assert say("draft a post saying local only")[1]
+    say("yes")
+    for command in (
+        "delete post zero",
+        "delete post one and two",
+        "read post minus one",
+        "schedule post one in zero minutes",
+        "schedule post one in one or two hours",
+        "schedule post one in 10081 minutes",
+        "schedule post one in 169 hours",
+        "edit post one to password: fixture",
+        "publish post one",
+        "send post number one",
+        "schedule post one in twenty minutes and publish",
+    ):
+        assert not say(command)[1], command
+    assert say("list posts")[1]
+    assert "unscheduled" in say("yes")[0]
+
+
+def test_spoken_review_keeps_original_deadline_and_rechecks_mode(say, monkeypatch):
+    from types import SimpleNamespace
+
+    from ultron.server import social_drafts, voice_modes
+
+    monkeypatch.setattr(voice_modes, "_sessions", {})
+    now = 1752000000
+    monkeypatch.setattr(social_drafts, "time", SimpleNamespace(time=lambda: now))
+    with ultron_safety.db() as con:
+        con.execute("INSERT INTO social_drafts(id,body) VALUES(21,'local')")
+    assert say("schedule post twenty one in one minute")[1]
+    now += 60
+    assert "passed" in say("yes")[0]
+    assert say("schedule post twenty-one in ten minutes")[1]
+    voice_modes.command("voice-test", "companion mode")
+    assert say("yes")[0] == voice_modes.DENIED
+    voice_modes.clear("voice-test")
+    assert say("list scheduled posts")[1]
+    assert "No scheduled" in say("yes")[0]
