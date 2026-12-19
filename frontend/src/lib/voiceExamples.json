@@ -2,12 +2,12 @@
   {
     "title": "Plan your day",
     "hint": "Use the number KIM gives you for each goal or project. Handoff previews stay on this PC.",
-    "examples": ["Give me my morning briefing", "What did I miss?", "List my reminders", "Remind me every weekday at 9 AM to review plans", "Add a goal to learn Spanish", "Set goal 1 next step to read a novel", "What should I work on next?", "Create project Atlas", "Set project 1 task to finish design", "List projects", "Preview handoff for project 1", "What time is my morning briefing?", "Set my morning brief to 7:30 AM", "Turn off my morning brief"]
+    "examples": ["Give me my morning briefing", "What did I miss?", "List my reminders", "Remind me every weekday at 9 AM to review plans", "Add a goal to learn Spanish", "Set goal 1 next step to read a novel", "What should I work on next?", "Create project Atlas", "Set project 1 task to finish design", "List projects", "Preview handoff for project 1", "What time is my morning briefing?", "Set my morning brief to 7:30 AM", "Turn off my morning brief", "Remind me tomorrow at eight oh five AM to review my goals", "Cancel reminder number one", "Set goal one progress to fifty percent"]
   },
   {
     "title": "Memory and preferences",
     "hint": "KIM asks before saving changes. Review the numbers in Saved memories.",
-    "examples": ["What do you remember about me?", "Remember that I prefer working on Spanish", "Remember that I prefer 25 minute focus sessions", "Edit memory 1 to I prefer working on drawing", "Delete memory 1"]
+    "examples": ["What do you remember about me?", "Remember that I prefer working on Spanish", "Remember that I prefer 25 minute focus sessions", "Edit memory 1 to I prefer working on drawing", "Delete memory 1", "Read memory number one", "Where did memory one come from?"]
   },
   {
     "title": "Written meeting and call notes",
@@ -57,7 +57,7 @@
   {
     "title": "Social drafts",
     "hint": "Keep up to 20 drafts locally. Scheduling reminds you to review a post. Publishing is off.",
-    "examples": ["Draft a post saying Hello everyone!", "List social posts", "Read post 1", "Edit post 1 to Hello again!", "Schedule post 1 for review in 30 minutes", "Cancel post 1", "Delete post 1"]
+    "examples": ["Draft a post saying Hello everyone!", "List social posts", "Read post 1", "Edit post 1 to Hello again!", "Schedule post 1 for review in 30 minutes", "Cancel post 1", "Delete post 1", "Schedule post one for review in twenty-five minutes", "List my scheduled posts"]
   },
   {
     "title": "Voice appearance",
@@ -87,7 +87,7 @@
   {
     "title": "Local calendar",
     "hint": "Appointments stay on this computer. Use a local date or say tomorrow. These commands do not send invitations.",
-    "examples": ["Add appointment design review tomorrow at 3 pm for 30 minutes", "List appointments tomorrow", "Cancel appointment 1", "Draft a meeting proposal tomorrow for 30 minutes between 9 and 17"]
+    "examples": ["Add appointment design review tomorrow at 3 pm for 30 minutes", "List appointments tomorrow", "Cancel appointment 1", "Draft a meeting proposal tomorrow for 30 minutes between 9 and 17", "Add appointment design review tomorrow at nine fifteen AM for forty-five minutes", "Draft a meeting proposal tomorrow for thirty minutes between nine AM and eleven AM", "Cancel appointment number one"]
   },
   {
     "title": "Folder backups",
