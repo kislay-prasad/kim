@@ -349,3 +349,68 @@ def test_brief_intervals_are_half_open_at_the_current_time(say, monkeypatch):
     assert "already done" not in answer
     assert "starting now" in answer and "In progress" in answer
     assert "show calendar today" not in answer.lower()
+
+
+@pytest.mark.parametrize(
+    ("spoken", "time"),
+    [
+        ("seven oh five", "07:05"),
+        ("eight twenty-seven AM", "08:27"),
+        ("eleven fifty nine a.m.", "11:59"),
+        ("twelve fifteen AM", "00:15"),
+        ("midnight", "00:00"),
+        ("9:13", "09:13"),
+    ],
+)
+def test_spoken_morning_minutes_need_approval(say, monkeypatch, spoken, time):
+    monkeypatch.setenv("ULTRON_BRIEF_TIME", "")
+    request = "Hey Kim, schedule my morning briefing for " + spoken
+    prompt, pending = say(request)
+    assert pending and time in prompt and "only announce" in prompt
+    say("cancel")
+    assert "off" in say("what time is my morning briefing")[0]
+    assert say(request)[1]
+    assert time in say("yes")[0]
+    assert time in say("what time is my morning briefing")[0]
+    assert time not in str(ultron_safety.recent_actions())
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "noon",
+        "twelve thirty",
+        "12:15 pm",
+        "seven PM",
+        "seven oh ten",
+        "seven sixty",
+        "eight or nine",
+        "nine AM and send email",
+        "7:30 PM AM",
+    ],
+)
+def test_invalid_spoken_morning_times_never_create_a_draft(say, value):
+    result, pending = say("set my morning brief for " + value)
+    assert not pending and "morning time" in result
+    assert not ultron_brain._DRAFTS
+    with ultron_safety.db() as con:
+        assert not con.execute("SELECT * FROM kv WHERE k LIKE 'brief_%'").fetchall()
+
+
+def test_focus_duration_uses_approved_spoken_memory(say):
+    assert say("add a goal to practice piano")[1]
+    say("yes")
+    request = "remember that I prefer twenty five minute focus sessions"
+    assert say(request)[1]
+    say("cancel")
+    assert "25 minutes" not in say("what should I focus on")[0]
+    assert say(request)[1]
+    say("yes")
+    suggestion = say("what should I focus on")[0]
+    assert "25 minutes" in suggestion and "memory 1" in suggestion
+    assert say("edit memory 1 to I prefer forty-five-minute focus sessions")[1]
+    say("yes")
+    assert "45 minutes" in say("suggest my next task")[0]
+    assert say("delete memory 1")[1]
+    say("yes")
+    assert "45 minutes" not in say("suggest my next task")[0]
