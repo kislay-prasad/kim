@@ -107,14 +107,23 @@ def _probe(
     raise LocalServiceUnavailable("Local Ollama unavailable")
 
 
+def supports_local(metadata: Any, capability: str) -> bool:
+    """Require an unambiguous local /api/show response before using private data."""
+    if not isinstance(metadata, dict):
+        return False
+    # A remote field with an empty or malformed value cannot establish locality.
+    if "remote_model" in metadata or "remote_host" in metadata:
+        return False
+    capabilities = metadata.get("capabilities")
+    return (
+        isinstance(capabilities, list)
+        and all(isinstance(item, str) and item.strip() for item in capabilities)
+        and capability in capabilities
+    )
+
+
 def _require_chat(metadata: Any) -> None:
-    if (
-        not isinstance(metadata, dict)
-        or metadata.get("remote_model")
-        or metadata.get("remote_host")
-        or not isinstance(metadata.get("capabilities"), list)
-        or "completion" not in metadata["capabilities"]
-    ):
+    if not supports_local(metadata, "completion"):
         raise LocalModelRequired
 
 
