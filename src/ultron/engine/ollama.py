@@ -142,7 +142,15 @@ class OllamaEngine(AsyncHTTPEngineMixin, InferenceEngine):
         # the async stream path with no real Ollama server. ``None`` in production so
         # httpx uses its default networking.
         self._async_transport: httpx.AsyncBaseTransport | None = None
-        self._client = httpx.Client(base_url=self._host, timeout=timeout)
+        # Local prompts and health probes must stay off environment proxies.
+        self._trust_env = httpx.URL(self._host).host not in {
+            "127.0.0.1",
+            "::1",
+            "localhost",
+        }
+        self._client = httpx.Client(
+            base_url=self._host, timeout=timeout, trust_env=self._trust_env
+        )
         # Last stream usage — captured from Ollama's final chunk
         self._last_stream_usage: Dict[str, int] = {}
 
@@ -550,7 +558,16 @@ class OllamaEngine(AsyncHTTPEngineMixin, InferenceEngine):
             )
             return []
         data = resp.json()
-        return [m["name"] for m in data.get("models", [])]
+        return [
+            m["name"]
+            for m in data.get("models", [])
+            if isinstance(m, dict)
+            and isinstance(m.get("name"), str)
+            and m["name"].strip()
+            and "cloud" not in m["name"].casefold()
+            and "remote_host" not in m
+            and "remote_model" not in m
+        ]
 
     def health(self) -> bool:
         try:

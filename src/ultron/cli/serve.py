@@ -265,6 +265,23 @@ def serve(
     selection_model = (
         model_name or config.server.model or config.intelligence.default_model or None
     )
+    # The desktop starts serve with an explicit Ollama selection. Validate
+    # both the engine host and the voice endpoint before any health probe.
+    local_only = (engine_key or config.engine.default) == "ollama"
+    if local_only:
+        from ultron.server.voice_diagnostics import local_endpoint
+
+        # Pin config-driven startup too. An unspecified key allows discovery
+        # to choose a different provider when the configured engine is down.
+        engine_key = "ollama"
+        host = os.environ.get("OLLAMA_HOST") or "http://localhost:11434"
+        if (
+            not local_endpoint(host)
+            or not local_endpoint(config.engine.ollama_host or host)
+            or "cloud" in (selection_model or "").casefold()
+        ):
+            raise click.ClickException("Use a local Ollama host and on-device model.")
+
     resolved = get_engine(config, engine_key, model=selection_model)
     if resolved is None:
         console.print(
@@ -292,7 +309,7 @@ def serve(
         or os.environ.get("GOOGLE_API_KEY")
         or os.environ.get("OPENROUTER_API_KEY")
     )
-    if _has_cloud and engine_name != "cloud":
+    if not local_only and _has_cloud and engine_name != "cloud":
         try:
             from ultron.engine.cloud import CloudEngine
 
@@ -328,9 +345,22 @@ def serve(
     except Exception as exc:
         logger.debug("Engine instrumentation failed: %s", exc)
 
-    # Discover models
-    all_engines = discover_engines(config)
-    all_models = discover_models(all_engines)
+    # Keep the secured engine authoritative. A MultiEngine would also hide
+    # the desktop model selection from the voice router.
+    if local_only:
+        installed = _safe_list_models(engine)
+        if not installed or (
+            selection_model
+            and selection_model not in installed
+            and f"{selection_model}:latest" not in installed
+        ):
+            raise click.ClickException("Choose an installed local Ollama model.")
+        model_name = selection_model or installed[0]
+        all_engines = [(engine_name, engine)]
+        all_models = {engine_name: installed}
+    else:
+        all_engines = discover_engines(config)
+        all_models = discover_models(all_engines)
     for ek, model_ids in all_models.items():
         merge_discovered_models(ek, model_ids)
 
