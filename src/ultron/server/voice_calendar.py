@@ -69,17 +69,27 @@ def _when(start: float, end: float) -> str:
     return f"{first:%d %b %Y %H:%M} to {datetime.fromtimestamp(end):%H:%M}"
 
 
-def agenda(target: date) -> list[str]:
+def agenda(target: date, *, brief_at: float | None = None) -> list[str]:
+    """Keep the full day for calendar reads and only remaining items for briefs."""
     start = datetime.combine(target, datetime.min.time())
+    finish = stamp(start + timedelta(days=1))
+    since = stamp(start) if brief_at is None else brief_at
+    # A fourth row is enough to indicate there are more appointments.
+    limit = -1 if brief_at is None else 4
     with _lock, db() as con:
         rows = con.execute(
             "SELECT id,title,start,finish FROM appointments "
-            "WHERE start<? AND finish>? ORDER BY start",
-            (stamp(start + timedelta(days=1)), stamp(start)),
+            "WHERE start<? AND finish>? ORDER BY start,id LIMIT ?",
+            (finish, since, limit),
         ).fetchall()
-    return [
-        f"Appointment {number}, {title}, {_when(a, b)}." for number, title, a, b in rows
-    ]
+    lines = []
+    for number, title, a, b in rows:
+        if brief_at is not None and len(lines) == 3:
+            lines.append("For more appointments, say show calendar today.")
+            break
+        prefix = "In progress. " if brief_at is not None and a <= brief_at else ""
+        lines.append(f"{prefix}Appointment {number}, {title}, {_when(a, b)}.")
+    return lines
 
 
 def _proposal(text: str) -> str:

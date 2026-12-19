@@ -279,3 +279,73 @@ def test_compound_spoken_goal_number_and_stale_approval(say):
     assert "task 23, 75 percent" in say("list goals page five")[0]
     assert say("set goal to read one book")[1]
     assert "Added goal 24" in say("yes")[0]
+
+
+def test_brief_prioritizes_current_and_upcoming_local_appointments(say, monkeypatch):
+    from datetime import datetime, timedelta
+
+    from ultron.server import goal_briefing
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls):
+            return cls(2030, 6, 4, 10, 0)
+
+    monkeypatch.setattr(goal_briefing, "datetime", Clock)
+    now = Clock.now()
+    with ultron_safety.db() as con:
+        for name, begin, end in [
+            ("finished early", -180, -120),
+            ("finished later", -120, -90),
+            ("just ended", -90, -30),
+            ("in session", -30, 10),
+            ("next meeting", 15, 30),
+            ("follow up", 30, 45),
+            ("late review", 60, 90),
+            ("tomorrow meeting", 840, 860),
+        ]:
+            con.execute(
+                "INSERT INTO appointments(title,start,finish) VALUES(?,?,?)",
+                (
+                    name,
+                    (now + timedelta(minutes=begin)).timestamp(),
+                    (now + timedelta(minutes=end)).timestamp(),
+                ),
+            )
+    answer, pending = say("Hey Kim, give me my morning briefing.")
+    assert not pending and "In progress" in answer
+    assert (
+        answer.index("in session")
+        < answer.index("next meeting")
+        < answer.index("follow up")
+    )
+    assert "more" in answer and "show calendar today" in answer.lower()
+    for title in ("finished", "just ended", "late review", "tomorrow meeting"):
+        assert title not in answer
+    full = say("show calendar 2030-06-04")[0]
+    assert "finished early" in full and "late review" in full
+    assert "tomorrow meeting" not in full
+    assert "in session" not in str(ultron_safety.recent_actions())
+
+
+def test_brief_intervals_are_half_open_at_the_current_time(say, monkeypatch):
+    from datetime import datetime
+
+    from ultron.server import goal_briefing
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls):
+            return cls(2030, 6, 4, 9)
+
+    monkeypatch.setattr(goal_briefing, "datetime", Clock)
+    now = Clock.now().timestamp()
+    with ultron_safety.db() as con:
+        con.executemany(
+            "INSERT INTO appointments(title,start,finish) VALUES(?,?,?)",
+            [("already done", now - 600, now), ("starting now", now, now + 600)],
+        )
+    answer = say("read my morning brief")[0]
+    assert "already done" not in answer
+    assert "starting now" in answer and "In progress" in answer
+    assert "show calendar today" not in answer.lower()
