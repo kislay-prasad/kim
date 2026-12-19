@@ -7,11 +7,11 @@ import re
 from datetime import date
 from typing import Any
 
+from ultron.server import voice_numbers
 from ultron.server.ultron_safety import _lock, db, looks_secret
 
-_PREVIEW = re.compile(
-    r"preview (?:a |the )?(?:task )?handoff for project (\d{1,12})", re.I
-)
+_ID = r"(?:number )?([0-9]{1,12}|[a-z]{1,9}(?:[ -][a-z]{1,9})??)"
+_PREVIEW = re.compile(r"preview (?:a |the )?(?:task )?handoff for project " + _ID, re.I)
 _DEVICE = re.compile(
     r"(?:(?:pair|unpair|connect|disconnect|revoke) "
     r"(?:(?:my|a|the|another|this|paired|new|second) )*"
@@ -40,14 +40,14 @@ def device_request(text: str) -> str | None:
 
 _CREATE = re.compile(r"(?:add|create|start) (?:a )?project (?:called )?(.+)", re.I)
 _LIST = re.compile(
-    r"(?:list|show|read)(?: me)? (?:my )?projects(?: page (\d{1,6}))?", re.I
+    r"(?:list|show|read)(?: me)? (?:my )?projects(?: page (.{1,32}))?", re.I
 )
 _PAGE_SIZE = 8
-_ITEM = re.compile(r"(show|read|delete) project (\d{1,12})", re.I)
+_ITEM = re.compile(r"(show|read|delete) project " + _ID, re.I)
 _FIELD = r"(objective|decision|milestone|deadline|blocker|task)"
-_CLEAR = re.compile(r"clear project (\d{1,12}) " + _FIELD, re.I)
+_CLEAR = re.compile(r"clear project " + _ID + " " + _FIELD, re.I)
 _UPDATE = re.compile(
-    r"(?:set|update) project (\d{1,12}) " + _FIELD + r" (?:to )?(.+)",
+    r"(?:set|update) project " + _ID + " " + _FIELD + r" (?:to )?(.+)",
     re.I,
 )
 _HELP = "Try create project Atlas, then set project 1 objective to finish the design."
@@ -86,7 +86,9 @@ def _preview(question: str, **args: Any) -> dict[str, Any]:
 
 def prepare(text: str) -> str | dict[str, Any]:
     if listing := _LIST.fullmatch(text):
-        page = max(1, int(listing[1] or 1))
+        page = voice_numbers.number(listing[1] or "1")
+        if not page or page > 999999:
+            return "Choose a project page from 1 to 999999."
         with _lock, db() as con:
             rows = con.execute(
                 "SELECT id,name FROM projects ORDER BY id DESC LIMIT ? OFFSET ?",
@@ -110,7 +112,9 @@ def prepare(text: str) -> str | dict[str, Any]:
             return "Use a project name up to 72 characters."
         return _preview(f"Create local project {name}?", name=name)
     if handoff := _PREVIEW.fullmatch(text):
-        number = int(handoff[1])
+        number = voice_numbers.number(handoff[1])
+        if not number:
+            return "Choose one project number for a local preview."
         with _lock, db() as con:
             row = con.execute(
                 "SELECT revision FROM projects WHERE id=?", (number,)
@@ -128,7 +132,9 @@ def prepare(text: str) -> str | dict[str, Any]:
     update = _UPDATE.fullmatch(text) or _CLEAR.fullmatch(text)
     if not item and not update:
         return _HELP
-    number = int(item[2] if item else update[1])
+    number = voice_numbers.number(item[2] if item else update[1])
+    if not number:
+        return "Choose one project number. Say list projects."
     with _lock, db() as con:
         row = con.execute(
             "SELECT name,details,revision FROM projects WHERE id=?", (number,)
