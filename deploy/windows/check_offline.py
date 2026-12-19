@@ -23,7 +23,7 @@ def check(profile: Path, phase: str) -> None:
             raise RuntimeError("Unexpected network access")
 
     sys.addaudithook(deny_network)
-    from ultron.server import assistant_tools, ultron_brain, ultron_safety
+    from ultron.server import assistant_tools, ultron_brain, ultron_safety, voice_files
 
     if ultron_safety.DB_PATH != profile / "ultron.db":
         raise SystemExit("Probe profile was ignored")
@@ -56,8 +56,41 @@ def check(profile: Path, phase: str) -> None:
         raise SystemExit("Missing or duplicate memory approval")
     if "jasmine" in str(actions).lower():
         raise SystemExit("Private content in action log")
+    # Direct every document operation into this disposable test profile.
+    voice_files._HOME = profile
+    docs = profile / "Documents"
+    current = docs / "Notebook" / "sample.txt"
+    restored = docs / "Notebook restored 1"
+    if phase == "create":
+        current.parent.mkdir(parents=True)
+        current.write_bytes(b"original")
+        say("Back up folder Notebook in Documents", "Nothing overwritten", pending=True)
+        if (docs / "KIM Backups").exists():
+            raise SystemExit("Backup created before approval")
+        say("yes", "Verified backup 1")
+        current.write_bytes(b"current")
+    else:
+        say("Inspect backup one", "sample.txt")
+        for answer in ("cancel", "yes"):
+            say("Restore backup one", "Notebook restored 1", pending=True)
+            if restored.exists():
+                raise SystemExit("Restore created before approval")
+            if answer == "cancel":
+                say(answer, "cancelled")
+                if restored.exists():
+                    raise SystemExit("Cancelled restore created files")
+            else:
+                say(answer, "Verified restored copy")
+        if (restored / "sample.txt").read_bytes() != b"original":
+            raise SystemExit("Restored content differs")
+        say("Restore backup one", "Destination already exists")
+    if current.read_bytes() != b"current":
+        raise SystemExit("Source file changed")
+    if "notebook" in str(ultron_safety.recent_actions()).lower():
+        raise SystemExit("Backup name in action log")
     if attempts:
         raise SystemExit("Network attempted during offline probe")
+    print(f"Offline backup {phase} passed with source edit preserved")
     print(f"Offline memory {phase} passed with one redacted approval")
 
 
