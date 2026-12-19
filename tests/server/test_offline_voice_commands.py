@@ -866,3 +866,132 @@ def test_spoken_review_keeps_original_deadline_and_rechecks_mode(say, monkeypatc
     voice_modes.clear("voice-test")
     assert say("list scheduled posts")[1]
     assert "No scheduled" in say("yes")[0]
+
+
+@pytest.fixture
+def mailbox(monkeypatch):
+    from unittest.mock import MagicMock
+
+    from ultron.server import inbox_summary
+
+    monkeypatch.setenv("GMAIL_ADDRESS", "tester@mock.local")
+    monkeypatch.setenv("GMAIL_APP_PASSWORD", "test-secret")
+    connect = MagicMock()
+    server = connect.return_value.__enter__.return_value
+    server.select.return_value = ("OK", [b"1"])
+
+    def respond(operation, *_):
+        if operation == "search":
+            return "OK", [b"42"]
+        return "OK", [(b"", b"Subject: Invoice for private order\r\n\r\n")]
+
+    server.uid.side_effect = respond
+    monkeypatch.setattr(inbox_summary.imaplib, "IMAP4_SSL", connect)
+    return connect
+
+
+def test_offline_inbox_is_opt_in_and_count_only(say, mailbox, monkeypatch):
+    save = "Hey Kim, check and save my inbox summary"
+    read = "read my saved inbox summary"
+    assert say(save)[1]
+    say("cancel")
+    mailbox.assert_not_called()
+    assert say("check my inbox")[1]
+    assert "receipts 1" in say("yes")[0]
+    assert "No saved" in say(read)[0]
+    assert "Gmail" in say(save)[0]
+    assert "Saved" in say("yes")[0]
+    assert mailbox.call_count == 2
+    monkeypatch.delenv("GMAIL_APP_PASSWORD")
+    prompt, pending = say(read)
+    assert pending and "offline" in prompt and "receipts" not in prompt
+    say("cancel")
+    assert say("what is my saved inbox summary")[1]
+    result = say("yes")[0]
+    assert "Saved" in result and "receipts 1" in result and "1 unread" in result
+    assert "out of date" in result
+    assert say("delete my saved inbox summary")[1]
+    say("cancel")
+    assert say("forget my saved inbox summary")[1]
+    assert "deleted" in say("yes")[0]
+    assert "No saved" in say(read)[0]
+    assert mailbox.call_count == 2
+    for item in ("tester@mock.local", "test-secret", "private order", "receipts 1"):
+        assert item not in str(ultron_safety.recent_actions())
+    data = ultron_safety.DB_PATH.read_bytes()
+    for private in (b"tester@mock.local", b"test-secret", b"private order"):
+        assert private not in data
+
+
+def test_inbox_approval_binds_account_and_saved_version(say, mailbox, monkeypatch):
+    from ultron.server import voice_modes
+
+    monkeypatch.setattr(voice_modes, "_sessions", {})
+    save = "save my inbox summary"
+    read = "read my saved inbox summary"
+    assert say(save)[1]
+    monkeypatch.setenv("GMAIL_ADDRESS", "other@mock.local")
+    assert "changed" in say("yes")[0]
+    mailbox.assert_not_called()
+    assert say(save)[1]
+    assert "Saved" in say("yes")[0]
+    assert say(read)[1]
+    monkeypatch.setenv("GMAIL_ADDRESS", "tester@mock.local")
+    assert "changed" in say("yes")[0]
+    assert "No saved" in say(read)[0]
+    monkeypatch.setenv("GMAIL_ADDRESS", "other@mock.local")
+    assert say("delete my saved inbox summary")[1]
+    for text in (save, "yes"):
+        ultron_brain.reply("other", [{"role": "user", "content": text}])
+    assert "changed" in say("yes")[0]
+    assert say(read)[1]
+    voice_modes.command("voice-test", "companion mode")
+    assert say("yes")[0] == voice_modes.DENIED
+    assert mailbox.call_count == 2
+
+
+def test_failed_inbox_refresh_keeps_previous_snapshot(say, mailbox):
+    assert say("save my inbox summary")[1]
+    assert "Saved" in say("yes")[0]
+    mailbox.side_effect = OSError("synthetic failure")
+    assert say("save my inbox summary")[1]
+    assert "Could not verify" in say("yes")[0]
+    assert say("read saved inbox summary")[1]
+    assert "receipts 1" in say("yes")[0]
+    assert mailbox.call_count == 2
+    assert not say("read my saved inbox summary and send it")[1]
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        '["read private notes", 1, 1, 0, 0, 0]',
+        "[0, 1, 1, 1, 0, 0]",
+        "[0, 1, true, 0, 0, 0]",
+        "[0, 0, 0, -1, 1, 0]",
+        "[0, 100000000000000, 5, 0, 0, 0]",
+        "x" * 257,
+    ],
+)
+def test_corrupt_saved_counts_are_never_spoken(say, mailbox, invalid):
+    assert say("save my inbox summary")[1]
+    say("yes")
+    with ultron_safety.db() as con:
+        con.execute("UPDATE kv SET v=? WHERE k LIKE 'inbox_counts:%'", (invalid,))
+    assert say("what's my saved inbox summary")[1]
+    assert invalid not in str(ultron_brain._DRAFTS)
+    result = say("yes")[0]
+    assert "Could not verify" in result and "private notes" not in result
+    assert say("delete saved inbox summary")[1]
+    assert "deleted" in say("yes")[0]
+    mailbox.assert_called_once()
+
+
+def test_inbox_tool_arguments_cannot_opt_into_storage(say, mailbox):
+    result = ultron_brain._run_tool(
+        "voice-test", "check_email", {"op": "save", "key": "untrusted"}
+    )
+    assert "must confirm" in result
+    assert "receipts 1" in say("yes")[0]
+    assert "No saved" in say("read my saved inbox summary")[0]
+    mailbox.assert_called_once()
