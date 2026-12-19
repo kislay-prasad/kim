@@ -75,3 +75,59 @@ def test_notification_consent_and_audit(monkeypatch, tmp_path):
     read.assert_called_once()
     blocked.assert_not_called()
     assert "AB-CD" not in str(ultron_safety.recent_actions())
+
+
+def test_windows_listener_must_be_allowed_and_only_returns_titles(monkeypatch):
+    import asyncio
+    import sys
+    from datetime import datetime
+    from types import ModuleType, SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    # Simulate the WinRT projection without querying the runner's notifications.
+    name = "winrt.windows.ui.notifications"
+    for module in (
+        "winrt",
+        "winrt.windows",
+        "winrt.windows.ui",
+        name,
+        name + ".management",
+    ):
+        monkeypatch.setitem(sys.modules, module, ModuleType(module))
+    monkeypatch.setattr(
+        sys.modules[name], "NotificationKinds", SimpleNamespace(TOAST=8), raising=False
+    )
+    management = sys.modules[name + ".management"]
+    listener = Mock()
+    listener.get_notifications_async = AsyncMock()
+    monkeypatch.setattr(
+        management,
+        "UserNotificationListener",
+        SimpleNamespace(current=listener),
+        raising=False,
+    )
+    monkeypatch.setattr(
+        management,
+        "UserNotificationListenerAccessStatus",
+        SimpleNamespace(ALLOWED=1),
+        raising=False,
+    )
+
+    listener.get_access_status.return_value = 0
+    assert asyncio.run(notices._windows()) is None
+    listener.get_notifications_async.assert_not_called()
+
+    listener.get_access_status.return_value = 1
+    item = Mock()
+    item.creation_time = datetime.now()
+    binding = Mock()
+    binding.get_text_elements.return_value = [
+        SimpleNamespace(text="Meeting"),
+        SimpleNamespace(text="Private message body"),
+    ]
+    item.notification.visual.bindings = [binding]
+    listener.get_notifications_async.return_value = [item]
+    assert asyncio.run(notices._windows()) == [
+        notices.Notice("Meeting", item.creation_time.timestamp())
+    ]
+    listener.get_notifications_async.assert_awaited_once_with(8)
