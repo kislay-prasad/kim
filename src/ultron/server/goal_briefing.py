@@ -8,6 +8,7 @@ import sqlite3
 from datetime import datetime, timedelta
 from typing import Any
 
+from ultron.server import voice_numbers
 from ultron.server.ultron_safety import _lock, db, looks_secret
 from ultron.server.voice_numbers import number as _number
 
@@ -28,15 +29,16 @@ _BRIEF = re.compile(
 )
 _NOTICE = re.compile(
     r"(what time is|set|schedule|disable|turn off) (?:my |the )?"
-    r"morning brief(?:ing)?(?: notice)?(?: (?:to|at) (.*))?",
+    r"morning brief(?:ing)?(?: notice)?(?: (?:to|at|for) (.*))?",
     re.I,
 )
-_MORNING = re.compile(r"([01]?[0-9])(?::([0-5][0-9]))?(?: *a\.?m\.?)?", re.I)
 _FOCUS = re.compile(
     r"what should i (?:work on|focus on)(?: next)?|suggest (?:a |my )?next task", re.I
 )
 _TOPIC = re.compile(r"i prefer working on (.{2,60})", re.I)
-_DURATION = re.compile(r"i prefer (\d{1,3})[ -]minute focus sessions", re.I)
+_DURATION = re.compile(
+    r"i prefer ([0-9]{1,3}|[a-z]+(?:[ -][a-z]+)?)[ -]minute focus sessions", re.I
+)
 HELP = "Try add a goal to study Spanish. Then say set goal 1 next step to read."
 
 
@@ -79,8 +81,9 @@ def _suggest() -> str:
         if topic is None and (match := _TOPIC.fullmatch(fact)):
             topic = (number, match[1].casefold())
         if duration is None and (match := _DURATION.fullmatch(fact)):
-            if 5 <= int(match[1]) <= 120:
-                duration = (number, int(match[1]))
+            minutes = _number(match[1])
+            if minutes is not None and 5 <= minutes <= 120:
+                duration = (number, minutes)
         if topic and duration:
             break
     eligible = goals
@@ -181,16 +184,16 @@ def notice_settings(con: sqlite3.Connection) -> dict[str, str]:
 
 
 def _morning_time(value: str) -> str | None:
-    spoken = re.sub(r" *a\.?m\.?$", "", value.lower()).strip()
-    hours = "one two three four five six seven eight nine ten eleven".split()
-    minutes = {"": "00", "fifteen": "15", "thirty": "30", "forty five": "45"}
-    hour, _, minute = spoken.partition(" ")
-    if hour in hours and minute in minutes:
-        return f"{hours.index(hour) + 1:02}:{minutes[minute]}"
-    match = _MORNING.fullmatch(value)
-    if not match or int(match[1]) >= 12:
+    parsed = voice_numbers.clock(value)
+    if parsed is None:
+        # Morning implies AM for one through eleven. Twelve needs an explicit AM.
+        hour = _number(value.lower().partition(" ")[0])
+        if hour is None or not 1 <= hour <= 11:
+            return None
+        parsed = voice_numbers.clock(value + " AM")
+    if parsed is None or parsed[0] >= 12:
         return None
-    return f"{int(match[1]):02}:{match[2] or '00'}"
+    return f"{parsed[0]:02}:{parsed[1]:02}"
 
 
 def _notice_request(match: re.Match[str]) -> str | dict[str, Any]:
