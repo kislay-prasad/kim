@@ -628,6 +628,8 @@ def test_guide_reaches_intended_action_with_wake_word(monkeypatch):
     groups = {
         "Plan your day": [
             "local_goals",
+            "local_goals",
+            "local_goals",
             "local_notifications",
             "list_reminders",
             "set_reminder",

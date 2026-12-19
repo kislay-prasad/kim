@@ -414,3 +414,54 @@ def test_focus_duration_uses_approved_spoken_memory(say):
     assert say("delete memory 1")[1]
     say("yes")
     assert "45 minutes" not in say("suggest my next task")[0]
+
+
+def test_brief_continues_by_goal_id_across_changes_and_sessions(say):
+    with ultron_safety.db() as con:
+        con.executemany(
+            "INSERT INTO goals(title, progress, next_step) VALUES (?, ?, ?)",
+            [
+                (f"Topic {i}", 100 if i in (2, 5) else 10, f"Practice {i}")
+                for i in range(1, 10)
+            ],
+        )
+    brief, pending = say("Hey Kim, read my morning briefing.")
+    assert not pending
+    assert "Practice 4" in brief and "Topic 6" not in brief
+    assert "read active goals after goal 4" in brief
+    assert "Topic 2" not in brief
+    assert say("complete goal one")[1]
+    say("yes")
+    assert say("delete goal four")[1]
+    say("yes")
+    more, pending = say("Read my active goals after goal four.", "new")
+    assert not pending
+    assert "Today is" not in more and "Topic 5" not in more
+    assert all(f"Practice {i}" in more for i in (6, 7, 8))
+    assert "Topic 9" not in more and "read active goals after goal 8" in more
+    last = say("list active goals after goal 8")[0]
+    assert "Practice 9" in last and "after goal" not in last
+    assert "No more active goals" in say("read active goals after goal nine")[0]
+    assert "Practice 6" not in str(ultron_safety.recent_actions())
+
+
+def test_brief_exact_limit_and_active_list_exclude_completed(say):
+    with ultron_safety.db() as con:
+        con.executemany(
+            "INSERT INTO goals(title, progress) VALUES (?, ?)",
+            [("finished", 100), ("first", 0), ("second", 5), ("third", 70)],
+        )
+    for command in ("morning brief", "list my active goals"):
+        answer, pending = say(command)
+        assert not pending and "third" in answer
+        assert "finished" not in answer and "after goal" not in answer
+    assert "finished" in say("list goals")[0]
+
+
+@pytest.mark.parametrize("suffix", ["zero", "-1", "one or two", "9" * 13, ""])
+def test_invalid_goal_continuation_is_local_and_reveals_no_details(say, suffix):
+    with ultron_safety.db() as con:
+        con.execute("INSERT INTO goals(title) VALUES ('private topic')")
+    answer, pending = say(f"read active goals after goal {suffix}".strip())
+    assert not pending and "positive goal number" in answer
+    assert "private topic" not in answer
