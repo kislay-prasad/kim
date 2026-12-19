@@ -414,6 +414,83 @@ def test_versioned_folder_copy_and_separate_restore(atlas):
     assert "Atlas" not in str(ultron_safety.recent_actions())
 
 
+def test_spoken_backup_file_pages_and_version_restore(atlas):
+    say, source = atlas
+    for i in range(10):
+        (source / f"extra{i}.txt").write_text(f"original {i}")
+    assert say("back up folder Atlas in Documents")[1]
+    assert "Verified backup 1" in say("yes")[0]
+    with ultron_safety.db() as con:
+        con.execute("UPDATE folder_backups SET id=21 WHERE id=1")
+    first, pending = say("Hey Kim, inspect backup number twenty-one.")
+    assert not pending and "extra0.txt" in first and "extra5.txt" not in first
+    assert "inspect backup 21 page 2" in first
+    second, pending = say("show backup twenty one page two")
+    assert not pending and "extra5.txt" in second and "extra0.txt" not in second
+    assert "one.txt" not in second and "page 3" in second
+    last = say("inspect backup 21 page three")[0]
+    assert "one.txt" in last and "two.md" in last and "page 4" not in last
+    assert "No files" in say("inspect backup twenty one page four")[0]
+    (source / "extra0.txt").write_text("current")
+    restored = source.parent / "Atlas restored 21"
+    command = "restore backup twenty-one"
+    prompt, pending = say(command)
+    assert pending and "Restore backup 21" in prompt and "Atlas restored 21" in prompt
+    say("cancel")
+    assert not restored.exists()
+    assert say(command)[1]
+    assert "Verified restored" in say("yes")[0]
+    assert (restored / "extra0.txt").read_text() == "original 0"
+    assert (source / "extra0.txt").read_text() == "current"
+    assert not say(command)[1]
+    assert "extra0" not in str(ultron_safety.recent_actions())
+
+
+def test_spoken_backup_dates_and_pages(atlas, monkeypatch):
+    from datetime import date
+
+    from ultron.server import voice_backups
+
+    class Today(date):
+        @classmethod
+        def today(cls):
+            return cls(2028, 3, 1)
+
+    monkeypatch.setattr(voice_backups, "date", Today)
+    say, _ = atlas
+    with ultron_safety.db() as con:
+        con.executemany(
+            "INSERT INTO folder_backups(source,version,manifest) VALUES(?,?,'{}')",
+            [(f"Set {i}", f"2028-02-29 01.00.0{i}.000000") for i in range(6)]
+            + [("Current", "2028-03-01 01.00.00.000000")],
+        )
+    today = say("list my backups today")[0]
+    assert "Current" in today and "Set" not in today
+    first = say("show backups from yesterday")[0]
+    assert "Set 5" in first and "Set 0" not in first and "Current" not in first
+    assert "list backups on 2028-02-29 page 2" in first
+    second = say("list backups yesterday page two")[0]
+    assert "Set 0" in second and "Set 1" not in second
+    assert second == say("list backups on 2028-02-29 page 2")[0]
+
+
+def test_invalid_backup_pages_never_select_a_restore(atlas):
+    say, source = atlas
+    assert say("back up folder Atlas in Documents")[1]
+    assert "Verified backup 1" in say("yes")[0]
+    for text in (
+        "restore backup one page two",
+        "restore backup one or two",
+        "restore backup one and overwrite",
+        "inspect backup one page zero",
+        "list backups page zero",
+        "list backups yesterday page 1.5",
+    ):
+        reply, pending = say(text)
+        assert not pending and "one.txt" not in reply and "Backup 1," not in reply
+    assert not (source.parent / "Atlas restored 1").exists()
+
+
 def test_backup_tamper_and_stale_preview(atlas):
     say, source = atlas
     command = "back up folder Atlas in Documents"
