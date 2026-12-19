@@ -1,5 +1,7 @@
 """Voice transcripts exercise the real tools and an isolated SQLite database."""
 
+import ssl
+
 import pytest
 
 pytest.importorskip("fastapi")
@@ -447,6 +449,10 @@ def test_gmail_counts_require_consent_and_never_surface_headers(say, monkeypatch
     assert not pending and "6 unread" in answer
     assert "calendar 1, other 1, receipts 2, updates 1" in answer
     assert "private mail" not in answer + str(ultron_safety.recent_actions())
+    connect.assert_called_once()
+    assert connect.call_args.args == ("imap.gmail.com",)
+    context = connect.call_args.kwargs["ssl_context"]
+    assert context.verify_mode == ssl.CERT_REQUIRED and context.check_hostname
     box.select.assert_called_once_with("INBOX", readonly=True)
     assert box.uid.call_args_list == [call("search", None, "UNSEEN")] + [
         call("fetch", uid, "(BODY.PEEK[HEADER.FIELDS (SUBJECT)]<0.4096>)")
@@ -494,6 +500,9 @@ def test_email_only_explicit_send_after_exact_readback(say, smtp):
     assert say(cmd)[1]
     assert "accepted" in say("send")[0]
     smtp.assert_called_once()
+    assert smtp.call_args.args == ("smtp.gmail.com", 465)
+    context = smtp.call_args.kwargs["context"]
+    assert context.verify_mode == ssl.CERT_REQUIRED and context.check_hostname
     send = smtp.return_value.__enter__.return_value.send_message
     send.assert_called_once()
     message = send.call_args.args[0]
@@ -531,6 +540,35 @@ def test_email_delivery_error_does_not_leak_or_retry(say, smtp, caplog):
     assert "private failure" not in result + caplog.text
     assert "voice-test" not in ultron_brain._DRAFTS
     smtp.assert_called_once()
+
+
+@pytest.mark.parametrize("sending", [False, True])
+def test_mail_rejects_untrusted_certificate_without_fallback(
+    say, smtp, monkeypatch, caplog, sending
+):
+    from unittest.mock import MagicMock
+
+    from ultron.server import inbox_summary
+
+    imap = MagicMock()
+    monkeypatch.setattr(inbox_summary.imaplib, "IMAP4_SSL", imap)
+    client, other = (smtp, imap) if sending else (imap, smtp)
+    client.side_effect = ssl.SSLCertVerificationError("private certificate details")
+    command = (
+        "draft an email to me subject Today message Hello"
+        if sending
+        else "check my inbox"
+    )
+    assert say(command)[1]
+    client.assert_not_called()
+    result, pending = say("send" if sending else "yes")
+    assert not pending and "Could not" in result
+    assert "private certificate" not in result + caplog.text + str(
+        ultron_safety.recent_actions()
+    )
+    assert "voice-test" not in ultron_brain._DRAFTS
+    client.assert_called_once()
+    other.assert_not_called()
 
 
 def test_legacy_channel_cannot_confirm_local_or_claim_pairing(say, monkeypatch):
