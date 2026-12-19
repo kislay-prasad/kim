@@ -9,23 +9,29 @@ import re
 import sqlite3
 import threading
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from ultron.server import voice_files as files
+from ultron.server import voice_numbers
 from ultron.server.ultron_safety import _lock, db
 
 _GUARD = re.compile(
     r"(?:back ?up|(?:restore|show|list|inspect) (?:my )?backups?)\b", re.I
 )
 _CREATE = re.compile(r"back ?up (?:the )?folder (.+?) in (?:my )?documents", re.I)
+_WORDS = r"[a-z]{1,9}(?:[ -][a-z]{1,9})?"
+_PAGE = r"(?: page ([1-9][0-9]{0,5}|" + _WORDS + "))?"
 _LIST = re.compile(
-    r"(?:list|show) (?:my )?backups(?: (?:on|from) (\d{4}-\d\d-\d\d))?"
-    r"(?: page ([1-9]\d{0,5}))?",
+    r"(?:list|show) (?:my )?backups"
+    r"(?: (?:(?:on|from) )?(today|yesterday|[0-9]{4}-[0-9]{2}-[0-9]{2}))?" + _PAGE,
     re.I,
 )
-_ITEM = re.compile(r"(restore|inspect|show) backup (\d{1,12})", re.I)
+_ITEM = re.compile(
+    r"(restore|inspect|show) backup (?:number )?([0-9]{1,12}|" + _WORDS + ")" + _PAGE,
+    re.I,
+)
 _HELP = "Try back up folder Atlas in Documents, list backups or restore backup 1."
 _LIMIT = 100 * 1024**2
 _TYPES = {
@@ -114,7 +120,11 @@ def _row(number: int) -> tuple[Any, ...] | None:
 
 
 def _listing(raw: str | None, page: int) -> str:
-    prefix = date.fromisoformat(raw).isoformat() if raw else ""
+    if raw and raw.lower() in {"today", "yesterday"}:
+        day = date.today() - timedelta(days=int(raw.lower() == "yesterday"))
+        prefix = day.isoformat()
+    else:
+        prefix = date.fromisoformat(raw).isoformat() if raw else ""
     with _lock, db() as con:
         rows = con.execute(
             "SELECT id,source,version FROM folder_backups WHERE version LIKE ? "
@@ -134,7 +144,13 @@ def _listing(raw: str | None, page: int) -> str:
 
 def _prepare(text: str) -> str | dict[str, Any]:
     if listing := _LIST.fullmatch(text):
-        return _listing(listing[1], int(listing[2] or 1))
+        page = voice_numbers.number(listing[2] or "1")
+        if not page:
+            return "Choose a backup page starting at one."
+        try:
+            return _listing(listing[1], page)
+        except ValueError:
+            return "Use today, yesterday or a valid date in YYYY-MM-DD format."
     docs = files._folder("Documents")
     if docs is None:
         return "Local Documents unavailable."
@@ -151,7 +167,12 @@ def _prepare(text: str) -> str | dict[str, Any]:
         purpose = f"Copy Documents/{folder} into Documents/{_STORE}/{version}"
         args = {"tree": tree, "target": target, "version": version}
     elif match := _ITEM.fullmatch(text):
-        number = int(match[2])
+        if match[1].lower() == "restore" and match[3]:
+            return "Restore requires one whole backup number without a page."
+        number = voice_numbers.number(match[2])
+        page = voice_numbers.number(match[3] or "1")
+        if not number or not page:
+            return "Choose one backup number and a page starting at one."
         row = _row(number)
         if not row:
             return "No matching local backup."
@@ -162,10 +183,22 @@ def _prepare(text: str) -> str | dict[str, Any]:
             raise ValueError
         tree = _scan(store / version)
         if match[1].lower() != "restore":
-            names = [str(f.path.relative_to(tree.root)) for f in tree.items[:5]]
+            start = (page - 1) * 5
+            if start >= len(tree.items):
+                return f"No files on page {page} of backup {number}."
+            names = [
+                str(f.path.relative_to(tree.root))
+                for f in tree.items[start : start + 5]
+            ]
+            more = (
+                f". Say inspect backup {number} page {page + 1}."
+                if start + 5 < len(tree.items)
+                else ""
+            )
             return (
                 f"Backup {number}, {folder}, {version[:16]}, {len(tree.items)} files. "
                 + ", ".join(names)
+                + more
             )
         target = docs / f"{folder} restored {number}"
         purpose = (
