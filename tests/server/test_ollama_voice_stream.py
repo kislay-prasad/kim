@@ -130,6 +130,109 @@ def restarting(monkeypatch):
     return calls, failures, model
 
 
+@pytest.fixture
+def starting_service(monkeypatch):
+    responses = []
+    calls = []
+    waits = []
+
+    def respond(request):
+        calls.append((request.url.path, json.loads(request.content)))
+        if request.url.path == "/api/chat" and not responses:
+            return httpx.Response(
+                200, json={"message": {"content": "ok"}, "done": True}
+            )
+        return responses.pop(0)
+
+    client = httpx.Client
+    monkeypatch.setattr(
+        httpx,
+        "Client",
+        lambda **kw: client(transport=httpx.MockTransport(respond), **kw),
+    )
+    monkeypatch.setattr(ultron_brain, "LOCAL_URL", URL)
+    monkeypatch.setattr(ultron_brain, "_chat_stream", lambda *_: pytest.fail("cloud"))
+    monkeypatch.setattr(voice_ollama, "_available_ram", lambda: 4 * 1024**3)
+    stop = threading.Event()
+    monkeypatch.setattr(
+        stop, "wait", lambda delay: waits.append(delay) or stop.is_set()
+    )
+    return responses, calls, waits, stop
+
+
+def test_startup_preserves_context_with_one_chat_request(starting_service):
+    responses, calls, waits, stop = starting_service
+    responses.extend(
+        [
+            httpx.Response(503, text="private"),
+            httpx.Response(503, headers={"Retry-After": "0"}),
+            httpx.Response(200, json={"capabilities": ["completion"]}),
+        ]
+    )
+    conversation = [{"role": "assistant", "content": "previous"}, *MESSAGES]
+    assert list(voice_ollama.stream(conversation, URL, "demo", stop)) == ["ok"]
+    assert waits == [0, 0.25, 0.75]
+    assert calls[:-1] == [("/api/show", {"model": "demo"})] * 3
+    assert calls[-1][0] == "/api/chat" and calls[-1][1]["messages"] == conversation
+
+
+@pytest.mark.parametrize("retry_after", [None, "60", "invalid"])
+def test_unavailable_service_never_receives_prompt(starting_service, retry_after):
+    responses, calls, _, _ = starting_service
+    headers = {"Retry-After": retry_after} if retry_after else {}
+    responses.extend(
+        httpx.Response(503, text="private", headers=headers) for _ in range(3)
+    )
+    events = list(ultron_brain.reply_events("starting", MESSAGES, local_model="demo"))
+    assert events[0] == {"type": "error"}
+    assert "temporarily unavailable" in events[1] and "private" not in events[1]
+    assert calls == [("/api/show", {"model": "demo"})] * (1 if retry_after else 3)
+    with voice_ollama.reserve_model():
+        pass
+
+
+def test_startup_rechecks_local_model(starting_service):
+    responses, calls, _, stop = starting_service
+    responses.extend(
+        [
+            httpx.Response(503),
+            httpx.Response(
+                200, json={"capabilities": ["completion"], "remote_host": "remote"}
+            ),
+        ]
+    )
+    with pytest.raises(voice_ollama.LocalModelRequired):
+        list(voice_ollama.stream(MESSAGES, URL, "demo", stop))
+    assert calls == [("/api/show", {"model": "demo"})] * 2
+
+
+def test_cancel_during_startup_never_sends_question(starting_service, monkeypatch):
+    responses, calls, _, stop = starting_service
+    responses.append(httpx.Response(503))
+
+    def cancel(delay):
+        if delay:
+            stop.set()
+        return stop.is_set()
+
+    monkeypatch.setattr(stop, "wait", cancel)
+    assert not list(voice_ollama.stream(MESSAGES, URL, "demo", stop))
+    assert calls == [("/api/show", {"model": "demo"})]
+
+
+def test_chat_503_is_never_replayed(starting_service):
+    responses, calls, _, stop = starting_service
+    responses.extend(
+        [
+            httpx.Response(200, json={"capabilities": ["completion"]}),
+            httpx.Response(503, text="private"),
+        ]
+    )
+    with pytest.raises(httpx.HTTPStatusError):
+        list(voice_ollama.stream(MESSAGES, URL, "demo", stop))
+    assert [path for path, _ in calls] == ["/api/show", "/api/chat"]
+
+
 def test_reconnect_only_repeats_metadata_and_keeps_context(restarting):
     calls, _, _ = restarting
     conversation = [{"role": "assistant", "content": "context"}, *MESSAGES]

@@ -66,6 +66,10 @@ class LocalServiceUnavailable(httpx.ConnectError):
     """Ollama refused the local metadata check before receiving any prompt."""
 
 
+class LocalServiceStarting(httpx.HTTPError):
+    """The metadata endpoint returned 503 before any prompt was submitted."""
+
+
 def _refused(error: httpx.ConnectError) -> bool:
     # HTTPX and httpcore wrap socket errors. Avoid matching localized messages.
     cause: BaseException | None = error
@@ -82,11 +86,21 @@ def _probe(
     client: httpx.Client, url: str, model: str, cancelled: threading.Event
 ) -> httpx.Response | None:
     """Allow a brief local restart. Only the model name may be sent again."""
-    for delay in (0.0, 0.25, 0.75):
+    delays = (0.0, 0.25, 0.75)
+    for attempt, delay in enumerate(delays, 1):
         if cancelled.wait(delay):
             return None
         try:
-            return client.post(f"{url}/api/show", json={"model": model}, timeout=5)
+            info = client.post(f"{url}/api/show", json={"model": model}, timeout=5)
+            if info.status_code != 503:
+                return info
+            # Never shorten a requested delay or hold the slot for a long wait.
+            # Even the longest scheduled pause is less than one second.
+            if attempt == len(delays) or info.headers.get("Retry-After") not in (
+                None,
+                "0",
+            ):
+                raise LocalServiceStarting("Local metadata unavailable")
         except httpx.ConnectError as exc:
             if not _refused(exc):
                 raise
