@@ -244,3 +244,76 @@ def test_unknown_capacity_does_not_leak_system_errors(ollama, monkeypatch):
     text, pending = ultron_brain.reply("unknown", MESSAGES, local_model="demo")
     assert "check available RAM" in text and "private" not in text
     assert not pending and not ollama[0]
+
+
+def diagnostic(command="Hey Kim, check my local chat model.", model="installed:4b"):
+    return list(
+        ultron_brain.reply_events(
+            "diagnostic",
+            [*MESSAGES, {"role": "user", "content": command}],
+            local_only=False,
+            local_model=model,
+        )
+    )
+
+
+def test_local_chat_check_uses_only_metadata(ollama, monkeypatch):
+    requests, metadata, _ = ollama
+    monkeypatch.setattr(voice_ollama, "_available_ram", lambda: 4 * 1024**3)
+    monkeypatch.setattr(ultron_brain, "_prefetch", lambda *_: pytest.fail("prefetch"))
+    (answer,) = diagnostic()
+    assert "supports local chat" in answer and "not tested" in answer
+    for patch in (
+        {"remote_host": "private.example", "capabilities": ["completion"]},
+        {"remote_model": "private", "capabilities": ["completion"]},
+        {"capabilities": ["embedding"]},
+        {"capabilities": "completion"},
+    ):
+        metadata.clear()
+        metadata.update(patch)
+        (answer,) = diagnostic("Diagnose Ollama")
+        assert "on-device" in answer and "private" not in answer
+    assert requests == [{"model": "installed:4b"}] * 5
+
+
+def test_local_chat_check_refuses_remote_and_busy(ollama, monkeypatch):
+    requests, _, _ = ollama
+    monkeypatch.setattr(ultron_brain, "_prefetch", lambda *_: pytest.fail("prefetch"))
+    monkeypatch.setattr(voice_ollama, "_available_ram", lambda: 4 * 1024**3)
+    assert "on-device" in diagnostic(model="private-cloud")[0]
+    with voice_ollama.reserve_model():
+        assert "busy" in diagnostic()[0]
+    monkeypatch.setattr(voice_ollama, "_available_ram", lambda: 1)
+    assert "RAM" in diagnostic()[0]
+    monkeypatch.setattr(ultron_brain, "LOCAL_URL", "https://private.example")
+    assert "loopback" in diagnostic()[0]
+    assert not requests
+
+
+def test_local_chat_check_recovers_without_replaying_prompt(monkeypatch):
+    monkeypatch.setattr(ultron_brain, "LOCAL_URL", URL)
+    monkeypatch.setattr(ultron_brain, "_prefetch", lambda *_: pytest.fail("prefetch"))
+    monkeypatch.setattr(ultron_brain, "_chat_stream", lambda *_: pytest.fail("cloud"))
+    monkeypatch.setattr(voice_ollama, "_available_ram", lambda: 4 * 1024**3)
+    calls = []
+    client = httpx.Client
+
+    def respond(request):
+        calls.append((request.url.path, json.loads(request.content)))
+        if len(calls) == 1:
+            raise httpx.ConnectError("private path")
+        if len(calls) == 2:
+            return httpx.Response(404, text="private model")
+        return httpx.Response(200, json={"capabilities": ["completion"]})
+
+    monkeypatch.setattr(
+        httpx,
+        "Client",
+        lambda **kw: client(transport=httpx.MockTransport(respond), **kw),
+    )
+    first = diagnostic()[0]
+    assert "Start Ollama" in first and "private" not in first
+    absent = diagnostic()[0]
+    assert "Install" in absent and "private" not in absent
+    assert "supports local chat" in diagnostic()[0]
+    assert calls == [("/api/show", {"model": "installed:4b"})] * 3
