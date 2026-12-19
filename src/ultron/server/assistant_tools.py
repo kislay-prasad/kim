@@ -455,9 +455,29 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
 
     if name == "list_reminders":
         with _lock, db() as con:
+            # Voice needs five rows and a lookahead. Keep the complete list
+            # for the internal daily summary which filters by date.
+            after = args.get("after")
+            anchor_due = None
+            if after is not None:
+                con.execute("BEGIN")
+                anchor = con.execute(
+                    "SELECT due FROM reminders WHERE id=? AND done=0", (after,)
+                ).fetchone()
+                if not anchor:
+                    return {"stale": True, "reminders": []}
+                anchor_due = anchor[0]
             rows = con.execute(
                 "SELECT r.id,r.due,r.text,s.pattern FROM reminders r "
-                "LEFT JOIN reminder_schedule s ON r.id=s.reminder WHERE done=0 ORDER BY r.due"
+                "LEFT JOIN reminder_schedule s ON r.id=s.reminder "
+                "WHERE r.done=0 AND (? IS NULL OR (r.due,r.id) > (?,?)) "
+                "ORDER BY r.due,r.id LIMIT ?",
+                (
+                    after,
+                    anchor_due,
+                    after,
+                    6 if "after" in args else -1,
+                ),
             ).fetchall()
         return {
             "reminders": [

@@ -995,10 +995,22 @@ def _personal_command(conv: str, text: str) -> str | None:
         name, args = "set_reminder", {"text": task, "in_minutes": minutes}
     elif re.match(r"remind me in\b", text, re.I):
         return "Try remind me in twenty five minutes to stretch."
-    elif re.fullmatch(
-        r"(?:list|show|read)(?: me)? (?:my )?(?:upcoming )?reminders", text, re.I
+    elif listing := re.fullmatch(
+        r"(?:list|show|read)(?: me)? (?:my )?(?:upcoming )?reminders"
+        r"(?: (after\b.*))?",
+        text,
+        re.I,
     ):
         name = "list_reminders"
+        after = None
+        if listing[1]:
+            anchor = re.fullmatch(r"after reminder (?:number )?(.+)", listing[1], re.I)
+            after = voice_numbers.number(anchor[1]) if anchor else None
+            if not after:
+                return (
+                    "Use one reminder number. Try list reminders after reminder five."
+                )
+        args = {"after": after}
     elif re.match(r"(?:edit|change|update|forget|remove|delete) memory\b", text, re.I):
         name = "revise_memory"
     elif match := re.fullmatch(r"remember that (.+)", text, re.I):
@@ -1061,13 +1073,22 @@ def _personal_command(conv: str, text: str) -> str | None:
     try:
         data = json.loads(result)
         if name == "list_reminders":
+            if data.get("stale"):
+                return "That reminder is no longer pending. Say list reminders again."
             rows = data["reminders"]
             if not rows:
+                if args.get("after"):
+                    return "No more upcoming reminders after that one."
                 return "You have no upcoming reminders."
-            return "Your next reminders: " + ". ".join(
+            reply = "Your next reminders: " + ". ".join(
                 f"Reminder {item['id']}, {item['when']}, {item['text']}"
                 for item in rows[:5]
             )
+            if len(rows) > 5:
+                reply += (
+                    f". For more, say list reminders after reminder {rows[4]['id']}."
+                )
+            return reply
         if name == "recall":
             return ". ".join(data["remembered"][:5]) or "You have no saved memories."
         return voice_health.report(data, diagnose=text.casefold().startswith("why"))
