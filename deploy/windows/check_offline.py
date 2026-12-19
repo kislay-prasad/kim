@@ -1,0 +1,69 @@
+"""Exercise synthetic transcripts in two successive unpacked Python processes."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+from pathlib import Path
+
+
+def check(profile: Path, phase: str) -> None:
+    if phase == "create":
+        profile.mkdir()
+    elif not (profile / "ultron.db").is_file():
+        raise SystemExit("Missing probe database")
+    os.environ["OPENJARVIS_HOME"] = str(profile)
+
+    attempts = []
+
+    def deny_network(event: str, args: tuple) -> None:
+        if event in {"socket.connect", "socket.getaddrinfo", "socket.sendto"}:
+            attempts.append(event)
+            raise RuntimeError("Unexpected network access")
+
+    sys.addaudithook(deny_network)
+    from ultron.server import assistant_tools, ultron_brain, ultron_safety
+
+    if ultron_safety.DB_PATH != profile / "ultron.db":
+        raise SystemExit("Probe profile was ignored")
+
+    def say(command: str, expected: str, pending: bool = False) -> None:
+        text, waiting = ultron_brain.reply(
+            "installer-probe", [{"role": "user", "content": command}], local_only=True
+        )
+        if waiting is not pending or expected not in text:
+            raise SystemExit(f"Unexpected response to {command}")
+
+    fact = "I prefer jasmine tea"
+    if phase == "create":
+        for answer in ("cancel", "yes"):
+            say(f"Hey Kim, remember that {fact}", fact, pending=True)
+            if assistant_tools.memory_facts():
+                raise SystemExit("Memory changed before approval")
+            if answer == "cancel":
+                say(answer, "cancelled")
+                if assistant_tools.memory_facts():
+                    raise SystemExit("Cancelled memory persisted")
+            else:
+                say(answer, "Remembered")
+    else:
+        say("What do you remember about me?", fact)
+    if assistant_tools.memory_facts() != [fact]:
+        raise SystemExit("Expected exactly one approved memory")
+    actions = ultron_safety.recent_actions()
+    if sum(row["tool"] == "approved:remember" for row in actions) != 1:
+        raise SystemExit("Missing or duplicate memory approval")
+    if "jasmine" in str(actions).lower():
+        raise SystemExit("Private content in action log")
+    if attempts:
+        raise SystemExit("Network attempted during offline probe")
+    print(f"Offline memory {phase} passed with one redacted approval")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("phase", choices=("create", "verify"))
+    parser.add_argument("profile", type=Path)
+    options = parser.parse_args()
+    check(options.profile.resolve(), options.phase)

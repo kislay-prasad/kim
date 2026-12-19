@@ -96,3 +96,48 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & "$payload\kim-runtime\python.exe" -I -B -m ultron.cli --quiet serve --help
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Check x64 architecture and offline approval across a restart
+        shell: pwsh
+        run: |
+          $payload = Join-Path $env:RUNNER_TEMP 'KIM unpacked'
+          $python = Join-Path $payload 'kim-runtime\python.exe'
+          foreach ($file in @($python, (Join-Path $payload 'openjarvis-desktop.exe'))) {
+            $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($file))
+            try {
+              if ($reader.ReadUInt16() -ne 0x5A4D) { throw 'Missing MZ signature' }
+              $reader.BaseStream.Position = 0x3C
+              $offset = $reader.ReadUInt32()
+              $reader.BaseStream.Position = $offset
+              if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne 0x8664) {
+                throw "Expected AMD64 PE executable at $file"
+              }
+              Write-Host "Verified AMD64 executable $file"
+            } finally { $reader.Dispose() }
+          }
+          Copy-Item deploy/windows/check_offline.py $env:RUNNER_TEMP
+          Set-Location $env:RUNNER_TEMP
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $profileDir = Join-Path $env:RUNNER_TEMP 'offline approval probe'
+          & $python -I -B check_offline.py create $profileDir
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $python -I -B check_offline.py verify $profileDir
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Record unsigned installer checksum
+        working-directory: frontend/src-tauri/target/release/bundle/nsis
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem -File -Filter '*.exe')
+          if ($files.Count -ne 1) { throw 'Expected one verified installer' }
+          $hash = (Get-FileHash -LiteralPath $files[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $($files[0].Name)" | Set-Content SHA256SUMS -Encoding utf8NoBOM
+          Get-Content SHA256SUMS
+      - name: Retain unsigned x64 installer for testing only
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-x64-test-installer
+          path: |
+            frontend/src-tauri/target/release/bundle/nsis/*.exe
+            frontend/src-tauri/target/release/bundle/nsis/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
