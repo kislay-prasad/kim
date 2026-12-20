@@ -744,3 +744,127 @@ def test_missed_series_preserves_due_time_before_advancing(say):
         assert con.execute("SELECT ts FROM reminder_notices").fetchall() == [(due,)]
         assert con.execute("SELECT due FROM reminders").fetchone()[0] > due
     assert "recent input" in prompt and "ten minutes" in prompt
+
+
+@pytest.fixture
+def booked(say):
+    assert say("Add event private workshop tomorrow at 10 am for 45 minutes")[1]
+    assert "Added local appointment 1" in say("yes")[0]
+    return say
+
+
+def test_spoken_reschedule_preserves_identity_duration_and_privacy(booked):
+    command = "Hey Kim, reschedule appointment number one to tomorrow at ten fifteen AM"
+    prompt, pending = booked(command)
+    assert pending and "private workshop" in prompt and "No invitations" in prompt
+    assert "10:00 to 10:45" in prompt and "10:15 to 11:00" in prompt
+    booked("cancel")
+    assert "10:00 to 10:45" in booked("show calendar tomorrow")[0]
+    assert booked(command)[1]
+    answer, pending = booked("confirm")
+    assert not pending and "Moved local appointment 1" in answer
+    assert "No invitations sent" in answer
+    agenda = booked("show calendar tomorrow")[0]
+    assert "Appointment 1, private workshop" in agenda and "10:15 to 11:00" in agenda
+    assert agenda.count("Appointment") == 1
+    audit = str(ultron_safety.recent_actions())
+    assert "private workshop" not in audit and "10:15" not in audit
+
+
+def test_reschedule_rechecks_availability_inside_booking_transaction(booked):
+    assert booked("move event 1 to tomorrow at 2 PM")[1]
+    args = ultron_brain._DRAFTS["reminder-test"]["args"]
+    with ultron_safety.db() as con:
+        con.execute(
+            "INSERT INTO appointments(title,start,finish) VALUES(?,?,?)",
+            ("another private event", args["finish"] - 60, args["finish"] + 900),
+        )
+    answer, pending = booked("yes")
+    assert not pending and "overlaps" in answer and "private" not in answer
+    assert "10:00 to 10:45" in booked("list events tomorrow")[0]
+    assert booked("move event 1 to tomorrow at 15:00")[1]
+    assert "Moved local appointment 1" in booked("yes")[0]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "UPDATE appointments SET title='revised'",
+        "UPDATE appointments SET start=start+60",
+        "UPDATE appointments SET finish=finish+60",
+        "DELETE FROM appointments",
+    ],
+)
+def test_reschedule_rejects_stale_source(booked, change):
+    assert booked("move appointment one to tomorrow at noon")[1]
+    with ultron_safety.db() as con:
+        con.execute(change)
+        expected = con.execute("SELECT * FROM appointments").fetchall()
+    assert "changed" in booked("yes")[0]
+    with ultron_safety.db() as con:
+        assert con.execute("SELECT * FROM appointments").fetchall() == expected
+
+
+def test_reschedule_rechecks_mode_before_commit(booked, monkeypatch):
+    from ultron.server import voice_modes
+
+    monkeypatch.setattr(voice_modes, "_sessions", {})
+    assert booked("reschedule appointment 1 to tomorrow at noon")[1]
+    voice_modes.command("reminder-test", "companion mode")
+    assert booked("yes")[0] == voice_modes.DENIED
+    voice_modes.clear("reminder-test")
+    assert "10:00 to 10:45" in booked("show calendar tomorrow")[0]
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "tomorrow at 10 AM",
+        "tomorrow at eleven",
+        "tomorrow at 23:30",
+        "2020-02-31 at 10 AM",
+        "tomorrow at noon and send invites",
+    ],
+)
+def test_reschedule_ambiguous_or_invalid_target_stays_local(booked, target):
+    assert not booked("reschedule appointment 1 to " + target)[1]
+    assert "10:00 to 10:45" in booked("show calendar tomorrow")[0]
+
+
+def test_reschedule_refuses_if_original_has_started(booked, monkeypatch):
+    from types import SimpleNamespace
+
+    from ultron.server import voice_calendar
+
+    assert booked("move event 1 to tomorrow at noon")[1]
+    original = ultron_brain._DRAFTS["reminder-test"]["args"]["move"]
+    monkeypatch.setattr(
+        voice_calendar, "time", SimpleNamespace(time=lambda: original[2])
+    )
+    assert "time changed" in booked("yes")[0]
+    assert "10:00 to 10:45" in booked("show calendar tomorrow")[0]
+
+
+def test_reschedule_detects_existing_conflict_and_allows_adjacent_slot(booked):
+    assert booked("add appointment private lunch tomorrow at noon for 30 minutes")[1]
+    assert "Added" in booked("confirm")[0]
+    answer, pending = booked("move event one to tomorrow at 11:30 AM")
+    assert not pending and "overlaps" in answer and "private lunch" not in answer
+    assert booked("move event one to tomorrow at 11:15 AM")[1]
+    assert "11:15 to 12:00" in booked("confirm")[0]
+
+
+def test_reschedule_rechecks_local_display_time(booked, monkeypatch):
+    from ultron.server import voice_calendar
+
+    assert booked("move event one to tomorrow at noon")[1]
+    old = ultron_brain._DRAFTS["reminder-test"]["args"]["move"]
+    display = voice_calendar._when
+    monkeypatch.setattr(
+        voice_calendar,
+        "_when",
+        lambda a, b: "different local time" if a == old[2] else display(a, b),
+    )
+    assert "time changed" in booked("confirm")[0]
+    with ultron_safety.db() as con:
+        assert con.execute("SELECT * FROM appointments").fetchall() == [old]

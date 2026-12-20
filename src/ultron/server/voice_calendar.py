@@ -29,8 +29,17 @@ _CANCEL = re.compile(
     r"cancel (?:appointment|event) (?:number )?([0-9]{1,12}|[a-z]+(?:[ -][a-z]+)?)",
     re.I,
 )
+_MOVE_PREFIX = r"(?:move|reschedule) (?:an? )?(?:appointment|event)\b"
+_MOVE = re.compile(
+    _MOVE_PREFIX
+    + r" (?:number )?([0-9]{1,12}|[a-z]+(?:[ -][a-z]+)?) to "
+    + _DAY
+    + rf" at {_CLOCK}",
+    re.I,
+)
+_MOVE_HELP = "Try reschedule appointment one to tomorrow at three PM."
 _GUARD = re.compile(
-    r"(?:(?:add|create|schedule|cancel) (?:an? )?(?:appointment|event)"
+    r"(?:(?:add|create|schedule|cancel|move|reschedule) (?:an? )?(?:appointment|event)"
     r"|(?:list|read|show)(?: me)? (?:my )?(?:calendar|events|appointments))\b",
     re.I,
 )
@@ -147,6 +156,45 @@ def _proposal(text: str) -> str:
     )
 
 
+_MOVE_CONFLICT = "SELECT 1 FROM appointments WHERE id<>? AND start<? AND finish>?"
+_BUSY = "Another local appointment overlaps. Nothing moved."
+
+
+def _move_preview(
+    row: tuple[int, str, float, float], raw_day: str, clock: str
+) -> str | dict[str, Any]:
+    number, title, old_start, old_end = row
+    parsed = voice_numbers.clock(clock)
+    if parsed is None:
+        return _MOVE_HELP
+    try:
+        start = datetime.combine(day(raw_day), datetime.min.time()).replace(
+            hour=parsed[0], minute=parsed[1]
+        )
+        end = start + timedelta(seconds=old_end - old_start)
+        a, b = stamp(start), stamp(end)
+    except (ValueError, OSError, OverflowError):
+        return _MOVE_HELP
+    if min(a, old_start) <= time.time():
+        return "Both the original and new appointment must be in the future."
+    if start.date() != end.date() or b - a != old_end - old_start:
+        return "Choose a time within one day without a clock change."
+    if a == old_start:
+        return "That appointment is already at that time."
+    with _lock, db() as con:
+        if con.execute(_MOVE_CONFLICT, (number, b, a)).fetchone():
+            return _BUSY
+    before, after = _when(old_start, old_end), _when(a, b)
+    return {
+        "confirm": (
+            f"Move local appointment {number}, {title}, from {before} to {after}? "
+            "No invitations will be sent. Say yes or cancel."
+        ),
+        "action": "local_calendar",
+        "args": {"move": row, "before": before, "start": a, "finish": b, "when": after},
+    }
+
+
 def prepare(text: str) -> str | dict[str, Any]:
     try:
         if _PROPOSAL_GUARD.match(text):
@@ -157,9 +205,14 @@ def prepare(text: str) -> str | dict[str, Any]:
         if match := _SHOW.fullmatch(text):
             rows = agenda(day(match[1] or "today"))
             return "Local calendar. " + (" ".join(rows) or "No appointments.")
-        if match := _CANCEL.fullmatch(text):
+        move = _MOVE.fullmatch(text)
+        if not move and re.match(_MOVE_PREFIX, text, re.I):
+            return _MOVE_HELP
+        if match := move or _CANCEL.fullmatch(text):
             appointment = voice_numbers.number(match[1])
             if not appointment:
+                if move:
+                    return _MOVE_HELP
                 return "Say cancel appointment followed by its number."
             with _lock, db() as con:
                 row = con.execute(
@@ -169,6 +222,8 @@ def prepare(text: str) -> str | dict[str, Any]:
             if not row:
                 return "No matching local appointment."
             number, title, a, b = row
+            if move:
+                return _move_preview(row, move[2], move[3])
             question = f"Cancel local appointment {number}, {title}, {_when(a, b)}?"
             args = {"remove": row}
         elif match := _ADD.fullmatch(text):
@@ -221,6 +276,27 @@ def execute(args: dict[str, Any]) -> str:
         a, b = args["start"], args["finish"]
         if a <= time.time() or _when(a, b) != args["when"]:
             return "The time changed. Review it again."
+        if "move" in args:
+            number, title, old_start, old_end = args["move"]
+            if (
+                old_start <= time.time()
+                or _when(old_start, old_end) != args["before"]
+                or b - a != old_end - old_start
+            ):
+                return "The time changed. Review it again."
+            if con.execute(_MOVE_CONFLICT, (number, b, a)).fetchone():
+                return _BUSY
+            updated = con.execute(
+                "UPDATE appointments SET start=?,finish=? "
+                "WHERE id=? AND title=? AND start=? AND finish=?",
+                (a, b, number, title, old_start, old_end),
+            )
+            if not updated.rowcount:
+                return "Appointment changed. Review it again."
+            return (
+                f"Moved local appointment {number} to {_when(a, b)}. "
+                "No invitations sent."
+            )
         if con.execute(
             "SELECT 1 FROM appointments WHERE start<? AND finish>?", (b, a)
         ).fetchone():

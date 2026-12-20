@@ -96,8 +96,8 @@
   },
   {
     "title": "Local calendar",
-    "hint": "Appointments stay on this computer. Use a local date or say tomorrow. These commands do not send invitations.",
-    "examples": ["Add appointment design review tomorrow at 3 pm for 30 minutes", "List appointments tomorrow", "Cancel appointment 1", "Draft a meeting proposal tomorrow for 30 minutes between 9 and 17", "Add appointment design review tomorrow at nine fifteen AM for forty-five minutes", "Draft a meeting proposal tomorrow for thirty minutes between nine AM and eleven AM", "Cancel appointment number one"]
+    "hint": "Appointments stay on this computer. Use a local date or say tomorrow. Use the appointment number from your list. Moving it keeps its duration. These commands do not send invitations.",
+    "examples": ["Add appointment design review tomorrow at 3 pm for 30 minutes", "List appointments tomorrow", "Cancel appointment 1", "Draft a meeting proposal tomorrow for 30 minutes between 9 and 17", "Add appointment design review tomorrow at nine fifteen AM for forty-five minutes", "Draft a meeting proposal tomorrow for thirty minutes between nine AM and eleven AM", "Cancel appointment number one", "Reschedule appointment one to tomorrow at ten fifteen AM"]
   },
   {
     "title": "Folder backups",
