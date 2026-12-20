@@ -348,3 +348,20 @@ def test_ambiguous_history_request_never_widens_scope(history):
     reply, pending = history("clear my activity history for yesterday")
     assert not pending and "all" in reply
     assert len(tracker.usage()["apps"]) == 2
+
+
+def test_notice_presence_does_not_inspect_apps(desktop):
+    user, kernel, process = desktop
+    assert tracker.desktop_active()
+    kernel.GetTickCount.return_value = tracker.IDLE_LIMIT_S * 1000
+    assert not tracker.desktop_active()
+    kernel.GetTickCount.return_value = 100
+    user.GetUserObjectInformationW.side_effect = None
+    user.GetUserObjectInformationW.return_value = 1
+    assert not tracker.desktop_active()
+    user.GetUserObjectInformationW.side_effect = OSError("access denied")
+    assert not tracker.desktop_active()
+    user.GetLastInputInfo.return_value = 0
+    assert not tracker.desktop_active()
+    user.GetForegroundWindow.assert_not_called()
+    process.assert_not_called()
