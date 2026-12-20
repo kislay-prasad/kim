@@ -44,6 +44,7 @@ from ultron.server import (
     voice_expenses,
     voice_files,
     voice_health,
+    voice_help,
     voice_highlight,
     voice_modes,
     voice_notifications,
@@ -926,6 +927,8 @@ _APPEARANCE = re.compile(
 def _personal_command(conv: str, text: str) -> str | None:
     """Handle common requests locally through the existing tool and approval path."""
     args: dict[str, Any] = {}
+    if help_text := voice_help.respond(conv, text):
+        return help_text
     if choice := _APPEARANCE.fullmatch(text):
         name = "sentinel_mode"
         disable = (choice[1] or "").lower() in {"disable", "hide", "turn off"}
@@ -1058,7 +1061,8 @@ def _personal_command(conv: str, text: str) -> str | None:
             "Try: What time is it? Check my laptop health. Remember that I prefer tea. "
             "Remind me in ten minutes to stretch. List my reminders. Add a goal to learn Spanish. Read my morning brief. "
             "Remind me about the next step for goal one tomorrow at nine AM. "
-            "I ask before saving a memory or reminder. Say switch to secretary, developer, researcher or companion mode."
+            "I ask before saving a memory or reminder. Say switch to secretary, developer, researcher or companion mode. "
+            f"{voice_help.INTRO}"
         )
     else:
         return None

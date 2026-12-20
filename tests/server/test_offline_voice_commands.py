@@ -632,12 +632,15 @@ def test_guide_reaches_intended_action_with_wake_word(monkeypatch):
             "local_goals",
             "local_notifications",
             "list_reminders",
+            "list_reminders",
+            "local_goals",
             "set_reminder",
         ]
         + ["local_goals"] * 3
         + ["local_projects"] * 4
         + ["local_goals"] * 3
         + ["set_reminder", "cancel_reminder", "local_goals"],
+        "Spoken help": "Try “",
         "Memory and preferences": [
             "recall",
             "remember",
@@ -653,6 +656,7 @@ def test_guide_reaches_intended_action_with_wake_word(monkeypatch):
         "Landscape wallpapers": "local_files",
         "Python tests": "local_files",
         "Local research brief": "local_files",
+        "Local search": "local_files",
         "Windows files": "local_files",
         "Email drafts": "draft_email",
         "Inbox summary": "check_email",
@@ -705,6 +709,7 @@ def test_guide_reaches_intended_action_with_wake_word(monkeypatch):
             )
             if target == "diagnostics" or section["title"] in {
                 "Remote access",
+                "Spoken help",
                 "Conversation",
             }:
                 tool.assert_not_called()
@@ -1000,3 +1005,72 @@ def test_inbox_tool_arguments_cannot_opt_into_storage(say, mailbox):
     assert "receipts 1" in say("yes")[0]
     assert "No saved" in say("read my saved inbox summary")[0]
     mailbox.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "topic, example",
+    [
+        ("goals", "List my active goals"),
+        ("reminders", "List reminders after reminder four"),
+        ("projects", "List projects"),
+        ("calendar", "List appointments tomorrow"),
+        ("search", "Search local files, mail and messages for Atlas"),
+        ("activity", "Is activity tracking on?"),
+        ("memory", "Where did memory one come from?"),
+        ("files", "Find files named report in Documents"),
+    ],
+)
+def test_spoken_help_uses_guide_examples_without_execution(
+    say, monkeypatch, topic, example
+):
+    import json
+    from pathlib import Path
+
+    def fail(*args):
+        pytest.fail("Help must not execute tools")
+
+    monkeypatch.setattr(ultron_brain, "_run_tool", fail)
+    path = Path(__file__).resolve().parents[2] / "frontend/src/lib/voiceExamples.json"
+    guide = json.loads(path.read_text(encoding="utf-8"))
+    commands = {cmd for group in guide for cmd in group["examples"]}
+    for prefix in ("Hey Kim, voice commands for ", "What commands can I use for "):
+        answer, pending = say(prefix + topic + "?")
+        assert not pending and example in answer
+        examples = [part.split("”")[0] for part in answer.split("“")[1:]]
+        assert len(examples) == 2 and set(examples) <= commands
+    assert not ultron_brain._DRAFTS
+
+
+def test_unknown_voice_help_never_executes_or_repeats_the_topic(say, monkeypatch):
+    monkeypatch.setattr(
+        ultron_brain, "_run_tool", lambda *_: pytest.fail("Unexpected tool")
+    )
+    for topic in (
+        "delete project 1",
+        "my private notes",
+        "search and enable activity tracking",
+    ):
+        answer, pending = say("voice commands for " + topic)
+        assert not pending and topic not in answer
+        assert "voice commands for goals" in answer
+    assert "voice commands for goals" in say("What can you do offline?")[0]
+
+
+def test_voice_help_respects_session_mode(say, monkeypatch):
+    from ultron.server import voice_modes
+
+    monkeypatch.setattr(voice_modes, "_sessions", {})
+    say("Switch to researcher mode")
+    assert say("Voice commands for activity")[0] == voice_modes.DENIED
+    assert "saved memory" in say("Voice commands for memory")[0]
+    say("Switch to secretary mode")
+    assert "List appointments tomorrow" in say("Voice commands for calendar")[0]
+    assert say("Voice commands for search")[0] == voice_modes.DENIED
+
+
+def test_spoken_help_cannot_approve_a_pending_change(say):
+    assert say("remember that I prefer lavender")[1]
+    answer, pending = say("voice commands for memory")
+    assert "Where did memory one come from?" in answer
+    assert not pending and not ultron_brain._DRAFTS
+    assert assistant_tools.memory_facts() == []

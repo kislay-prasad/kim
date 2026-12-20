@@ -14,6 +14,10 @@ describe('voice command guide', () => {
     expect(find('post 2')).not.toContain('Schedule post one for review in twenty-five minutes');
     expect(find('   ')).toEqual(find(''));
     expect(find('missing-example')).toEqual([]);
+    expect(find('spoken help')).toHaveLength(8);
+    expect(find('voice commands search')).toContain('Voice commands for search');
+    expect(find('search excel')).toContain('Search local files and activity for Excel');
+    expect(find('reminder 4')).toContain('List reminders after reminder four');
   });
 
   it('preserves the draft and never invokes a command during rendering', () => {
