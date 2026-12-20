@@ -13,7 +13,7 @@ Physical acceptance is a separate measure. **0 verified, 43 unverified** means t
 
 ## Scope and traceability
 
-I compared the supplied product register with [the merge of #142](https://github.com/kislay-prasad/kim/commit/77372d9702f349bf1f06ac49b40400b983d52fe0) on `kim/desktop-local-policy`. This is the integrated development branch. [Main at audit time](https://github.com/kislay-prasad/kim/commit/44fb4f31f37fa3a54d7cb042fb1ebc2a2e6d07f0) is a separate snapshot. The original register's SHA-256 is `fcda3eb611690369423ea2ba98b9a98c6840f79deee8c749503e09b8352d3070`.
+I compared the supplied product register with [the merge of #148](https://github.com/kislay-prasad/kim/commit/2eaa6a6bed4acb8d5a103b926edac4239586d92e) on `kim/desktop-local-policy`. This is the integrated development branch. [Main at audit time](https://github.com/kislay-prasad/kim/commit/44fb4f31f37fa3a54d7cb042fb1ebc2a2e6d07f0) is a separate snapshot. The original register's SHA-256 is `fcda3eb611690369423ea2ba98b9a98c6840f79deee8c749503e09b8352d3070`.
 
 All 43 titles, tiers and acceptance targets match the supplied register. Each ID links to its evidence, gap, next engineering step and original acceptance target. The audit follows the KIM user path. Inherited OpenUltron utilities, test doubles and proposed changes alone cannot establish a working integration. PR references are selected history. Source links establish what was present at audit time.
 
@@ -76,7 +76,11 @@ All 43 titles, tiers and acceptance targets match the supplied register. Each ID
 - **F19 and F31** · [Project updates](https://github.com/kislay-prasad/kim/pull/140) skip entries without a task or deadline. Say “Read project updates before project three” to continue below project 3. Changes to lower-numbered projects appear on the next request.
 - **F31** · [Morning notices](https://github.com/kislay-prasad/kim/pull/142) require a saved schedule or explicit `ULTRON_BRIEF_TIME` configuration. Only the generic notice is scheduled. Test a locked session, an idle desktop, a restart before pickup and a wake after noon. Confirm that no private content plays automatically.
 
-**Outside this snapshot** · [#143](https://github.com/kislay-prasad/kim/pull/143) addresses private reminders and stale speech after sleep. [#144](https://github.com/kislay-prasad/kim/pull/144) separates Windows titles from queued reminders and rechecks permissions. Both changes need verification together on the integrated branch. Neither contributes to the ratings above.
+## Integrated changes since #142
+
+- **F03** · [Tray cancellation](https://github.com/kislay-prasad/kim/pull/146), [microphone loss](https://github.com/kislay-prasad/kim/pull/147) and [playback echo filtering](https://github.com/kislay-prasad/kim/pull/148) address interrupted sessions. On Windows, disconnect the selected microphone or switch from the tray to the command centre with a request pending. Check that neither a delayed transcript nor speaker playback can approve it.
+- **F24** · [Private reminders](https://github.com/kislay-prasad/kim/pull/143) wait for an active desktop and preserve the original due time. Test a repeating reminder across sleep and verify that an alert ten minutes late appears silently after unlock.
+- **F25** · [Source selection](https://github.com/kislay-prasad/kim/pull/144) separates “Review Windows notifications” from “Review queued reminders.” Confirm each independently and revoke access during review. Only the first five eligible titles or reminders are read.
 
 ## What the tests establish
 
@@ -84,21 +88,21 @@ The local and integrated CI rows cover the pinned revision. The package checks i
 
 | Evidence | Observed result | Boundary |
 |---|---|---|
-| Fresh Linux Python 3.12 run | 2,005 passed, 117 skipped, 928 warnings, zero failures or errors | Selected server, security, local startup and KIM deployment tests including temporary files and databases. Device, model and transport fixtures simulate many dependencies. |
-| Fresh frontend run on Node 24.22.3 | 163 passed, zero skipped | Includes synthetic avatar audio and shortcut registration. No physical microphone or WebView session. |
-| [Integrated CI](https://github.com/kislay-prasad/kim/actions/runs/50598673499) | All 13 jobs succeeded, including lint, Rust and security | Integration through #142. |
-| Hosted Linux [3.11](https://github.com/kislay-prasad/kim/actions/runs/50598673499/job/156128424163) and [3.12](https://github.com/kislay-prasad/kim/actions/runs/50598673499/job/156128424123) | Each reported 10,878 passed, 85 skipped | Suites overlap across versions and with the local run. |
-| Hosted Windows [3.12](https://github.com/kislay-prasad/kim/actions/runs/50598673499/job/156128424027) and [3.13](https://github.com/kislay-prasad/kim/actions/runs/50598673499/job/156128423893) | Primary suite on each reported 724 passed, 1 skipped | Additional subsets overlap. Hosted runners cannot establish target hardware behavior. |
-| [Full Semgrep](https://github.com/kislay-prasad/kim/actions/runs/50598673499/job/156128424212), [differential](https://github.com/kislay-prasad/kim/actions/runs/50598673499/job/156128424185) and [blocking control](https://github.com/kislay-prasad/kim/actions/runs/50598673499/job/156128424250) | Full scan covered 998 files with zero findings. Differential scanned three files with zero findings. The control detected the expected blocking evaluation fixture. | Rule results cannot establish provider isolation or authorization correctness. |
+| Fresh Linux Python 3.12 run | 2,033 passed, 117 skipped, 928 warnings, zero failures or errors | Selected server, security, local startup and KIM deployment tests including temporary files and databases. Device, model and transport fixtures simulate many dependencies. |
+| Fresh frontend run on Node 24.22.3 | 193 passed, zero skipped | TypeScript checking also passed. Tests include simulated microphone loss and playback echo. No physical microphone or WebView session. |
+| [Integrated CI](https://github.com/kislay-prasad/kim/actions/runs/50666659018) | All 13 jobs succeeded, including lint, Rust and security | Integration through #148. |
+| Hosted Linux [3.11](https://github.com/kislay-prasad/kim/actions/runs/50666659018/job/156341319522) and [3.12](https://github.com/kislay-prasad/kim/actions/runs/50666659018/job/156341319575) | Each reported 10,906 passed, 85 skipped | Suites overlap across versions and with the local run. |
+| Hosted Windows [3.12](https://github.com/kislay-prasad/kim/actions/runs/50666659018/job/156341319805) and [3.13](https://github.com/kislay-prasad/kim/actions/runs/50666659018/job/156341319449) | Primary suite on each reported 752 passed, 1 skipped | Additional subsets overlap. Hosted runners cannot establish target hardware behavior. |
+| [Full Semgrep](https://github.com/kislay-prasad/kim/actions/runs/50666659018/job/156341319406), [differential](https://github.com/kislay-prasad/kim/actions/runs/50666659018/job/156341319379) and [blocking control](https://github.com/kislay-prasad/kim/actions/runs/50666659018/job/156341319362) | Full scan covered 998 files with zero findings. Differential scanned zero files. Both checks excluded the frontend at this revision. The control detected the expected blocking evaluation fixture. | Rule results cannot establish provider isolation or authorization correctness. |
 | [Windows x64 package probe](https://github.com/kislay-prasad/kim/actions/runs/50522587729/job/155891032233) and [download check](https://github.com/kislay-prasad/kim/actions/runs/50522587729/job/155897320022) | 14,610 extracted files, AMD64 launcher and interpreter, simulated approval and persisted memory, backup and restore across process restart. Linux verified both downloaded checksums. | [PR #126 head](https://github.com/kislay-prasad/kim/commit/12940901619a949533c58e077ca757f00b4b3450) and the earlier #126 merge share tree `ea1af3d3f7b3db1a7261129a4cccb3be316bf725`. This does not establish installer execution, signing, ARM64 operation or physical device acceptance. |
 
-The [#141 ARM64 test build](https://github.com/kislay-prasad/kim/actions/runs/50595921839/job/156119820880) verified the desktop, Ollama and llama-server binary architectures and uploaded an unsigned installer. Both package checks predate the audited commit. Neither establishes a clean install on the target laptop.
+The [#148 ARM64 test build](https://github.com/kislay-prasad/kim/actions/runs/50664696147/job/156335086640) verified the desktop, Ollama and llama-server binary architectures and uploaded an unsigned installer. The ARM64 check ran on a PR build. The x64 check used an earlier revision. Neither establishes a clean install on the target laptop.
 
-Reproduce the local suites from the pinned checkout with Python and frontend dependencies installed. The register's Python results come from matching the named cases in JUnit, including parameter variants. The audit checked 166 Python test citations and three frontend file counts against these results. Do not sum per-feature counts because several tests support multiple areas.
+Reproduce the local suites from the pinned checkout with Python and frontend dependencies installed. The register's Python results come from matching the named cases in JUnit, including parameter variants. The audit checked 180 Python test citations and six frontend file counts against these results. Do not sum per-feature counts because several tests support multiple areas.
 
 ```bash
 PYTHONPATH="$PWD/src" PYTHONDONTWRITEBYTECODE=1 python -m pytest tests/server tests/security tests/deployment/test_kim* tests/cli/test_serve_local_selection.py -m 'not live and not cloud and not hub' -q --tb=short --junitxml=../audit43.xml
-(cd frontend && npm test -- --reporter=json --outputFile=../../audit-frontend.json)
+(cd frontend && ./node_modules/.bin/tsc --noEmit && npm test -- --reporter=json --outputFile=../../audit-frontend.json)
 ```
 
 ## Recommended order of work
