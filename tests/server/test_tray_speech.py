@@ -145,3 +145,44 @@ def test_worker_purges_interrupted_sapi_even_when_cross_thread_stop_fails(
     voice.WaitUntilDone.side_effect = None
     mouth._deliver("new turn", mouth.gen)
     voice.Speak.assert_called_with("new turn", 17)
+
+
+@pytest.mark.parametrize(
+    ("active", "age", "spoken", "received"),
+    [
+        (False, 5, False, False),
+        (True, 599, True, True),
+        (True, 600, False, True),
+        (True, -1, False, True),
+    ],
+)
+def test_tray_reminder_rechecks_presence_and_age(
+    monkeypatch, active, age, spoken, received
+):
+    from ultron.server import app_tracker
+
+    app = SimpleNamespace(hud_listening=False, mouth=Mock(), icon=Mock())
+    event = {
+        "kind": "reminder",
+        "ts": 1000 - age,
+        "text": "stretch",
+        "receipt": "token",
+    }
+    response = Mock()
+    response.json.return_value = {"events": [event]}
+    post = Mock()
+    monkeypatch.setattr(desktop.httpx, "get", Mock(return_value=response))
+    monkeypatch.setattr(desktop.httpx, "post", post)
+    monkeypatch.setattr(app_tracker, "desktop_active", lambda: active)
+    monkeypatch.setattr(
+        desktop,
+        "time",
+        SimpleNamespace(time=lambda: 1000, sleep=Mock(side_effect=StopIteration)),
+    )
+    with pytest.raises(StopIteration):
+        desktop.UltronApp._events(app)
+    assert app.mouth.say.called is spoken
+    assert app.icon.notify.called is received
+    assert post.called is received
+    if received:
+        assert post.call_args.kwargs["json"] == {"receipt": "token"}

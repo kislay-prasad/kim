@@ -12,3 +12,11 @@ export function rememberTurn(history: Message[], user: string, answer: string, a
   if (!allowed || !answer) return history;
   return [...history.slice(-18), { role: 'user', content: user }, { role: 'assistant', content: answer }];
 }
+
+// Compare the scheduled time with playback time, including after a suspended tab resumes.
+export function canAnnounceEvent(event: { kind: string; ts?: number }, now = Date.now()) {
+  if (event.kind !== 'reminder') return true;
+  if (typeof event.ts !== 'number') return false;
+  const age = now - event.ts * 1000;
+  return age >= 0 && age < 600_000;
+}

@@ -1143,9 +1143,14 @@ class UltronApp:
                     self.hud_listening = hud
                     self.ears.restart.set()
                 for ev in d.get("events", []):
-                    if (
-                        time.time() - ev.get("ts", 0) < 600
-                    ):  # don't read out stale reminders
+                    if ev.get("kind") == "reminder" and ev.get("receipt"):
+                        from ultron.server import app_tracker
+
+                        # A lock can occur during the HTTP request. Leave the
+                        # receipt unacknowledged so delivery can retry later.
+                        if not app_tracker.desktop_active():
+                            continue
+                    if 0 <= time.time() - ev.get("ts", 0) < 600:
                         self.mouth.say(_persona(ev["text"]))
                         if self.icon is not None:
                             self.icon.notify(ev["text"][:250], "Ultron")
