@@ -17,10 +17,14 @@ expiring exceptions too; a new maintenance advisory is not automatically allowed
 
 Semgrep runs three independent checks on every CI run. The differential
 check uses the PR base or previous push commit, falling back to full coverage
-when there is no base. The full check always scans `src/ultron` and
-`scripts/security` without a baseline. Both reject any reported finding.
-The control scans an isolated, unexecuted Python fixture with the same rules
-and requires exit code 1 and the expected finding. Scanner failures block CI.
+when there is no base. Both checks target `src/ultron`, `scripts/security`
+and `frontend/src` with `p/python`, `p/security-audit` and the local frontend
+rule against direct `eval` calls. Both reject any reported finding. The full
+check always runs without a baseline and verifies that the JSON report lists
+every tracked TypeScript and TSX source under `frontend/src` as scanned.
+The control scans isolated, unexecuted Python and TSX fixtures with the same
+rules and requires exit code 1 and both expected findings on their respective
+lines. Scanner failures block CI.
 The pinned scanner produces JSON artifacts named `semgrep-security`,
 `semgrep-security-full` and `semgrep-security-control`, including on failure
 when a report is available.
