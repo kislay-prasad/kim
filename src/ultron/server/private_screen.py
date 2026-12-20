@@ -168,14 +168,7 @@ def execute(args: dict[str, Any]) -> str:
                 f"{LOCAL_URL}/api/show", json={"model": VISION_MODEL}, timeout=4
             )
             info.raise_for_status()
-            metadata = info.json()
-            if (
-                not isinstance(metadata, dict)
-                or metadata.get("remote_model")
-                or metadata.get("remote_host")
-                or not isinstance(metadata.get("capabilities"), list)
-                or "vision" not in metadata["capabilities"]
-            ):
+            if not voice_ollama.supports_local(info.json(), "vision"):
                 return "I couldn't verify a local vision model. No screen was captured."
             if stop.is_set():
                 return "Stopped before capture."

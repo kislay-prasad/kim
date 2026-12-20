@@ -78,6 +78,9 @@ def test_midstream_stop_drops_remaining_tokens(ollama):
         {},
         {"remote_model": "remote", "capabilities": ["completion"]},
         {"remote_host": "host", "capabilities": ["completion"]},
+        {"remote_host": None, "capabilities": ["completion"]},
+        {"remote_model": "", "capabilities": ["completion"]},
+        {"capabilities": ["completion", {}]},
     ],
 )
 def test_unverified_model_receives_no_transcript(ollama, details):
@@ -420,3 +423,14 @@ def test_local_chat_check_recovers_without_replaying_prompt(monkeypatch):
     assert "Install" in absent and "private" not in absent
     assert "supports local chat" in diagnostic()[0]
     assert calls == [("/api/show", {"model": "installed:4b"})] * 3
+
+
+def test_local_model_rechecked_after_successful_diagnostic(ollama, monkeypatch):
+    monkeypatch.setattr(voice_ollama, "_available_ram", lambda: 4 * 1024**3)
+    requests, metadata, _ = ollama
+    assert "supports local chat" in diagnostic()[0]
+    metadata["remote_model"] = None
+    text, pending = ultron_brain.reply("changed", MESSAGES, local_model="installed:4b")
+    assert "couldn't verify" in text and not pending
+    assert "on-device" in diagnostic()[0]
+    assert requests == [{"model": "installed:4b"}] * 3

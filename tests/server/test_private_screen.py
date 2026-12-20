@@ -74,6 +74,9 @@ def test_one_local_capture_after_approval(screen, text, expected):
         {},
         {"capabilities": ["vision"], "remote_host": "other"},
         {"capabilities": "not-vision"},
+        {"capabilities": ["vision"], "remote_model": None},
+        {"capabilities": ["vision"], "remote_host": ""},
+        {"capabilities": ["vision", False]},
     ],
 )
 def test_unverified_vision_never_captures(screen, metadata):
@@ -82,6 +85,7 @@ def test_unverified_vision_never_captures(screen, metadata):
     post.return_value.json.return_value = metadata
     assert "No screen was captured" in say("yes")[0]
     image.assert_not_called()
+    assert post.call_count == 1 and post.call_args.args[0].endswith("/api/show")
 
 
 def test_nonlocal_or_changed_target_never_captures(screen, monkeypatch):
