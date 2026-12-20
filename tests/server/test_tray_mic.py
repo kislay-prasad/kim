@@ -342,3 +342,88 @@ def test_recognition_failure_reloads_only_after_new_consent(
     assert tray.brain.cancel.call_count == 2
     assert "private audio details" not in caplog.text + str(tray.icon.notify.call_args)
     assert not tray.s["listening"]
+
+
+def test_hud_takeover_retires_tray_session_once(tray, monkeypatch):
+    tray.conversing = True
+    tray.s["listening"] = True
+    replies = []
+    for active in (True, True, False):
+        response = MagicMock()
+        response.json.return_value = {"hud_listening": active, "events": []}
+        replies.append(response)
+    monkeypatch.setattr(desktop.httpx, "get", MagicMock(side_effect=replies))
+    monkeypatch.setattr(
+        desktop.time, "sleep", MagicMock(side_effect=[None, None, StopIteration])
+    )
+    with pytest.raises(StopIteration):
+        tray._events()
+    tray.mouth.stop.assert_called_once()
+    tray.brain.cancel.assert_called_once()
+    assert not tray.conversing and not tray.hud_listening
+    assert tray.ears.restart.is_set()
+    assert tray.s["listening"]
+
+
+@pytest.mark.parametrize("owner", [True, False])
+def test_verified_wake_interrupts_even_before_first_audio(tray, monkeypatch, owner):
+    tray.s["listening"] = True
+    tray.conversing = True
+    tray.mouth.speaking = False
+    tray.mouth.last_spoke = desktop.time.time()
+    tray.ears._reply_thread = MagicMock()
+    tray.ears._reply_thread.is_alive.return_value = True
+
+    def finish_during_detection(*_):
+        tray.ears._reply_thread.is_alive.return_value = False
+        return True
+
+    tray.ears.is_wake = MagicMock(side_effect=finish_during_detection)
+    monkeypatch.setattr(desktop.voice_id, "is_owner", lambda _: owner)
+    stream = MagicMock()
+    burst = np.full((desktop.CHUNK, 1), 30000, dtype=np.int16)
+    stream.read.side_effect = [(burst, False)] * 20 + [StopIteration]
+    tray.ears._hear = MagicMock()
+    with pytest.raises(StopIteration):
+        tray.ears._loop(stream, None, None)
+    tray.ears.is_wake.assert_called_once()
+    assert tray.brain.cancel.call_count == int(owner)
+    assert tray.mouth.stop.call_count == int(owner)
+    assert tray.ears._hear.call_count == int(owner)
+
+
+def test_quit_cancels_tray_before_services_stop(tray, monkeypatch):
+    def stop():
+        tray.brain.cancel.assert_called_once()
+        tray.mouth.stop.assert_called_once()
+        tray.brain.cancel.return_value.join.assert_called_once_with(timeout=3)
+        assert not tray.conversing and tray.done
+
+    tray.conversing = True
+    monkeypatch.setattr(desktop, "stop_services", stop)
+    tray.quit(tray.icon, None)
+    tray.icon.stop.assert_called_once()
+
+
+def test_delayed_worker_keeps_capture_identity_across_hud_restart(tray, monkeypatch):
+    tray.s.update(listening=True, pause_s=-1)
+    tray.mouth.echo.return_value = False
+    tray.mouth.gen = 10
+    tray.brain = desktop.Brain(tray.mouth)
+    stream = MagicMock()
+    stream.read.return_value = np.full((100, 1), 1000, dtype=np.int16), False
+    stt = MagicMock()
+    stt.transcribe.return_value = ([SimpleNamespace(text="yes")], None)
+    monkeypatch.setattr(desktop.voice_id, "is_owner", lambda _: True)
+    thread = MagicMock()
+    monkeypatch.setattr(desktop.threading, "Thread", thread)
+    send = MagicMock()
+    monkeypatch.setattr(desktop.httpx, "stream", send)
+    tray.ears._hear(stream, stt, [], 0, wake_word=False)
+    thread.return_value.start.assert_called_once()
+    respond = thread.call_args.kwargs["target"]
+    tray.brain.reset_session()
+    assert tray.ears.active()
+    respond()
+    send.assert_not_called()
+    tray.mouth.say.assert_not_called()
