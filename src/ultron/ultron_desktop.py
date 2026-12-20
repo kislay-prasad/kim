@@ -281,9 +281,11 @@ class Mouth:
         self,
         settings: dict,
         on_failure: collections.abc.Callable[[], None] | None = None,
+        retire_turn: collections.abc.Callable[[], object] | None = None,
     ):
         self.s = settings
         self.on_failure = on_failure
+        self.retire_turn = retire_turn
         self._failed = False
         self.q: queue.Queue[tuple[int, str]] = queue.Queue()
         self.gen = 0
@@ -353,7 +355,13 @@ class Mouth:
             # Discard the broken handle, but never submit the sentence twice.
             self._sapi = None
             log.warning("Local speech failed: %s", type(exc).__name__)
-            if gen == self.gen and not self._failed:
+            if gen != self.gen:
+                return
+            # A tray preview may never have been heard. Retire every affected
+            # turn even while repeat desktop notifications are suppressed.
+            if self.retire_turn:
+                self.retire_turn()
+            if not self._failed:
                 self._failed = True
                 if self.on_failure:
                     try:
@@ -1164,7 +1172,7 @@ class UltronApp:
 
     def __init__(self):
         self.s = load_settings()
-        self.mouth = Mouth(self.s, self._speech_failed)
+        self.mouth = Mouth(self.s, self._speech_failed, self.interrupt)
         self.brain = Brain(self.mouth)
         self.ears = Ears(self)
         self.hud_listening = False
