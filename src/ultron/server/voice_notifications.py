@@ -9,12 +9,13 @@ import unicodedata
 from dataclasses import dataclass
 from typing import Any
 
-from ultron.server import app_tracker, voice_modes
+from ultron.server import app_tracker, voice_modes, voice_numbers
 from ultron.server.ultron_safety import _lock, db, looks_secret
 
 _REQUEST = re.compile(
     r"what did i miss|(?:summari[sz]e|read|review) (?:my )?(?:recent )?"
-    r"(?:(?P<windows>windows )?notifications|(?P<queued>queued reminders))",
+    r"(?:(?P<windows>windows )?notifications|(?P<queued>queued reminders))"
+    r"(?: page (?P<page>.+))?",
     re.I,
 )
 _PRIVATE = re.compile(
@@ -46,6 +47,14 @@ _SOURCES = {
 }
 
 
+_COMMANDS = {
+    "both": "read notifications",
+    "windows": "read Windows notifications",
+    "queued": "read queued reminders",
+}
+_PAGE_SIZE = 5
+
+
 def requested(text: str) -> bool:
     return bool(_REQUEST.fullmatch(text))
 
@@ -54,14 +63,19 @@ def preview(text: str) -> str | dict[str, Any]:
     match = _REQUEST.fullmatch(text)
     if not match:
         return "Ask directly for a notification summary."
-    scope = match.lastgroup or "both"
+    scope = "windows" if match["windows"] else "queued" if match["queued"] else "both"
+    page = voice_numbers.number(match["page"] or "1")
+    if not page:
+        return "Request a positive notification page number."
+    position = f" on page {page} of the current ranking" if page > 1 else ""
     return {
         "confirm": (
-            f"Read up to five {_SOURCES[scope]} from the last 24 hours aloud once? "
+            f"Read up to five {_SOURCES[scope]} from the last 24 hours"
+            f"{position} aloud once? "
             "Others may hear them. Say yes or cancel."
         ),
         "action": "local_notifications",
-        "args": {"scope": scope},
+        "args": {"scope": scope, "page": page},
     }
 
 
@@ -117,9 +131,11 @@ def _pending() -> list[Notice]:
     return [Notice(text, stamp, True) for text, stamp in rows]
 
 
-def summary(scope: str, session: str) -> str:
+def summary(scope: str, session: str, page: int = 1) -> str:
     if (
-        not isinstance(scope, str)
+        type(page) is not int
+        or not 1 <= page <= 999_999_999_999
+        or not isinstance(scope, str)
         or scope not in _SOURCES
         or not isinstance(session, str)
         or not session.strip()
@@ -146,11 +162,11 @@ def summary(scope: str, session: str) -> str:
     source = "Reviewing " + _SOURCES[scope] + "."
     if scope == "both" and windows is None:
         source = "Windows notifications unavailable. Only queued KIM reminders checked."
-    result = _ranked(items, source)
+    result = _ranked(items, source, scope, page)
     return result if allowed() else "Review stopped. Access changed."
 
 
-def _ranked(items: list[Notice], source: str) -> str:
+def _ranked(items: list[Notice], source: str, scope: str, page: int) -> str:
     now = time.time()
     ranked = []
     hidden = 0
@@ -181,7 +197,18 @@ def _ranked(items: list[Notice], source: str) -> str:
         ranked.append((priority, -item.timestamp, f"{label}: {title}"))
     ranked.sort()
     parts = [source, f"Last 24 hours: {len(ranked)} available, {hidden} hidden."]
-    parts.extend(text for _, _, text in ranked[:5])
-    if len(ranked) > 5:
-        parts.append(f"{len(ranked) - 5} more omitted.")
+    start = (page - 1) * _PAGE_SIZE
+    end = start + _PAGE_SIZE
+    if page > 1:
+        if start >= len(ranked):
+            return " ".join(
+                [*parts, f"No items on page {page} in the current ranking."]
+            )
+        parts.append(f"Page {page}.")
+    parts.extend(text for _, _, text in ranked[start:end])
+    if len(ranked) > end:
+        parts.append(
+            f"{len(ranked) - end} more omitted. For a fresh ranking, "
+            f"say {_COMMANDS[scope]} page {page + 1}."
+        )
     return " ".join(parts)
