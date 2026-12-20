@@ -146,6 +146,7 @@ jobs:
       - name: Verify KIM voice commands and Windows AppsFolder without launching apps
         run: >-
           uv run --locked --extra dev --extra server --extra desktop pytest -q
+          tests/cli/test_serve_local_selection.py
           tests/server/test_windows_app_voice.py tests/server/test_voice_sessions.py
           tests/server/test_tray_mic.py
           tests/server/test_offline_voice_commands.py tests/server/test_voice_modes.py

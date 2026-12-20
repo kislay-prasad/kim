@@ -180,3 +180,41 @@ def test_real_loopback_catalog_with_ambient_proxy(startup, monkeypatch):
         finally:
             server.shutdown()
             worker.join()
+
+
+@pytest.mark.parametrize(
+    "configured",
+    [
+        "http://127.0.0.1:11435",
+        "https://127.0.0.1:11434",
+        "http://[::1]:11434",
+        "http://localhost:11434",
+    ],
+)
+@pytest.mark.parametrize("explicit", [True, False])
+def test_different_loopback_endpoints_fail_before_any_probe(
+    startup, configured, explicit
+):
+    cfg, select, seen, run = startup
+    cfg.engine.ollama.host = configured
+    result = run(explicit=explicit)
+    assert result.exit_code != 0 and "same" in result.output.lower()
+    assert configured not in result.output
+    select.assert_not_called()
+    assert not seen
+
+
+def test_equivalent_local_endpoints_preserve_the_desktop_selection(startup):
+    cfg, select, seen, run = startup
+    cfg.engine.ollama.host = "http://127.0.0.1:11434/"
+    assert run().exit_code == 0
+    select.assert_called_once_with(cfg, "ollama", model="local:4b")
+    assert seen == [("local:4b", "ollama", {"ollama": ["local:4b"]})]
+
+
+def test_explicit_empty_voice_endpoint_never_probes_the_engine(startup, monkeypatch):
+    _, select, seen, run = startup
+    monkeypatch.setenv("OLLAMA_HOST", "")
+    assert run().exit_code != 0
+    select.assert_not_called()
+    assert not seen
