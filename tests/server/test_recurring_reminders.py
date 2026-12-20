@@ -245,6 +245,114 @@ def test_proposal_shows_free_intervals_without_sending_or_leaking_details(say):
     assert "10:30" not in str(ultron_safety.recent_actions())
 
 
+def test_spoken_guest_windows_intersect_without_sending_or_retaining(say, monkeypatch):
+    def offline(*args, **kwargs):
+        pytest.fail("A spoken window must not access a connected calendar")
+
+    monkeypatch.setattr(assistant_tools, "calendar_events", offline)
+    monkeypatch.setattr(assistant_tools.webbrowser, "open", offline)
+    assert say("Add appointment private visit tomorrow at 10:30 AM for 30 minutes")[1]
+    assert "Added" in say("yes")[0]
+    answer, pending = say(
+        "Hey Kim, draft a meeting proposal tomorrow for thirty minutes "
+        "between nine AM and two PM, they are free from ten AM to noon "
+        "and another guest is free from ten thirty AM to one PM."
+    )
+    assert not pending and "Unsent draft" in answer
+    assert "2 guest availability windows" in answer
+    assert "No guest calendars checked" in answer
+    assert "11:00–11:30, 11:30–12:00" in answer and answer.count("–") == 2
+    assert "private visit" not in answer and "Nothing reserved or sent" in answer
+    assert not ultron_brain._DRAFTS
+    with ultron_safety.db() as con:
+        assert con.execute("SELECT COUNT(*) FROM appointments").fetchone() == (1,)
+    audit = str(ultron_safety.recent_actions())
+    assert (
+        "10:30" not in audit and "guest" not in audit and "private visit" not in audit
+    )
+    # The next request starts with its own constraints.
+    assert "09:00–09:30" in say("Find free times tomorrow for 30 minutes")[0]
+
+
+def test_guest_window_respects_host_boundaries_and_exact_fit(say):
+    answer, pending = say(
+        "Find meeting times tomorrow for 45 minutes between 10:15 and 15:30 "
+        "the guest is free from 09:30 to 11:00"
+    )
+    assert not pending and "1 guest availability window" in answer
+    assert "10:15–11:00" in answer and answer.count("–") == 1
+
+
+@pytest.mark.parametrize(
+    "window",
+    [
+        "ten to noon",
+        "ten AM to ten AM",
+        "noon to nine AM",
+        "10:20 to 25:30",
+        "nine AM to eleven AM Pacific",
+        "09:00 to 11:00 or 12:00 to 13:00",
+        "09:00 to 11:00 and another guest is free from 09:00",
+        "ten AM to noon and send it",
+    ],
+)
+def test_invalid_guest_windows_never_fall_back_to_local_only(say, window):
+    answer, pending = say(
+        f"Draft a meeting proposal tomorrow for 30 minutes they are free from {window}"
+    )
+    assert not pending and "one window" in answer and "Unsent draft" not in answer
+
+
+@pytest.mark.parametrize(
+    "windows, expected",
+    [
+        ("08:00 to 09:00", "No shared window"),
+        ("11:00 to 11:29", "No suitable openings"),
+        (
+            "10:00 to noon and another guest is free from noon to 14:00",
+            "No shared window",
+        ),
+    ],
+)
+def test_guest_availability_never_widens_to_fit(say, windows, expected):
+    answer, pending = say(
+        f"Find times tomorrow for 30 minutes they are free from {windows}"
+    )
+    assert not pending and expected in answer and "Unsent draft" not in answer
+
+
+def test_guest_proposal_obeys_voice_mode_before_calendar_read(say, monkeypatch):
+    from ultron.server import voice_calendar, voice_modes
+
+    monkeypatch.setattr(voice_modes, "_sessions", {"reminder-test": "companion"})
+    monkeypatch.setattr(voice_calendar, "db", lambda: pytest.fail("Unexpected read"))
+    answer, pending = say(
+        "Find times tomorrow for 30 minutes they are free from ten AM to noon"
+    )
+    assert not pending and answer == voice_modes.DENIED
+
+
+@pytest.mark.parametrize("shift", [None, 3600, -3600])
+def test_guest_clock_change_blocks_proposal_before_read(say, monkeypatch, shift):
+    from ultron.server import voice_calendar
+
+    stamp = voice_calendar.stamp
+
+    def changed(value):
+        if value.hour == 10:
+            if shift is None:
+                raise ValueError("Missing or ambiguous time")
+            return stamp(value) + shift
+        return stamp(value)
+
+    monkeypatch.setattr(voice_calendar, "stamp", changed)
+    monkeypatch.setattr(voice_calendar, "db", lambda: pytest.fail("Unexpected read"))
+    answer, pending = say(
+        "Find times tomorrow for 30 minutes they are free from ten AM to noon"
+    )
+    assert not pending and "clock change" in answer and "Unsent draft" not in answer
+
+
 def test_proposal_constraints_no_opening_and_bad_input(say):
     assert say("add appointment workshop tomorrow at 9 am for 480 minutes")[1]
     say("yes")

@@ -49,6 +49,14 @@ _PROPOSE = re.compile(
     r"(?: for)? " + _DAY + rf" for {_LENGTH}(?: between {_CLOCK} and {_CLOCK})?",
     re.I,
 )
+_GUEST = re.compile(
+    r",? (?:and )?(?:they are|(?:the |another |a )?guest is) free from ", re.I
+)
+_GUEST_WINDOW = re.compile(rf"{_CLOCK} to {_CLOCK}", re.I)
+_GUEST_HELP = (
+    "Give each guest one window in your local time, "
+    "like they are free from ten AM to noon."
+)
 _PROPOSAL_GUARD = re.compile(
     r"(?:find (?:free |available )?(?:meeting )?times|"
     r"draft (?:a |an )?(?:meeting|appointment) proposal)\b",
@@ -107,7 +115,8 @@ def agenda(target: date, *, brief_at: float | None = None) -> list[str]:
 
 
 def _proposal(text: str) -> str:
-    match = _PROPOSE.fullmatch(text)
+    request, *guests = _GUEST.split(text)
+    match = _PROPOSE.fullmatch(request)
     if not match:
         return _EXAMPLE
     raw, length, first_clock, last_clock = match.groups()
@@ -122,9 +131,29 @@ def _proposal(text: str) -> str:
     last = midnight.replace(hour=end_time[0], minute=end_time[1])
     if not 5 <= minutes <= 240 or first >= last or target < date.today():
         return _EXAMPLE
-    start, end = stamp(first), stamp(last)
-    if end - start != (last - first).total_seconds():
+    if stamp(last) - stamp(first) != (last - first).total_seconds():
         return "Choose a window without a clock change."
+    # Every supplied window is a separate constraint, never an alternative.
+    for guest in guests:
+        window = _GUEST_WINDOW.fullmatch(guest)
+        if not window:
+            return _GUEST_HELP
+        lower = voice_numbers.clock(window[1])
+        upper = voice_numbers.clock(window[2])
+        if lower is None or upper is None or lower >= upper:
+            return _GUEST_HELP
+        left = midnight.replace(hour=lower[0], minute=lower[1])
+        right = midnight.replace(hour=upper[0], minute=upper[1])
+        try:
+            elapsed = stamp(right) - stamp(left)
+        except (ValueError, OSError, OverflowError):
+            return "Choose a guest window without a clock change."
+        if elapsed != (right - left).total_seconds():
+            return "Choose a guest window without a clock change."
+        first, last = max(first, left), min(last, right)
+    if first >= last:
+        return "No shared window in the local times you gave. Nothing reserved or sent."
+    start, end = stamp(first), stamp(last)
     with _lock, db() as con:
         busy = con.execute(
             "SELECT start,finish FROM appointments "
@@ -146,6 +175,12 @@ def _proposal(text: str) -> str:
         f"Checked only KIM’s local calendar for {target:%d %b %Y}, "
         f"{first:%H:%M} to {last:%H:%M}, at five-minute intervals."
     )
+    if guests:
+        note += (
+            f" Applied {len(guests)} guest availability "
+            f"{'window' if len(guests) == 1 else 'windows'} you gave in local time. "
+            "No guest calendars checked."
+        )
     if not options:
         return note + " No suitable openings found."
     times = ", ".join(options)
