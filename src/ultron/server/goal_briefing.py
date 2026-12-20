@@ -137,7 +137,7 @@ def summary(brief: bool, page: int = 1, *, active_after: int | None = None) -> s
         ).fetchall()
         reminders = (
             con.execute(
-                "SELECT due,text FROM reminders WHERE done=0 ORDER BY due LIMIT 3"
+                "SELECT id,due,text FROM reminders WHERE done=0 ORDER BY due,id LIMIT 4"
             ).fetchall()
             if brief
             else []
@@ -156,9 +156,14 @@ def summary(brief: bool, page: int = 1, *, active_after: int | None = None) -> s
             if info.get("deadline"):
                 lines.append(f"{project['name']} is due {info['deadline']}.")
         lines.extend(
+            f"Reminder {number}, "
             f"{datetime.fromtimestamp(due):%a %d %b at %H:%M}, {task}."
-            for due, task in reminders
+            for number, due, task in reminders[:3]
         )
+        if len(reminders) > 3:
+            lines.append(
+                f"For more, say list reminders after reminder {reminders[2][0]}."
+            )
         if not reminders:
             lines.append("No upcoming reminders.")
     for number, title, progress, milestone, step in rows[:limit]:
