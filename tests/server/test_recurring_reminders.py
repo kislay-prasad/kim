@@ -274,6 +274,42 @@ def test_spoken_guest_windows_intersect_without_sending_or_retaining(say, monkey
     assert "09:00–09:30" in say("Find free times tomorrow for 30 minutes")[0]
 
 
+def test_punctuated_spoken_guest_request(say):
+    answer, pending = say(
+        "Draft a meeting proposal tomorrow for thirty minutes. "
+        "They are free from ten AM to noon."
+    )
+    assert not pending and "Unsent draft" in answer
+    assert "10:00–10:30" in answer and "09:00–" not in answer
+    assert "Nothing reserved or sent" in answer
+
+
+@pytest.mark.parametrize("pronoun", ["They're", "They’re", "They are"])
+def test_guest_sentences_keep_all_constraints(say, pronoun):
+    answer, pending = say(
+        f"Find meeting times tomorrow for thirty minutes. {pronoun} free from "
+        "ten a.m. to noon. Another guest is free from eleven a.m. to one p.m."
+    )
+    assert not pending and "2 guest availability windows" in answer
+    assert "11:00–11:30, 11:30–12:00" in answer and answer.count("–") == 2
+    assert "Nothing reserved or sent" in answer
+
+
+@pytest.mark.parametrize(
+    "extra",
+    ["Send the invitation.", "Another guest is free from nine.", "Confirm."],
+)
+def test_guest_sentences_reject_unparsed_instructions(say, extra):
+    answer, pending = say(
+        "Draft a meeting proposal tomorrow for thirty minutes. "
+        f"They are free from ten AM to noon. {extra}"
+    )
+    assert not pending and "one window" in answer and "Unsent draft" not in answer
+    assert not ultron_brain._DRAFTS
+    with ultron_safety.db() as con:
+        assert con.execute("SELECT COUNT(*) FROM appointments").fetchone() == (0,)
+
+
 def test_guest_window_respects_host_boundaries_and_exact_fit(say):
     answer, pending = say(
         "Find meeting times tomorrow for 45 minutes between 10:15 and 15:30 "
