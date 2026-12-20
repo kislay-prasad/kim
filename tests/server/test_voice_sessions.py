@@ -187,3 +187,25 @@ def test_tray_and_server_agree_on_chat_boundary(monkeypatch):
         [tray.SYSTEM, "first"],
         [tray.SYSTEM, "first", "Local answer.", "second"],
     ]
+
+
+@pytest.mark.parametrize("reason", ["session", "audio"])
+def test_delayed_tray_approval_cannot_enter_new_turn(tray_chat, reason):
+    tray, stream, _ = tray_chat
+    captured = (tray.conversation_id, tray.mouth.gen)
+    if reason == "session":
+        tray.reset_session()
+    else:
+        tray.mouth.gen += 1
+    assert tray.ask("yes", expected=captured) == ""
+    stream.assert_not_called()
+    tray.mouth.say.assert_not_called()
+    assert tray.history == []
+
+
+def test_current_tray_approval_keeps_original_session(tray_chat):
+    tray, stream, response = tray_chat
+    captured = (tray.conversation_id, tray.mouth.gen)
+    response.iter_text.return_value = ["Confirmed"]
+    assert tray.ask("yes", expected=captured) == "Confirmed"
+    assert stream.call_args.kwargs["json"]["conversation_id"] == captured[0]

@@ -438,7 +438,7 @@ class Brain:
         self.conversation_id = uuid.uuid4().hex
         self.history: list[dict] = []
 
-    def cancel(self) -> None:
+    def cancel(self) -> threading.Thread:
         previous = self.conversation_id
         self.reset_session()
 
@@ -453,18 +453,26 @@ class Brain:
             except httpx.HTTPError:
                 log.warning("Server cancellation could not be verified")
 
-        threading.Thread(target=notify, daemon=True).start()
+        worker = threading.Thread(target=notify, daemon=True)
+        worker.start()
+        return worker
 
-    def ask(self, text: str, on_text=None) -> str:
+    def ask(
+        self, text: str, on_text=None, *, expected: tuple[str, int] | None = None
+    ) -> str:
+        # A delayed microphone worker must never submit an old utterance
+        # (including "yes") under a replacement conversation or audio generation.
         session = self.conversation_id
+        gen = self.mouth.gen
         history = self.history
+        if expected is not None and expected != (session, gen):
+            return ""
         user = {"role": "user", "content": text}
         messages = [
             {"role": "system", "content": self.SYSTEM},
             *history[-20:],
             user,
         ]
-        gen = self.mouth.gen
         full = pending = ""
         complete = excluded = False
         try:
@@ -583,6 +591,10 @@ class Ears:
     def __init__(self, app: UltronApp):
         self.app = app
         self.restart = threading.Event()
+        self._reply_thread: threading.Thread | None = None
+
+    def _answering(self) -> bool:
+        return self._reply_thread is not None and self._reply_thread.is_alive()
 
     def _models(self):
         from faster_whisper import WhisperModel
@@ -727,8 +739,10 @@ class Ears:
             if not self.active():
                 return
             level = float(np.sqrt(np.mean(chunk.astype(np.float32) ** 2)))
+            # Wake recognition can outlast the interrupted reply.
+            busy = mouth.speaking or self._answering()
             follow = (
-                not mouth.speaking
+                not busy
                 and time.time() - mouth.last_spoke < s["follow_up_s"]
                 and self.app.conversing
             )
@@ -773,9 +787,10 @@ class Ears:
                 ):
                     if not self.active():
                         return
-                    if mouth.speaking:
-                        self.app.brain.cancel()
-                    mouth.stop()
+                    if busy or mouth.speaking or self._answering():
+                        self.app.interrupt()
+                    else:
+                        mouth.stop()
                     self.app.set_state("hearing")
                     self._hear(stream, stt, frames, noise, wake_word=True)
             else:
@@ -787,6 +802,7 @@ class Ears:
 
     def _hear(self, stream, stt, frames, noise, wake_word: bool) -> None:
         s = self.app.s
+        expected = (self.app.brain.conversation_id, self.app.mouth.gen)
         start = last_voice = time.time()
         voiced = bool(frames)
         while time.time() - start < 20:
@@ -845,19 +861,16 @@ class Ears:
             log.info("Ignored: Ultron's own voice")
             return
         if _STOP.match(text):
-            self.app.mouth.stop()
-            self.app.brain.cancel()
-            self.app.conversing = False
+            self.app.interrupt()
             return
         self.app.conversing = True
 
-        session = self.app.brain.conversation_id
-
         def respond() -> None:
-            if self.active() and session == self.app.brain.conversation_id:
-                self.app.brain.ask(text)
+            if self.active():
+                self.app.brain.ask(text, expected=expected)
 
-        threading.Thread(target=respond, daemon=True).start()
+        self._reply_thread = threading.Thread(target=respond, daemon=True)
+        self._reply_thread.start()
 
 
 # -- HUD window + floating widget ------------------------------------------------------------------
@@ -1142,6 +1155,8 @@ class UltronApp:
                 if hud != self.hud_listening:
                     self.hud_listening = hud
                     self.ears.restart.set()
+                    if hud:
+                        self.interrupt()
                 for ev in d.get("events", []):
                     if ev.get("kind") == "reminder" and ev.get("receipt"):
                         from ultron.server import app_tracker
@@ -1169,13 +1184,17 @@ class UltronApp:
                 pass
             time.sleep(4)
 
+    def interrupt(self) -> threading.Thread:
+        """Retire the tray turn and any approval before listening elsewhere."""
+        self.conversing = False
+        self.mouth.stop()
+        return self.brain.cancel()
+
     def set_listening(self, enabled: bool) -> None:
         self.s["listening"] = enabled
         self.ears.restart.set()
         if not enabled:
-            self.conversing = False
-            self.mouth.stop()
-            self.brain.cancel()
+            self.interrupt()
         if self.icon is not None:
             self.icon.update_menu()
 
@@ -1233,7 +1252,7 @@ class UltronApp:
     def quit(self, icon, _item) -> None:
         self.done = True
         self.ears.restart.set()
-        self.mouth.stop()
+        self.interrupt().join(timeout=3)
         stop_services()
         icon.stop()
 
