@@ -365,3 +365,22 @@ def test_activity_ranked_and_bounded_across_all_four_sources(search, totals):
     )
     assert "File Explorer" not in result
     assert not totals._enabled
+
+
+def test_clearing_history_in_another_session_invalidates_search(search, totals):
+    _, say = search
+
+    def other(text):
+        return ultron_brain.reply(
+            "settings", [{"role": "user", "content": text}], local_only=False
+        )
+
+    command = "search local activity for Code"
+    assert say(command)[1]
+    assert other("clear my activity history")[1]
+    assert "Cleared" in other("confirm")[0]
+    reply, pending = say("yes")
+    assert not pending and "changed" in reply and "VS Code" not in reply
+    assert say(command)[1]
+    assert "No matches" in say("yes")[0]
+    assert not totals._enabled
