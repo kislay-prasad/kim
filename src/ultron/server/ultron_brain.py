@@ -1004,6 +1004,10 @@ def _personal_command(conv: str, text: str) -> str | None:
             return voice_modes.DENIED
         name = "local_goals"
     elif goal_briefing.matches(text):
+        if goal_briefing.brief_request(text) and not voice_modes.allows(
+            conv, "local_projects"
+        ):
+            return voice_modes.DENIED
         name = "local_goals"
     elif reminder_schedule.matches(text):
         name = "set_reminder"
