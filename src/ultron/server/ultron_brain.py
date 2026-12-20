@@ -687,6 +687,12 @@ def _approved(
                     "saved_workspace",
                 }:
                     args = {**args, "stop": _ACTIVE[conv]}
+                if (
+                    draft["action"] == "local_files"
+                    and "activity_scope" in args
+                    and not voice_modes.allows(conv, "local_activity")
+                ):
+                    return voice_modes.DENIED
                 if draft["action"] == "local_files" and "skill" in args:
                     if not voice_modes.allows(conv, "local_files"):
                         return voice_modes.DENIED

@@ -221,3 +221,147 @@ def test_new_query_needs_new_approval_and_missing_source_fails_closed(search):
     (root / "Mail").rename(root / "Removed")
     reply, pending = say(QUERY)
     assert not pending and "Mail" in reply and "agenda.md" not in reply
+
+
+@pytest.fixture
+def totals(search, monkeypatch):
+    from datetime import date, timedelta
+
+    from ultron.server import app_tracker
+
+    monkeypatch.setattr(app_tracker, "_enabled", False)
+    monkeypatch.setattr(app_tracker, "_revision", 1)
+    monkeypatch.setattr(
+        app_tracker, "_foreground_app", lambda: pytest.fail("No new tracking")
+    )
+    today = date.today()
+    with ultron_safety.db() as con:
+        con.executemany(
+            "INSERT INTO activity_totals VALUES (?,?,?)",
+            [
+                ((today - timedelta(days=age)).isoformat(), name, seconds)
+                for age, name, seconds in [
+                    (0, "VS Code", 300),
+                    (6, "VS Code", 90),
+                    (7, "VS Code", 600),
+                    (-1, "VS Code", 180),
+                    (1, "Google Chrome", 120),
+                    (0, "Unknown Code", 600),
+                    (2, "VS Code", -500),
+                    (0, "Word", 1800),
+                ]
+            ],
+        )
+    return app_tracker
+
+
+def test_activity_search_requires_consent_and_preserves_pause(search, totals):
+    root, say = search
+    (root / "Files" / "editor.md").write_text("Review VS Code settings.")
+    command = "Hey Kim, search local files and activity for Code."
+    prompt, pending = say(command)
+    assert pending and "seven days" in prompt and "Files" in prompt
+    assert "VS Code" not in prompt and "editor.md" not in prompt
+    reply, pending = say("yes")
+    assert "editor.md" in reply and "VS Code, 6.5 minutes" in reply
+    assert not pending and not totals._enabled
+    assert "Unknown" not in reply and "Word" not in reply
+    assert "VS Code" not in str(ultron_safety.recent_actions())
+
+
+def test_activity_search_excludes_browsers_and_deleted_records(search, totals):
+    root, say = search
+    (root / "Files").rename(root / "Other")
+    assert say("search local activity for Chrome")[1]
+    assert "No matches" in say("yes")[0]
+    assert say("search local activity for VS Code")[1]
+    with ultron_safety.db() as con:
+        con.execute("DELETE FROM activity_totals")
+    assert "No matches" in say("yes")[0]
+    assert not totals._enabled
+
+
+def test_unselected_or_cancelled_activity_does_not_read_totals(
+    search, totals, monkeypatch
+):
+    def fail():
+        pytest.fail("Unapproved history read")
+
+    _, say = search
+    monkeypatch.setattr(totals, "db", fail)
+    assert say("search local activity for Word")[1]
+    say("cancel")
+    assert say(QUERY)[1]
+    assert "agenda.md" in say("yes")[0]
+
+
+def test_stale_activity_scope_rejects_entire_search_before_read(
+    search, totals, monkeypatch
+):
+    _, say = search
+    assert say("search local files and activity for atlas")[1]
+    monkeypatch.setattr(totals, "_revision", 2)
+    monkeypatch.setattr(voice_files, "_checked_bytes", lambda *_: pytest.fail("read"))
+    assert "changed" in say("yes")[0]
+
+
+def test_activity_permission_rechecked_separately(search, totals, monkeypatch):
+    _, say = search
+    command = "search local files and activity for Word"
+    assert say(command)[1]
+    monkeypatch.setattr(
+        voice_modes, "allows", lambda session, name: name != "local_activity"
+    )
+    assert say("yes") == (voice_modes.DENIED, False)
+    assert say(command) == (voice_modes.DENIED, False)
+    assert say("search local files for atlas")[1]
+    assert "agenda.md" in say("yes")[0]
+
+
+def test_midnight_invalidates_activity_confirmation(search, totals, monkeypatch):
+    from datetime import date, timedelta
+
+    class Tomorrow(date):
+        @classmethod
+        def today(cls):
+            return date.today() + timedelta(days=1)
+
+    _, say = search
+    assert say("Search local activity for Word")[1]
+    monkeypatch.setattr(totals, "date", Tomorrow)
+    monkeypatch.setattr(totals, "db", lambda: pytest.fail("Expired approval"))
+    answer, pending = say("yes")
+    assert not pending and "changed" in answer and "Word" not in answer
+
+
+def test_activity_ranked_and_bounded_across_all_four_sources(search, totals):
+    from datetime import date
+
+    root, say = search
+    with ultron_safety.db() as con:
+        con.executemany(
+            "INSERT INTO activity_totals VALUES(?,?,?)",
+            [
+                (date.today().isoformat(), name, seconds)
+                for name, seconds in [
+                    ("PowerPoint", 1200),
+                    ("PowerShell", 600),
+                    ("File Explorer", 60),
+                    ("Windows Terminal", 180),
+                ]
+            ],
+        )
+    (root / "Files" / "meeting.md").write_text("server")
+    (root / "Messages" / "thread.txt").write_text("server")
+    (root / "Mail" / "update.eml").write_bytes(b"Subject: Server update\r\n\r\n")
+    assert say("search local files mail messages and activity for er")[1]
+    result, pending = say("yes")
+    assert not pending and "Activity, 4 found" in result
+    assert all(name in result for name in ("meeting.md", "thread.txt", "update.eml"))
+    assert (
+        result.index("PowerPoint")
+        < result.index("PowerShell")
+        < result.index("Windows Terminal")
+    )
+    assert "File Explorer" not in result
+    assert not totals._enabled

@@ -254,6 +254,44 @@ def start() -> None:
         _started = True
 
 
+def search_scope() -> tuple[date, int]:
+    """Bind a one-time history request without reading totals or enabling sampling."""
+    with _lock:
+        return date.today(), _revision
+
+
+def search_totals(scope: tuple[date, int], terms: list[str]) -> list[str] | None:
+    """Search only previously recorded, retained app names, including while paused."""
+    today, revision = scope
+    days = {(today - timedelta(days=i)).isoformat() for i in range(_RETENTION)}
+    allowed = {
+        name
+        for exe, name in _NAMES.items()
+        if exe not in _EXCLUDED and all(term in name.casefold() for term in terms)
+    }
+    with _lock:
+        if today != date.today() or revision != _revision:
+            return None
+        if not allowed:
+            return []
+        totals: dict[str, int] = {}
+        with db() as con:
+            rows = con.execute(
+                "SELECT day,app,seconds FROM activity_totals WHERE day BETWEEN ? AND ?",
+                (min(days), max(days)),
+            )
+            for day, app, seconds in rows:
+                if (
+                    day in days
+                    and app in allowed
+                    and type(seconds) is int
+                    and 0 < seconds <= 86400
+                ):
+                    totals[app] = totals.get(app, 0) + seconds
+    ranked = sorted(totals, key=lambda name: (-totals[name], name))
+    return [f"{name}, {totals[name] / 60:.1f} minutes" for name in ranked]
+
+
 def usage(day: str = "today", top: int = 10) -> dict[str, Any]:
     today = date.today()
     requested_day = {"today": today, "yesterday": today - timedelta(days=1)}.get(
