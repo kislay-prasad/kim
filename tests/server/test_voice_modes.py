@@ -197,3 +197,78 @@ def test_model_may_request_approved_reminder_but_cannot_skip_preview(say, monkey
     assert pending and "stretch" in answer
     assert not say("cancel")[1]
     assert "no upcoming" in say("list reminders")[0]
+
+
+@pytest.mark.parametrize(
+    "request_text, action",
+    [
+        ("Read my clipboard", "read_clipboard"),
+        ("Forget my voice", "reset_voice"),
+    ],
+)
+def test_private_approval_rechecks_current_mode(say, monkeypatch, request_text, action):
+    from ultron import voice_id
+    from ultron.server import assistant_tools, ultron_safety, voice_clipboard
+
+    monkeypatch.setattr(voice_clipboard, "_sequence", lambda: 42)
+    monkeypatch.setattr(voice_id, "revision", lambda: "test-revision")
+    execute = Mock(return_value="unexpected")
+    monkeypatch.setattr(assistant_tools, "execute", execute)
+    assert say(request_text)[1]
+    assert brain._DRAFTS["a"]["action"] == action
+    voice_modes.command("a", "companion mode")
+    assert say("confirm") == (voice_modes.DENIED, False)
+    execute.assert_not_called()
+    assert "a" not in brain._DRAFTS
+    assert not any(
+        row["tool"].startswith("approved:") for row in ultron_safety.recent_actions()
+    )
+
+
+@pytest.mark.parametrize(
+    "tool, action, allowed",
+    [
+        ("future_tool", "future_action", False),
+        ("future_tool", "remember", False),
+        ("remember", "future_action", False),
+        ("remember", "remember", True),
+    ],
+)
+def test_approval_requires_both_tool_and_action_in_current_mode(
+    say, monkeypatch, tool, action, allowed
+):
+    from types import SimpleNamespace
+
+    module = SimpleNamespace(
+        __name__="test_tool",
+        NAMES={tool},
+        run=Mock(return_value={"confirm": "Continue?", "action": action, "args": {}}),
+        execute=Mock(return_value="Completed"),
+    )
+    monkeypatch.setattr(brain, "_modules", lambda: (module,))
+    brain._run_tool("a", tool, {})
+    assert "a" in brain._DRAFTS
+    voice_modes.command("a", "secretary mode")
+    result, pending = say("yes")
+    assert not pending
+    if allowed:
+        assert result == "Completed"
+        module.execute.assert_called_once_with(action, {})
+    else:
+        assert result == voice_modes.DENIED
+        module.execute.assert_not_called()
+
+
+@pytest.mark.parametrize("change", ["missing", "withdrawn"])
+def test_approval_requires_registered_preview_tool(say, monkeypatch, change):
+    from ultron.server import assistant_tools
+
+    execute = Mock(return_value="unexpected")
+    monkeypatch.setattr(assistant_tools, "execute", execute)
+    assert say("Remember that I like tea")[1]
+    if change == "missing":
+        brain._DRAFTS["a"].pop("tool")
+    else:
+        monkeypatch.setattr(assistant_tools, "NAMES", set())
+    assert say("yes") == (voice_modes.DENIED, False)
+    execute.assert_not_called()
