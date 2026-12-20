@@ -1,3 +1,4 @@
+import { filterPlayback, STOP_WORDS } from '../lib/voiceEcho';
 import { requestMicrophone, requestsMicOff } from '../lib/voiceMicrophone';
 import { installedVoices, localVoice, speakLocal } from '../lib/systemSpeech';
 import { KimFace } from '../components/KimFace';
@@ -96,7 +97,6 @@ const IDLE_RECORDER_RESET_MS = 12000;
 const FOLLOW_UP_MS = 30000; // wake word needed again after 30 s of quiet
 // Saying just one of these while Ultron talks stops it, with no reply.
 const LEARN_VOICE = /\b(learn|train on|record|set up|remember) my voice\b/i;
-const STOP_WORDS = /^\s*(ok(ay)?\s+)?((kim|ultron)\s+)?(stop|wait|hold on|enough|shut up|quiet|ruko|bas|chup)\b[\s.!,]*(kim|ultron|please)?[\s.!]*$/i;
 const THRESHOLDS = [0.035, 0.026, 0.018, 0.012, 0.008];
 
 function loadSettings(): Settings {
@@ -312,54 +312,6 @@ export function UltronPage() {
     [],
   );
 
-  /**
-   * True when *heard* is most likely Ultron's own voice coming back through
-   * the mic: it overlaps the reply being spoken (or just spoken).
-   * ponytail: word-overlap heuristic; headphones avoid echo entirely.
-   */
-  const isEcho = useCallback((heard: string): boolean => {
-    const recent = phaseRef.current === 'speaking' || phaseRef.current === 'thinking' || Date.now() - spokeAtRef.current < 1500;
-    if (!recent) return false;
-    // After Ultron stops, a short answer like "send"/"cancel" is the user,
-    // even though the draft read-back contains those words.
-    if (phaseRef.current === 'listening' && /^\s*(send|yes|yeah|ok|cancel|no|nope|haan|nahi|stop)\b/i.test(heard)) return false;
-    const reply: string[] = spokenRef.current.toLowerCase().match(/[a-z0-9']+/g) ?? [];
-    const all: string[] = heard.toLowerCase().match(/[a-z0-9']+/g) ?? [];
-    // Ignore little words ("the", "to", "it") that match any reply.
-    const words = all.filter((w) => w.length > 3);
-    if (!words.length) return all.length > 0 && all.every((w) => reply.includes(w));
-    if (!reply.length) return false;
-    // Loose match: recognizers mishear our own voice ("Draft saved" -> "Draft
-    // safe"), so a word counts if a reply word shares its first 4 letters.
-    const inReply = (w: string) => reply.some((r) => r === w || (w.length >= 4 && r.startsWith(w.slice(0, 4))));
-    return words.filter(inReply).length / words.length >= 0.5;
-  }, []);
-
-  /**
-   * Cut Ultron's own words out of what was heard, keeping the user's. isEcho
-   * judges the whole utterance, so when you talk over the tail of a reply the
-   * mix ("…I said bug bounty. Could you please repeat the request…") slips
-   * through. Any run of 3+ words that also runs in the reply is echo.
-   */
-  const stripEcho = useCallback((heard: string): string => {
-    const recent = phaseRef.current === 'speaking' || phaseRef.current === 'thinking' || Date.now() - spokeAtRef.current < 4000;
-    if (!recent) return heard;
-    const norm = (w: string) => w.toLowerCase().replace(/[^a-z0-9']/g, '');
-    const reply = (spokenRef.current.match(/\S+/g) ?? []).map(norm).filter(Boolean);
-    const toks = heard.match(/\S+/g) ?? [];
-    const words = toks.map(norm);
-    const same = (a: string, b: string) => a === b || (a.length >= 4 && b.startsWith(a.slice(0, 4)));
-    const cut = new Array(toks.length).fill(false);
-    for (let i = 0; i < toks.length; i++) {
-      for (let j = 0; j < reply.length; j++) {
-        let k = 0;
-        while (i + k < toks.length && j + k < reply.length && same(words[i + k], reply[j + k])) k++;
-        if (k >= 3) for (let n = i; n < i + k; n++) cut[n] = true;
-      }
-    }
-    return toks.filter((_, n) => !cut[n]).join(' ');
-  }, []);
-
   /** Back to listening if the mic is live, else standby. */
   const resume = useCallback(() => {
     if (!streamRef.current) return go('idle');
@@ -421,7 +373,7 @@ export function UltronPage() {
     runIdRef.current++;
     orbRef.current.tools = 0;
     orbRef.current.effort = 'easy';
-    spokeAtRef.current = Date.now(); // keep filtering echo of the cut-off reply
+    spokeAtRef.current = performance.now(); // keep filtering echo of the cut-off reply
     abortRef.current?.abort();
     abortRef.current = null;
     speechRef.current?.abort();
@@ -545,7 +497,7 @@ export function UltronPage() {
       // History goes back to the cloud, so store it without the creator's name.
       historyRef.current = rememberTurn(historyRef.current, text, cleanForSpeech(full), modelTurn && !failed);
       awakeRef.current = Date.now() + FOLLOW_UP_MS;
-      spokeAtRef.current = Date.now();
+      spokeAtRef.current = performance.now();
       setAwakeUntil(awakeRef.current);
       abortRef.current = null;
       resume();
@@ -576,7 +528,7 @@ export function UltronPage() {
           }
         } else await playBrowser(part, runId);
       }
-      spokeAtRef.current = Date.now();
+      spokeAtRef.current = performance.now();
       if (runId === runIdRef.current) resume();
     },
     [go, playBrowser, playKokoro, resume, say],
@@ -689,6 +641,10 @@ export function UltronPage() {
   );
   const finishUtterance = useCallback(async () => {
     const run = ++runIdRef.current;
+    // Snapshot the original onset before recorder shutdown and local transcription.
+    const onset = vadRef.current.speechStart;
+    const playback = spokenRef.current;
+    const ended = spokeAtRef.current;
     go('thinking');
     const blob = await stopRecorder();
     if (run !== runIdRef.current || !streamRef.current) return;
@@ -701,8 +657,12 @@ export function UltronPage() {
         return resume();
       }
       go('listening');
-      const said = stripEcho(text || '');
-      if (!said || isEcho(said)) return resume();
+      if (!text?.trim()) return resume();
+      const said = filterPlayback(text, playback, onset, ended);
+      if (said === null) {
+        say({ role: 'system', text: 'Possible speaker echo. Pause and repeat your request or type it.' });
+        return resume();
+      }
       await handleHeard(said);
     } catch {
       if (run !== runIdRef.current || !streamRef.current) return;
@@ -710,7 +670,7 @@ export function UltronPage() {
       say({ role: 'system', text: 'Local transcription failed. Check Whisper or type your command.' });
       resume();
     }
-  }, [go, handleHeard, isEcho, orbBeat, resume, say, stopRecorder, stripEcho]);
+  }, [go, handleHeard, orbBeat, resume, say, stopRecorder]);
 
   const startMic = useCallback(async () => {
     if (micRequest.current) return;
@@ -867,7 +827,7 @@ export function UltronPage() {
           if (!v.aboveSince) v.aboveSince = t;
           if (!v.speech && t - v.aboveSince > ONSET_MS) {
             v.speech = true;
-            v.speechStart = t;
+            v.speechStart = v.aboveSince;
           }
         } else {
           v.aboveSince = 0;
