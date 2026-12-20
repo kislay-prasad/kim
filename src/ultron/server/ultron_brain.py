@@ -676,7 +676,9 @@ def _approved(
                 args = draft["args"]
                 if (
                     draft["action"] == "local_files"
-                    and ("audio" in args or "video" in args or "wallpaper" in args)
+                    and any(
+                        key in args for key in ("audio", "video", "wallpaper", "search")
+                    )
                 ) or draft["action"] in {
                     "local_backup",
                     "read_screen",
