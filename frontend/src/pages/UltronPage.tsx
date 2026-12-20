@@ -6,7 +6,7 @@ import { avatarPose } from '../lib/avatarPose';
 import { VoiceGuide } from '../components/VoiceGuide';
 import { VoiceProjects } from '../components/VoiceProjects';
 import { SavedMemories } from '../components/SavedMemories';
-import { canAnnounceEvent, rememberTurn, voiceCommand } from '../lib/voiceSession';
+import { canAnnounceEvent, PreviewPlayback, rememberTurn, voiceCommand } from '../lib/voiceSession';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type React from 'react';
 import { useNavigate } from 'react-router';
@@ -354,6 +354,7 @@ export function UltronPage() {
     setSpeechIssue(result === 'done' ? '' : result === 'unavailable'
       ? 'No compatible local voice. Install one or choose another voice in Settings.'
       : 'System speech failed. Your message is in the transcript.');
+    return result === 'done';
   }, []);
 
   const stopSession = useCallback(() => {
@@ -413,9 +414,11 @@ export function UltronPage() {
       // starts long before the whole reply has been generated.
       let playing: Promise<void> = Promise.resolve();
       let audioMissing = false;
+      const playback = new PreviewPlayback();
       const speak = (sentence: string) => {
         const clean = cleanForSpeech(sentence, s.creator);
         if (!/[\p{L}\p{N}]/u.test(clean)) return;
+        playback.schedule();
         const audio =
           s.engine === 'kokoro'
             ? synthesizeSpeech(clean, { voiceId: s.kokoroVoice, speed: s.rate, signal: abort.signal }).catch(() => null)
@@ -425,9 +428,13 @@ export function UltronPage() {
           const blob = await audio;
           if (runId !== runIdRef.current) return;
           if (phaseRef.current !== 'speaking') go('speaking');
-          if (s.engine === 'browser') await playBrowser(clean, runId);
-          else if (blob) {
-            try { await playKokoro(blob, runId); } catch { audioMissing = true; }
+          if (s.engine === 'browser') {
+            if (await playBrowser(clean, runId)) playback.played();
+          } else if (blob) {
+            try {
+              await playKokoro(blob, runId);
+              playback.played();
+            } catch { audioMissing = true; }
           }
           else audioMissing = true;
         });
@@ -504,8 +511,17 @@ export function UltronPage() {
       if (s.engine === 'kokoro' && full) {
         setSpeechIssue(audioMissing ? 'Kokoro is unavailable. Your reply is in the transcript.' : '');
       }
+      previewRef.current = playback.receipt(nextPreview, !!full.trim() && !failed);
+      if (nextPreview && !previewRef.current) {
+        spokeAtRef.current = performance.now();
+        orbRef.current.effort = 'easy';
+        stopSession();
+        say({ role: 'system', text: 'Preview playback incomplete. Ask again before confirming.' });
+        abortRef.current = null;
+        orbBeat('errorAt');
+        return resume();
+      }
       if (full.trim() && !failed) {
-        previewRef.current = nextPreview;
         orbBeat('doneAt');
       }
       orbRef.current.effort = 'easy';
@@ -517,7 +533,7 @@ export function UltronPage() {
       abortRef.current = null;
       resume();
     },
-    [go, orbBeat, playBrowser, playKokoro, resume, say],
+    [go, orbBeat, playBrowser, playKokoro, resume, say, stopSession],
   );
 
   /** Speak a server event (fired reminder, morning brief) without asking the model. */
