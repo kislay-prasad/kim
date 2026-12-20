@@ -1612,3 +1612,41 @@ def test_mixed_note_page_keeps_original_line_numbers(home):
     assert "Line 9. Approved design" in page and "Line 10. Check budget" in page
     for hidden in ("First page only", "Previous", "Earlier", "Completed", "page 3"):
         assert hidden not in page
+
+
+@pytest.mark.parametrize("stage", ["before", "during"])
+def test_expiry_prevents_renewing_a_conversion_review(home, monkeypatch, stage):
+    from types import SimpleNamespace
+
+    from ultron.server import conversion_proposal
+
+    say, source, start = home
+    source.write_text("linear(-1) -> -1\nlinear(0) -> 2\nlinear(2) -> 8")
+    say("find txt files in Documents")
+    assert say("learn a conversion from file 1")[1]
+    expires = ultron_brain._DRAFTS["files"]["expires"]
+    clock = Mock(return_value=expires - 1)
+    monkeypatch.setattr(ultron_brain, "time", SimpleNamespace(monotonic=clock))
+    original_log = ultron_brain.log_action
+    original_review = conversion_proposal.review
+
+    def log(*args):
+        original_log(*args)
+        if stage == "before" and args[1] == "approved:skill_learn":
+            clock.return_value = expires
+
+    def review(entry):
+        result = original_review(entry)
+        assert isinstance(result, tuple)
+        clock.return_value = expires
+        return result
+
+    inspect_file = Mock(side_effect=review)
+    monkeypatch.setattr(ultron_brain, "log_action", log)
+    monkeypatch.setattr(conversion_proposal, "review", inspect_file)
+    answer, pending = say("yes")
+    assert "expired" in answer and not pending
+    assert inspect_file.call_count == (stage == "during")
+    assert "files" not in ultron_brain._DRAFTS
+    assert not source.with_suffix(".proposal.json").exists()
+    start.assert_not_called()

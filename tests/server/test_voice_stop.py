@@ -89,3 +89,56 @@ def test_cancel_during_tool_discards_late_preview(client, monkeypatch):
     monkeypatch.setattr(brain, "_instant", late)
     assert ask("late", "do something") == ("", False)
     assert "late" not in brain._DRAFTS
+
+
+@pytest.mark.parametrize("interrupt", ["stop", "expire"])
+@pytest.mark.parametrize(
+    "request_text, confirmation, tool",
+    [
+        ("Remember that I like tea", "confirm", "remember"),
+        ("Draft an email to me subject Plans message Lunch", "send", "draft_email"),
+    ],
+)
+def test_interruption_during_permission_check_blocks_dispatch(
+    client, monkeypatch, interrupt, request_text, confirmation, tool
+):
+    from types import SimpleNamespace
+
+    from ultron.server import assistant_tools
+
+    monkeypatch.setenv("GMAIL_ADDRESS", "kimfixture@mock.local")
+    send = Mock()
+    execute = Mock(return_value="Unexpected action")
+    monkeypatch.setattr(brain, "send_email", send)
+    monkeypatch.setattr(assistant_tools, "execute", execute)
+    conv = "interrupted"
+    assert ask(conv, request_text)[1]
+    expiry = brain._DRAFTS[conv]["expires"]
+    allows = voice_modes.allows
+    checked = []
+
+    def interrupt_check(session, name):
+        permitted = allows(session, name)
+        if session == conv and name == tool:
+            checked.append(name)
+            if interrupt == "stop":
+                brain.stop_session(session)
+            else:
+                monkeypatch.setattr(
+                    brain, "time", SimpleNamespace(monotonic=lambda: expiry)
+                )
+        return permitted
+
+    monkeypatch.setattr(voice_modes, "allows", interrupt_check)
+    result, pending = ask(conv, confirmation)
+    assert checked and not pending
+    execute.assert_not_called()
+    send.assert_not_called()
+    assert conv not in brain._ACTIVE and conv not in brain._DRAFTS
+    assert not any(
+        row["tool"].startswith("approved:") for row in ultron_safety.recent_actions()
+    )
+    if interrupt == "stop":
+        assert result == ""
+    else:
+        assert "expired" in result

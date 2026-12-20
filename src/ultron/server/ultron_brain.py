@@ -639,6 +639,17 @@ def _announce(d: dict[str, Any]) -> str:
     )
 
 
+def _approval_interrupted(conv: str, draft: dict[str, Any]) -> str | None:
+    """Order the dispatch decision with stop_session, without locking during I/O."""
+    with _TURN_LOCK:
+        active = _ACTIVE.get(conv)
+        if active is None or active.is_set():
+            return "That request was stopped. No action was taken."
+        if time.monotonic() >= draft.get("expires", 0):
+            return "That request expired. No action was taken."
+    return None
+
+
 def _approved(
     conv: str, draft: dict[str, Any], last: str, *, local_model: str | None = None
 ) -> str | None:
@@ -719,7 +730,11 @@ def _approved(
                             if args["skill"] == "learn"
                             else signed_skills.review
                         )
+                        if reason := _approval_interrupted(conv, draft):
+                            return reason
                         reviewed = review(args["entry"])
+                        if reason := _approval_interrupted(conv, draft):
+                            return reason
                         if isinstance(reviewed, str):
                             return reviewed
                         prompt, next_args = reviewed
@@ -749,6 +764,8 @@ def _approved(
                     log_action(
                         conv, "approved:research_brief", {}, "Select lines then write"
                     )
+                if reason := _approval_interrupted(conv, draft):
+                    return reason
                 result = mod.execute(draft["action"], args)
             except Exception as exc:
                 logger.warning(
@@ -797,6 +814,8 @@ def _approved(
             return voice_modes.DENIED
         if draft["sender"] != os.environ.get("GMAIL_ADDRESS", "").strip():
             return "Gmail account changed. Please draft again."
+        if reason := _approval_interrupted(conv, draft):
+            return reason
         try:
             send_email(
                 draft["to"], draft["subject"], draft["body"], sender=draft["sender"]
