@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
 import sys
@@ -78,12 +79,14 @@ _RECALL = re.compile(
     r"(?:what was i working on|what apps did i use|show my activity) (today|yesterday)",
     re.I,
 )
+_CLEAR = re.compile(r"(?:clear|delete) (?:my )?(?:app )?activity history\b", re.I)
 _STATUS = re.compile(r"(?:is activity tracking on|activity tracking status)", re.I)
 
 
 def requested(text: str) -> bool:
     return bool(
-        _BREAK_CONTROL.fullmatch(text)
+        _CLEAR.match(text)
+        or _BREAK_CONTROL.fullmatch(text)
         or _CONTROL.fullmatch(text)
         or _RECALL.fullmatch(text)
         or _STATUS.fullmatch(text)
@@ -281,7 +284,38 @@ def usage(day: str = "today", top: int = 10) -> dict[str, Any]:
         }
 
 
+def _history_snapshot(con: Any) -> tuple[int, str]:
+    """Keep only the row count and a change detector in the pending approval."""
+    digest = hashlib.sha256()
+    count = 0
+    for row in con.execute(
+        "SELECT day,app,seconds FROM activity_totals ORDER BY day,app"
+    ):
+        digest.update(repr(row).encode("utf-8"))
+        count += 1
+    return count, digest.hexdigest()
+
+
 def prepare(text: str) -> str | dict[str, Any]:
+    if _CLEAR.match(text):
+        if not _CLEAR.fullmatch(text):
+            return "To remove all saved app totals, say clear my activity history."
+        with _lock:
+            if _enabled:
+                return "Pause activity tracking first, then ask again."
+            with db() as con:
+                snapshot = _history_snapshot(con)
+            if not snapshot[0]:
+                return "No saved app totals to clear."
+            return {
+                "confirm": (
+                    f"Delete all saved daily app totals on this PC "
+                    f"({snapshot[0]} records)? This cannot be undone. "
+                    "Say confirm to delete or cancel to keep them."
+                ),
+                "action": "local_activity",
+                "args": {"clear_history": snapshot, "revision": _revision},
+            }
     if suggestion := _BREAK_CONTROL.fullmatch(text):
         enable = suggestion[1].lower() in {"enable", "start"}
         with _lock:
@@ -337,6 +371,17 @@ def prepare(text: str) -> str | dict[str, Any]:
 
 def execute(args: dict[str, Any]) -> str:
     global _enabled, _revision, _current, _breaks, _focus_seconds
+    if "clear_history" in args:
+        with _lock:
+            if _enabled or _revision != args["revision"]:
+                return "Tracking settings changed. Ask again."
+            with db() as con:
+                con.execute("BEGIN IMMEDIATE")
+                if _history_snapshot(con) != args["clear_history"]:
+                    return "App totals changed. Review them again."
+                con.execute("DELETE FROM activity_totals")
+            _revision += 1
+        return "Cleared saved app totals. Tracking remains off."
     if "day" in args:
         if date.today().isoformat() != args["date"]:
             return "The date changed. Ask again."

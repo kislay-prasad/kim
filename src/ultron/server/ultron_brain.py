@@ -659,12 +659,19 @@ def _approved(
                     "cancel_reminder",
                     "local_projects",
                     "local_goals",
+                    "local_activity",
                     "local_files",
                     "check_email",
                     "local_calendar",
                     "social_draft",
                 } and not voice_modes.allows(conv, draft["action"]):
                     return voice_modes.DENIED
+                if (
+                    draft["action"] == "local_activity"
+                    and "clear_history" in draft["args"]
+                    and not re.fullmatch(r"confirm[.!]?", last.strip(), re.I)
+                ):
+                    return "Kept app totals. Request deletion again and say confirm."
                 if flow := draft.get("workflow"):
                     if (
                         not desktop_control_enabled()

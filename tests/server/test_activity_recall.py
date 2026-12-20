@@ -280,3 +280,71 @@ def test_idle_check_accepts_recent_input_across_tick_wrap(desktop):
     assert tracker._foreground_app() == "Word"
     kernel.GetTickCount.return_value = tracker.IDLE_LIMIT_S * 1000 - 16
     assert tracker._foreground_app() is None
+
+
+@pytest.fixture
+def history(activity):
+    say, _ = activity
+    with ultron_safety.db() as con:
+        con.executemany(
+            "INSERT INTO activity_totals VALUES (?,?,?)",
+            [(date.today().isoformat(), name, 120) for name in ("Word", "Excel")],
+        )
+        con.execute("INSERT INTO goals(title) VALUES ('keep me')")
+    return say
+
+
+def test_clear_only_reviewed_app_totals(history):
+    prompt, pending = history("Hey Kim, clear my activity history.")
+    assert pending and "2" in prompt and "confirm" in prompt
+    assert "Excel" not in prompt and "Word" not in prompt
+    assert len(tracker.usage()["apps"]) == 2
+    assert "cleared" in history("Confirm.")[0].lower()
+    assert not tracker.usage()["apps"]
+    assert "Excel" not in str(ultron_safety.recent_actions())
+    assert not history("clear activity history")[1]
+    with ultron_safety.db() as con:
+        assert con.execute("SELECT title FROM goals").fetchall() == [("keep me",)]
+
+
+@pytest.mark.parametrize("reply", ["cancel", "yes", "send it", "okay", "go ahead"])
+def test_history_clear_requires_explicit_confirmation(history, reply):
+    assert history("delete my app activity history")[1]
+    assert not history(reply)[1]
+    assert len(tracker.usage()["apps"]) == 2
+
+
+def test_history_clear_rejects_changed_rows_even_with_same_count(history):
+    assert history("clear activity history")[1]
+    with ultron_safety.db() as con:
+        con.execute("UPDATE activity_totals SET seconds=180 WHERE app='Excel'")
+    assert "changed" in history("confirm")[0]
+    assert tracker.usage()["total_minutes"] == 5
+
+
+def test_history_clear_requires_pause_and_rejects_old_approval(history):
+    assert history("clear activity history")[1]
+    assert history("start activity tracking", "other")[1]
+    history("yes", "other")
+    assert "changed" in history("confirm")[0]
+    prompt, pending = history("clear activity history")
+    assert not pending and "pause" in prompt.lower()
+    assert tracker.usage()["enabled"] and len(tracker.usage()["apps"]) == 2
+
+
+@pytest.mark.parametrize(
+    "command", ["clear activity history", "show my activity today"]
+)
+def test_activity_permission_rechecked_before_execution(history, monkeypatch, command):
+    from ultron.server import voice_modes
+
+    assert history(command)[1]
+    monkeypatch.setattr(voice_modes, "allows", lambda *_: False)
+    assert history("confirm") == (voice_modes.DENIED, False)
+    assert len(tracker.usage()["apps"]) == 2
+
+
+def test_ambiguous_history_request_never_widens_scope(history):
+    reply, pending = history("clear my activity history for yesterday")
+    assert not pending and "all" in reply
+    assert len(tracker.usage()["apps"]) == 2
