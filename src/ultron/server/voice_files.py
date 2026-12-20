@@ -566,7 +566,7 @@ def prepare(session: str, text: str) -> str | dict[str, Any]:
         # Export results are locations only, never actionable file references.
         with _lock:
             _recent.pop(session, None)
-        return local_search.prepare(text)
+        return local_search.prepare(session, text)
     if wallpaper.requested(text):
         return wallpaper.prepare(text)
     if written_notes.requested(text):

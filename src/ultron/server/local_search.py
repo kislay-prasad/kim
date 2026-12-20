@@ -10,6 +10,7 @@ from email.parser import BytesHeaderParser
 from pathlib import Path
 from typing import Any
 
+from ultron.server import app_tracker, voice_modes
 from ultron.server import voice_files as files
 from ultron.server.ultron_safety import looks_secret
 
@@ -22,6 +23,8 @@ _TYPES = {
 _PREFIX = re.compile(r"search (?:my )?local\b", re.I)
 _COMMAND = re.compile(r"search (?:my )?local (.{1,50}?) for ([\w][\w '-]{1,79})", re.I)
 _HELP = "Try search local files, mail and messages for Atlas."
+_SOURCE = r"(?:files|mail|messages|activity)"
+_STOPPED = "Search stopped or the selection changed. Results discarded."
 _MAX_ENTRIES = 50
 _MAX_BYTES = 65536
 
@@ -34,30 +37,39 @@ def _identity(name: str) -> tuple[int, int] | None:
     return files.directory_id(files._HOME / _ROOT / name)
 
 
-def prepare(text: str) -> str | dict[str, Any]:
+def prepare(session: str, text: str) -> str | dict[str, Any]:
     match = _COMMAND.fullmatch(text)
     if not match or looks_secret(match[2]):
         return _HELP
     selection = re.sub(r"[, ]+", " ", match[1].lower()).strip()
-    if not re.fullmatch(
-        r"(?:files|mail|messages)(?: (?:and )?(?:files|mail|messages))*", selection
-    ):
+    if not re.fullmatch(rf"{_SOURCE}(?: (?:and )?{_SOURCE})*", selection):
         return _HELP
     names = [name.title() for name in selection.split() if name != "and"]
     if len(set(names)) != len(names):
         return _HELP
+    activity = "Activity" in names
+    if activity:
+        if not voice_modes.allows(session, "local_activity"):
+            return voice_modes.DENIED
+        names.remove("Activity")
     roots = {name: _identity(name) for name in names}
     if not all(roots.values()):
         return "Use folders in Documents/KIM Search named " + ", ".join(names)
-    return {
-        "action": "local_files",
-        "args": {"search": roots, "query": match[2]},
-        "confirm": (
-            f"Search locally for {match[2]} once in Documents/KIM Search, "
-            f"only in {', '.join(names)}? Read small exports and speak matching "
-            "filenames and locations. No subfolders or saved index. Say yes or cancel."
-        ),
-    }
+    args: dict[str, Any] = {"search": roots, "query": match[2]}
+    prompts = [f"Search locally for {match[2]} once?"]
+    if names:
+        prompts.append(
+            f"In Documents/KIM Search, only in {', '.join(names)}, read small "
+            "exports and speak matching filenames and locations. No subfolders."
+        )
+    if activity:
+        args["activity_scope"] = app_tracker.search_scope()
+        prompts.append(
+            "Read matching app names and estimated minutes from the last seven days "
+            "of saved totals. Tracking settings stay unchanged."
+        )
+    prompts.append("No saved index. Say yes or cancel.")
+    return {"action": "local_files", "args": args, "confirm": " ".join(prompts)}
 
 
 def _location(entry: files.File, source: str, terms: list[str]) -> str | None:
@@ -89,16 +101,21 @@ def execute(args: dict[str, Any]) -> str:
     roots = args["search"]
 
     def changed() -> bool:
+        if (
+            "activity_scope" in args
+            and args["activity_scope"] != app_tracker.search_scope()
+        ):
+            return True
         return any(_identity(name) != identity for name, identity in roots.items())
 
     if not isinstance(stop, threading.Event) or stop.is_set() or changed():
-        return "Search stopped or a folder changed. Ask again."
+        return _STOPPED
     terms = args["query"].casefold().split()
     hits = []
     skipped = False
     for name in roots:
         if stop.is_set() or _identity(name) != roots[name]:
-            return "Search stopped or a folder changed. Results discarded."
+            return _STOPPED
         folder = files._HOME / _ROOT / name
         found = []
         try:
@@ -112,7 +129,7 @@ def execute(args: dict[str, Any]) -> str:
                     paths.append(Path(item.path))
             for path in paths:
                 if stop.is_set() or _identity(name) != roots[name]:
-                    return "Search stopped or a folder changed. Results discarded."
+                    return _STOPPED
                 if path.suffix.lower() not in _TYPES[name]:
                     continue
                 entry = files.inspect_file(path)
@@ -137,8 +154,17 @@ def execute(args: dict[str, Any]) -> str:
             detail = ". ".join(sorted(found, key=str.casefold)[:3])
             hits.append(f"{name}, {len(found)} found. {detail}.")
     if stop.is_set() or changed():
-        return "Search stopped or a folder changed. Results discarded."
-    result = " ".join(hits) or "No matches in the searched exports."
+        return _STOPPED
+    if "activity_scope" in args:
+        totals = app_tracker.search_totals(args["activity_scope"], terms)
+        if totals is None or stop.is_set() or changed():
+            return _STOPPED
+        if totals:
+            detail = ". ".join(totals[:3])
+            hits.append(
+                f"Activity, {len(totals)} found. Seven-day estimates. {detail}."
+            )
+    result = " ".join(hits) or "No matches in the selected sources."
     if skipped:
         result += " Some files could not be searched safely."
     return result
