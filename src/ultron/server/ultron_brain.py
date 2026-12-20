@@ -579,6 +579,7 @@ def _run_tool_raw(conv: str, name: str, args: dict[str, Any], said: str = "") ->
                 _DRAFTS[conv] = {
                     "expires": time.monotonic() + _APPROVAL_TTL,
                     "kind": "pc",
+                    "tool": name,
                     "mod": mod.__name__,
                     "say": result["confirm"],
                     "action": result["action"],
@@ -649,24 +650,18 @@ def _approved(
             if mod is None:
                 return "That action is disabled."
             try:
-                if draft["action"] in {
-                    "sentinel_mode",
-                    "startup_apps",
-                    "read_screen",
-                    "recall",
-                    "remember",
-                    "revise_memory",
-                    "set_reminder",
-                    "cancel_reminder",
-                    "local_projects",
-                    "local_goals",
-                    "local_activity",
-                    "local_notifications",
-                    "local_files",
-                    "check_email",
-                    "local_calendar",
-                    "social_draft",
-                } and not voice_modes.allows(conv, draft["action"]):
+                # The preview tool and resulting action can have different names.
+                # Recheck both, including tools added after this approval path.
+                tool = draft.get("tool")
+                action = draft.get("action")
+                if (
+                    not isinstance(tool, str)
+                    or tool not in mod.NAMES
+                    or not isinstance(action, str)
+                    or not action
+                    or not voice_modes.allows(conv, tool)
+                    or (action != tool and not voice_modes.allows(conv, action))
+                ):
                     return voice_modes.DENIED
                 if (
                     draft["action"] == "local_activity"
