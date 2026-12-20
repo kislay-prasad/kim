@@ -378,8 +378,8 @@ class Mouth:
                 if gen == self.gen:
                     self._deliver(text, gen)
             finally:
-                self.busy = False
                 self.last_spoke = time.time()
+                self.busy = False
 
 
 # -- brain --------------------------------------------------------------------------------
@@ -727,6 +727,18 @@ class Ears:
                 "KIM microphone off",
             )
 
+    def _read_chunk(self, stream) -> np.ndarray | None:
+        samples, overflow = stream.read(CHUNK)
+        if overflow:
+            # A missing prefix can turn a refusal into an affirmative. Retire
+            # pending work and reopen the input instead of decoding fragments.
+            self.restart.set()
+            self.app.interrupt()
+            self.app.set_state("idle")
+            log.warning("Audio input interrupted. Discarded incomplete speech.")
+            return None
+        return samples[:, 0]
+
     def _loop(self, stream, wake, stt) -> None:
         s = self.app.s
         mouth = self.app.mouth
@@ -735,12 +747,16 @@ class Ears:
         # loudness bar, and Whisper hears nothing without it.
         pre: collections.deque = collections.deque(maxlen=5)
         while self.active():
-            chunk = stream.read(CHUNK)[0][:, 0]
-            if not self.active():
+            chunk = self._read_chunk(stream)
+            if chunk is None or not self.active():
                 return
             level = float(np.sqrt(np.mean(chunk.astype(np.float32) ** 2)))
             # Wake recognition can outlast the interrupted reply.
             busy = mouth.speaking or self._answering()
+            ended = mouth.last_spoke
+            guarded = busy or time.time() - ended < 1.5
+            if guarded:
+                pre.clear()
             follow = (
                 not busy
                 and time.time() - mouth.last_spoke < s["follow_up_s"]
@@ -752,7 +768,15 @@ class Ears:
             loud = level > max(noise * (6 if echoing else 3), 500)
             if follow and loud:
                 self.app.set_state("hearing")
-                self._hear(stream, stt, [*pre, chunk], noise, wake_word=False)
+                self._hear(
+                    stream,
+                    stt,
+                    [*pre, chunk],
+                    noise,
+                    wake_word=False,
+                    playback_end=ended,
+                    guarded=guarded,
+                )
                 pre.clear()
             elif loud:
                 frames, quiet, peak = [chunk], 0, level
@@ -761,8 +785,8 @@ class Ears:
                 while len(frames) < 20 and quiet < 6:
                     if not self.active():
                         return
-                    c = stream.read(CHUNK)[0][:, 0]
-                    if not self.active():
+                    c = self._read_chunk(stream)
+                    if c is None or not self.active():
                         return
                     frames.append(c)
                     lv = float(np.sqrt(np.mean(c.astype(np.float32) ** 2)))
@@ -787,20 +811,39 @@ class Ears:
                 ):
                     if not self.active():
                         return
-                    if busy or mouth.speaking or self._answering():
+                    if (
+                        guarded
+                        or mouth.speaking
+                        or self._answering()
+                        or mouth.last_spoke != ended
+                    ):
                         self.app.interrupt()
+                        ended = None  # Old approvals retired with the session.
                     else:
                         mouth.stop()
                     self.app.set_state("hearing")
-                    self._hear(stream, stt, frames, noise, wake_word=True)
+                    self._hear(
+                        stream, stt, frames, noise, wake_word=True, playback_end=ended
+                    )
             else:
-                pre.append(chunk)
+                if not guarded:
+                    pre.append(chunk)
                 noise = noise * 0.98 + level * 0.02 if not mouth.speaking else noise
                 self.app.set_state(
                     "speaking" if mouth.speaking else "follow" if follow else "idle"
                 )
 
-    def _hear(self, stream, stt, frames, noise, wake_word: bool) -> None:
+    def _hear(
+        self,
+        stream,
+        stt,
+        frames,
+        noise,
+        wake_word: bool,
+        *,
+        playback_end: float | None = None,
+        guarded: bool = False,
+    ) -> None:
         s = self.app.s
         expected = (self.app.brain.conversation_id, self.app.mouth.gen)
         start = last_voice = time.time()
@@ -808,8 +851,8 @@ class Ears:
         while time.time() - start < 20:
             if not self.active():
                 return
-            chunk = stream.read(CHUNK)[0][:, 0]
-            if not self.active():
+            chunk = self._read_chunk(stream)
+            if chunk is None or not self.active():
                 return
             frames.append(chunk)
             if float(np.sqrt(np.mean(chunk.astype(np.float32) ** 2))) > max(
@@ -855,13 +898,24 @@ class Ears:
         ):
             self.app.set_listening(False)
             return
+        if _STOP.match(text):
+            self.app.interrupt()
+            return
+        # Follow-ups have no wake word. Base the decision on audio onset,
+        # even if Whisper finishes long after the room echo has faded.
+        if guarded or (
+            playback_end is not None
+            and (self.app.mouth.speaking or self.app.mouth.last_spoke != playback_end)
+        ):
+            if re.fullmatch(r"(?:no|nope|nahi|nah)[.!?]*", text, re.I):
+                self.app.interrupt()
+            else:
+                self.app.set_state("follow")
+            return
         if _LEARN.search(text):
             open_hud()
         if self.app.mouth.echo(text):
             log.info("Ignored: Ultron's own voice")
-            return
-        if _STOP.match(text):
-            self.app.interrupt()
             return
         self.app.conversing = True
 

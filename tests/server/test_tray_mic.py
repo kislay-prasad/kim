@@ -427,3 +427,65 @@ def test_delayed_worker_keeps_capture_identity_across_hud_restart(tray, monkeypa
     respond()
     send.assert_not_called()
     tray.mouth.say.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "when,heard,submitted,cancelled",
+    [
+        ("tail", "yes", False, False),
+        ("tail", "confirm", False, False),
+        ("tail", "no", False, True),
+        ("tail", "stop", False, True),
+        ("during", "send it", False, False),
+        ("playing", "do it", False, False),
+        ("clean", "yes", True, False),
+    ],
+)
+def test_followup_playback_guard_uses_capture_time(
+    tray, monkeypatch, when, heard, submitted, cancelled
+):
+    tray.s.update(listening=True, pause_s=-1)
+    tray.mouth.speaking = False
+    tray.conversing = True
+    tray.mouth.last_spoke = 99.8 if when == "tail" else 97
+    tray.mouth.echo.return_value = False
+    clock = [100.0]
+    monkeypatch.setattr(desktop.time, "time", lambda: clock[0])
+    monkeypatch.setattr(desktop.voice_id, "is_owner", lambda _: True)
+
+    def decode(*args, **kwargs):
+        clock[0] += 5
+        if when == "during":
+            tray.mouth.last_spoke = 103
+        if when == "playing":
+            tray.mouth.speaking = True
+        return [SimpleNamespace(text=heard)], None
+
+    stt = SimpleNamespace(transcribe=decode)
+    burst = np.full((desktop.CHUNK, 1), 30000, dtype=np.int16)
+    stream = MagicMock()
+    stream.read.side_effect = [(burst, False)] * 2 + [StopIteration]
+    with pytest.raises(StopIteration):
+        tray.ears._loop(stream, None, stt)
+    if submitted:
+        tray.ears._reply_thread.join(timeout=2)
+        assert tray.brain.ask.call_args.args == (heard,)
+    assert tray.brain.ask.call_count == int(submitted)
+    assert tray.brain.cancel.call_count == int(cancelled)
+
+
+@pytest.mark.parametrize("stage", ["idle", "wake", "follow"])
+def test_overflow_discards_audio_and_retires_pending_approval(tray, stage):
+    tray.s["listening"] = True
+    tray.mouth.speaking = False
+    tray.conversing = stage == "follow"
+    tray.mouth.last_spoke = desktop.time.time() - 2
+    burst = np.full((desktop.CHUNK, 1), 30000, dtype=np.int16)
+    stream, wake, stt = MagicMock(), MagicMock(), MagicMock()
+    stream.read.side_effect = [(burst, False)] * int(stage != "idle") + [(burst, True)]
+    tray.ears._loop(stream, wake, stt)
+    assert tray.ears.restart.is_set()
+    tray.brain.cancel.assert_called_once()
+    wake.transcribe.assert_not_called()
+    stt.transcribe.assert_not_called()
+    tray.brain.ask.assert_not_called()
