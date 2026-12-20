@@ -24,6 +24,7 @@ _REMOVE = re.compile(r"(delete|complete) (?:my )?goal " + _ID, re.I)
 _SHOW = re.compile(
     r"(?:list|show|read)(?: me)? (?:my )?goals(?: page (.{1,32}))?", re.I
 )
+_ACTIVE = re.compile(r"(?:list|show|read)(?: me)? (?:my )?active goals(?: (.*))?", re.I)
 _BRIEF = re.compile(
     r"(?:(?:give|read|tell) me |read )?(?:my |the )?morning brief(?:ing)?", re.I
 )
@@ -115,6 +116,7 @@ def matches(text: str) -> bool:
         _BRIEF.fullmatch(text)
         or _NOTICE.fullmatch(text)
         or _SHOW.fullmatch(text)
+        or _ACTIVE.fullmatch(text)
         or re.match(
             r"(?:(?:add|create|set|delete|complete|update) (?:a |my )?)?goal\b",
             text,
@@ -123,12 +125,15 @@ def matches(text: str) -> bool:
     )
 
 
-def summary(brief: bool, page: int = 1) -> str:
+def summary(brief: bool, page: int = 1, *, active_after: int | None = None) -> str:
+    # A goal ID remains a stable boundary if earlier goals change between turns.
+    active = brief or active_after is not None
+    limit = 3 if active else 5
     with _lock, db() as con:
         rows = con.execute(
             "SELECT id,title,progress,milestone,next_step FROM goals "
-            "WHERE progress<100 OR ? ORDER BY id LIMIT ? OFFSET ?",
-            (not brief, 3 if brief else 6, (page - 1) * 5),
+            "WHERE id > ? AND (progress<100 OR ?) ORDER BY id LIMIT ? OFFSET ?",
+            (active_after or 0, not active, limit + 1, (page - 1) * limit),
         ).fetchall()
         reminders = (
             con.execute(
@@ -156,15 +161,22 @@ def summary(brief: bool, page: int = 1) -> str:
         )
         if not reminders:
             lines.append("No upcoming reminders.")
-    for number, title, progress, milestone, step in rows[:5]:
+    for number, title, progress, milestone, step in rows[:limit]:
         lines.append(f"Goal {number}, {title}, {progress} percent complete.")
-        if milestone and not brief:
+        if milestone and not active:
             lines.append(f"Milestone, {milestone}.")
         if step and progress < 100:
             lines.append(f"Next step, {step}.")
     if not rows:
-        lines.append("No active goals." if brief else "No goals on this page.")
-    if len(rows) > 5:
+        if active_after:
+            lines.append(f"No more active goals after goal {active_after}.")
+        else:
+            lines.append("No active goals." if active else "No goals on this page.")
+    elif active and len(rows) > limit:
+        lines.append(
+            f"For more, say read active goals after goal {rows[limit - 1][0]}."
+        )
+    elif len(rows) > limit:
         lines.append(f"Say list goals page {page + 1} for more.")
     return " ".join(lines)
 
@@ -265,6 +277,14 @@ def prepare(text: str) -> str | dict[str, Any]:
         return _suggest()
     if _BRIEF.fullmatch(text):
         return summary(True)
+    if active := _ACTIVE.fullmatch(text):
+        if active[1] is None:
+            return summary(False, active_after=0)
+        cursor = re.fullmatch(r"after goal " + _ID, active[1], re.I)
+        after = _number(cursor[1]) if cursor else None
+        if not after:
+            return "Use a positive goal number. Try read active goals after goal three."
+        return summary(False, active_after=after)
     if show := _SHOW.fullmatch(text):
         page = _number(show[1] or "1")
         if not page or page > 999999:
