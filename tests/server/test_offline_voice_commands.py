@@ -1074,3 +1074,76 @@ def test_spoken_help_cannot_approve_a_pending_change(say):
     assert "Where did memory one come from?" in answer
     assert not pending and not ultron_brain._DRAFTS
     assert assistant_tools.memory_facts() == []
+
+
+@pytest.fixture
+def pressure_readings(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from ultron.server import voice_health
+
+    monkeypatch.setattr(
+        pc_control,
+        "shutil",
+        SimpleNamespace(disk_usage=lambda _: SimpleNamespace(free=60 * 2**30)),
+    )
+    metrics = Mock()
+    metrics.process_iter.side_effect = AssertionError("Unexpected process inventory")
+    metrics.cpu_percent.side_effect = [90, 97, 92]
+    metrics.virtual_memory.side_effect = [
+        SimpleNamespace(percent=p) for p in (65, 93, 70)
+    ]
+    monkeypatch.setattr(pc_control, "psutil", metrics)
+    monkeypatch.setattr(voice_health, "psutil", metrics)
+    monkeypatch.setattr(voice_health, "battery_status", lambda: "Battery unavailable.")
+    monkeypatch.setattr(voice_health, "gpu_sample", lambda: None)
+    return metrics
+
+
+def test_slowdown_compares_repeated_pressure_with_one_spike(say, pressure_readings):
+    from unittest.mock import call
+
+    result, pending = say("Hey Kim, why is my laptop slow?")
+    assert not pending
+    assert "High CPU load in all 3 samples (90 to 97 percent)" in result
+    assert "sorted by CPU" in result
+    assert "1 of 3 samples (65 to 93 percent)" in result
+    assert "sorted by memory" not in result
+    assert pressure_readings.cpu_percent.call_args_list == [call(interval=0.25)] * 3
+    assert pressure_readings.virtual_memory.call_count == 3
+    pressure_readings.process_iter.assert_not_called()
+    actions = ultron_safety.recent_actions()
+    assert len(actions) == 1 and actions[0]["tool"] == "system_status"
+    assert actions[0]["args"] == "{}" and actions[0]["result"] == "Processed"
+
+
+def test_slowdown_low_cpu_and_repeated_memory_pressure(say, pressure_readings):
+    from types import SimpleNamespace
+
+    pressure_readings.cpu_percent.side_effect = [89.9, 20, 10]
+    pressure_readings.virtual_memory.side_effect = [SimpleNamespace(percent=90)] * 3
+    result, pending = say("Why is the PC running so slow?")
+    assert not pending and "High memory use in all 3 samples" in result
+    assert "sorted by memory" in result and "sorted by CPU" not in result
+    assert "10 to 89.9 percent" in result
+
+
+@pytest.mark.parametrize("bad", [OSError("unavailable"), -1, 101, float("nan")])
+def test_slowdown_drops_incomplete_readings(say, pressure_readings, bad):
+    pressure_readings.cpu_percent.side_effect = [99, bad, 98]
+    result, pending = say("Why is my computer slow?")
+    assert not pending and "couldn't read" in result
+    assert pressure_readings.cpu_percent.call_count == 2
+    pressure_readings.process_iter.assert_not_called()
+
+
+def test_slowdown_respects_voice_mode_before_sampling(
+    say, pressure_readings, monkeypatch
+):
+    from ultron.server import voice_modes
+
+    monkeypatch.setattr(voice_modes, "_sessions", {"voice-test": "secretary"})
+    assert say("Why is my laptop slow?") == (voice_modes.DENIED, False)
+    pressure_readings.cpu_percent.assert_not_called()
+    pressure_readings.virtual_memory.assert_not_called()

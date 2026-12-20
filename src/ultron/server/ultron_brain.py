@@ -1057,11 +1057,10 @@ def _personal_command(conv: str, text: str) -> str | None:
     elif re.fullmatch(r"what do you remember(?: about me)?", text, re.I):
         name = "recall"
     elif re.fullmatch(
-        r"(?:check |show )?(?:my )?(?:system status|(?:computer|laptop|pc) health)"
-        r"|why is (?:my |the )?(?:computer|laptop|pc) (?:running )?(?:so )?slow",
+        r"(?:check |show )?(?:my )?(?:system status|(?:computer|laptop|pc) health)",
         text,
         re.I,
-    ):
+    ) or voice_health.SLOWDOWN.fullmatch(text):
         name = "system_status"
     elif re.fullmatch(r"what can (?:you|kim) do offline|voice commands", text, re.I):
         return (
@@ -1129,7 +1128,9 @@ def _personal_command(conv: str, text: str) -> str | None:
             return reply
         if name == "recall":
             return ". ".join(data["remembered"][:5]) or "You have no saved memories."
-        return voice_health.report(data, diagnose=text.casefold().startswith("why"))
+        return voice_health.report(
+            data, diagnose=bool(voice_health.SLOWDOWN.fullmatch(text))
+        )
     except (KeyError, TypeError, ValueError):
         return "I couldn't read that information locally."
 

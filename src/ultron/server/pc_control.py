@@ -21,7 +21,7 @@ from urllib.parse import quote_plus, urlparse
 
 import psutil
 
-from ultron.server import windows_apps
+from ultron.server import voice_health, windows_apps
 
 TOOLS = [
     {
@@ -271,6 +271,8 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
 
     if name == "system_status":
         disk = shutil.disk_usage("C:\\")
+        if voice_health.SLOWDOWN.fullmatch(said):
+            return voice_health.sample_pressure(round(disk.free / 2**30, 1))
         mem = psutil.virtual_memory()
         # ponytail: rank by memory only; timing CPU per process took ~10 s on
         # this laptop. Overall CPU % is still reported.
