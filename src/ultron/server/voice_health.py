@@ -2,9 +2,50 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import psutil
+
+SLOWDOWN = re.compile(
+    r"why is (?:my |the )?(?:computer|laptop|pc) (?:running )?(?:so )?slow", re.I
+)
+_SAMPLES = 3
+
+
+def sample_pressure(free_gb: float) -> dict[str, Any]:
+    """A short foreground check. Keep only aggregate readings for this turn."""
+    cpu, ram = [], []
+    for _ in range(_SAMPLES):
+        load = psutil.cpu_percent(interval=0.25)
+        used = psutil.virtual_memory().percent
+        if not (0 <= load <= 100 and 0 <= used <= 100):
+            raise ValueError("Invalid utilization reading")
+        cpu.append(load)
+        ram.append(used)
+    return {
+        "cpu_pct": cpu[-1],
+        "ram_used_pct": ram[-1],
+        "disk_c_free_gb": free_gb,
+        "cpu_samples": cpu,
+        "ram_samples": ram,
+    }
+
+
+def _trend(label: str, samples: list[float], metric: str) -> str:
+    high = sum(value >= 90 for value in samples)
+    low, peak = min(samples), max(samples)
+    span = f"{low:g} percent" if low == peak else f"{low:g} to {peak:g} percent"
+    if not high:
+        return f"{label} was below 90 percent in all {_SAMPLES} samples ({span})."
+    if high == _SAMPLES:
+        return (
+            f"High {label} in all {_SAMPLES} samples ({span}). "
+            f"Check Task Manager sorted by {metric}."
+        )
+    return (
+        f"{label} reached 90 percent or more in {high} of {_SAMPLES} samples ({span})."
+    )
 
 
 def gpu_sample() -> tuple[int, int] | None:
@@ -52,9 +93,17 @@ def report(data: dict[str, Any], diagnose: bool) -> str:
         battery_status(),
     ]
     pressure = []
-    if cpu >= 90:
+    series = diagnose and "cpu_samples" in data and "ram_samples" in data
+    if series:
+        readings[0] = (
+            "Three samples over about a second. "
+            + _trend("CPU load", data["cpu_samples"], "CPU")
+            + " "
+            + _trend("memory use", data["ram_samples"], "memory")
+        )
+    if not series and cpu >= 90:
         pressure.append("High CPU load. Check Task Manager sorted by CPU.")
-    if ram >= 90:
+    if not series and ram >= 90:
         pressure.append("High memory use. Check Task Manager sorted by memory.")
     if free < 5:
         pressure.append("Low free space. Review storage before saving large files.")
@@ -76,6 +125,10 @@ def report(data: dict[str, Any], diagnose: bool) -> str:
         if pressure:
             readings.append("Possible contributors in this snapshot:")
             readings.extend(pressure)
+        elif series:
+            readings.append(
+                "This short check cannot establish the cause of a slowdown."
+            )
         else:
             readings.append(
                 "No clear cause in these readings. Check again during a slowdown."
