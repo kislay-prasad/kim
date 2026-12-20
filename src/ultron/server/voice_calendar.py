@@ -50,7 +50,8 @@ _PROPOSE = re.compile(
     re.I,
 )
 _GUEST = re.compile(
-    r",? (?:and )?(?:they are|(?:the |another |a )?guest is) free from ", re.I
+    r"[,.]? (?:and )?(?:they are|they['’]re|(?:the |another |a )?guest is) free from ",
+    re.I,
 )
 _GUEST_WINDOW = re.compile(rf"{_CLOCK} to {_CLOCK}", re.I)
 _GUEST_HELP = (
