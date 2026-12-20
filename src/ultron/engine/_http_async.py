@@ -61,6 +61,7 @@ class AsyncHTTPEngineMixin:
 
     # Lazily-created shared client (and the loop it belongs to). Class-level
     # ``None`` defaults keep engine ``__init__``s free of mixin bookkeeping.
+    _trust_env: bool = True
     _async_client: httpx.AsyncClient | None = None
     _async_client_loop: asyncio.AbstractEventLoop | None = None
 
@@ -71,6 +72,7 @@ class AsyncHTTPEngineMixin:
             timeout=self._timeout,
             headers=getattr(self, "_headers", None),
             transport=self._async_transport,
+            trust_env=self._trust_env,
         )
 
     def _get_async_client(self) -> httpx.AsyncClient:
