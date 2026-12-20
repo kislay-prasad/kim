@@ -155,6 +155,7 @@ jobs:
           tests/server/test_reminder_continuation.py
           tests/server/test_voice_notifications.py
           tests/server/test_voice_files.py tests/server/test_voice_projects.py
+          tests/server/test_local_search.py
           tests/server/test_activity_recall.py tests/server/test_tray_speech.py
           tests/server/test_voice_stop.py tests/server/test_voice_diagnostics.py
           tests/server/test_private_screen.py tests/server/test_ollama_voice_stream.py

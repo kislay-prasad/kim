@@ -72,6 +72,7 @@ def matches(text: str) -> bool:
     from ultron.server import (
         audio_studio,
         developer_tests,
+        local_search,
         signed_skills,
         video_tools,
         wallpaper,
@@ -79,7 +80,8 @@ def matches(text: str) -> bool:
     )
 
     return (
-        wallpaper.requested(text)
+        local_search.requested(text)
+        or wallpaper.requested(text)
         or written_notes.requested(text)
         or signed_skills.requested(text)
         or developer_tests.requested(text)
@@ -357,10 +359,14 @@ class Change:
 
 
 def _parent_id(path: Path) -> tuple[int, int] | None:
-    if not _safe(path.parent):
+    return directory_id(path.parent)
+
+
+def directory_id(path: Path) -> tuple[int, int] | None:
+    if not _safe(path):
         return None
     try:
-        info = path.parent.stat()
+        info = path.stat()
         if stat.S_ISDIR(info.st_mode):
             return info.st_dev, info.st_ino
     except OSError:
@@ -549,12 +555,18 @@ def prepare(session: str, text: str) -> str | dict[str, Any]:
     from ultron.server import (
         audio_studio,
         developer_tests,
+        local_search,
         signed_skills,
         video_tools,
         wallpaper,
         written_notes,
     )
 
+    if local_search.requested(text):
+        # Export results are locations only, never actionable file references.
+        with _lock:
+            _recent.pop(session, None)
+        return local_search.prepare(text)
     if wallpaper.requested(text):
         return wallpaper.prepare(text)
     if written_notes.requested(text):
@@ -634,6 +646,10 @@ def prepare(session: str, text: str) -> str | dict[str, Any]:
 
 
 def execute(args: dict[str, Any]) -> str:
+    if "search" in args:
+        from ultron.server import local_search
+
+        return local_search.execute(args)
     if "wallpaper" in args:
         from ultron.server import wallpaper
 
