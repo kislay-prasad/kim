@@ -111,9 +111,13 @@ def _suggest() -> str:
     return " ".join([suggestion, *reasons])
 
 
+def brief_request(text: str) -> bool:
+    return bool(_BRIEF.fullmatch(text))
+
+
 def matches(text: str) -> bool:
     return bool(
-        _BRIEF.fullmatch(text)
+        brief_request(text)
         or _NOTICE.fullmatch(text)
         or _SHOW.fullmatch(text)
         or _ACTIVE.fullmatch(text)
@@ -149,12 +153,7 @@ def summary(brief: bool, page: int = 1, *, active_after: int | None = None) -> s
         now = datetime.now()
         lines.append(f"Today is {now:%A, %d %B}.")
         lines.extend(voice_calendar.agenda(now.date(), brief_at=now.timestamp()))
-        for project in voice_projects.snapshots()[:2]:
-            info = project["details"]
-            if info.get("task"):
-                lines.append(f"{project['name']}. Next task, {info['task']}.")
-            if info.get("deadline"):
-                lines.append(f"{project['name']} is due {info['deadline']}.")
+        lines.extend(voice_projects.briefing())
         lines.extend(
             f"Reminder {number}, "
             f"{datetime.fromtimestamp(due):%a %d %b at %H:%M}, {task}."
@@ -280,7 +279,7 @@ def prepare(text: str) -> str | dict[str, Any]:
         return _notice_request(notice)
     if focus_request(text):
         return _suggest()
-    if _BRIEF.fullmatch(text):
+    if brief_request(text):
         return summary(True)
     if active := _ACTIVE.fullmatch(text):
         if active[1] is None:

@@ -42,6 +42,10 @@ _CREATE = re.compile(r"(?:add|create|start) (?:a )?project (?:called )?(.+)", re
 _LIST = re.compile(
     r"(?:list|show|read)(?: me)? (?:my )?projects(?: page (.{1,32}))?", re.I
 )
+_UPDATES = re.compile(
+    r"(?:list|show|read)(?: me)? (?:my )?project updates(?: (.*))?", re.I
+)
+_BEFORE = re.compile(r"before project " + _ID, re.I)
 _PAGE_SIZE = 8
 _ITEM = re.compile(r"(show|read|delete) project " + _ID, re.I)
 _FIELD = r"(objective|decision|milestone|deadline|blocker|task)"
@@ -55,7 +59,8 @@ _HELP = "Try create project Atlas, then set project 1 objective to finish the de
 
 def matches(text: str) -> bool:
     return bool(
-        _PREVIEW.fullmatch(text)
+        _UPDATES.fullmatch(text)
+        or _PREVIEW.fullmatch(text)
         or re.match(r"(?:list|show|read)(?: me)? (?:my )?projects\b", text, re.I)
         or re.match(
             r"(?:(?:add|create|start|show|read|delete|set|update|clear) "
@@ -76,6 +81,37 @@ def snapshots() -> list[dict[str, Any]]:
     ]
 
 
+def briefing(before: int | None = None) -> list[str]:
+    """Read two actionable projects, keeping a stable boundary across edits."""
+    lines = []
+    last = None
+    count = 0
+    with _lock, db() as con:
+        rows = con.execute(
+            "SELECT id,name,details FROM projects "
+            "WHERE (? IS NULL OR id < ?) ORDER BY id DESC",
+            (before, before),
+        )
+        for number, name, raw in rows:
+            info = json.loads(raw)
+            task, deadline = info.get("task"), info.get("deadline")
+            if not task and not deadline:
+                continue
+            if count == 2:
+                lines.append(
+                    f"For more, say read project updates before project {last}."
+                )
+                break
+            title = f"Project {number}, {name}"
+            if task:
+                lines.append(f"{title}. Next task, {task}.")
+            if deadline:
+                lines.append(f"{name if task else title} is due {deadline}.")
+            count += 1
+            last = number
+    return lines
+
+
 def _preview(question: str, **args: Any) -> dict[str, Any]:
     return {
         "confirm": question + " Say yes or cancel.",
@@ -85,6 +121,14 @@ def _preview(question: str, **args: Any) -> dict[str, Any]:
 
 
 def prepare(text: str) -> str | dict[str, Any]:
+    if updates := _UPDATES.fullmatch(text):
+        if updates[1] is None:
+            return " ".join(briefing()) or "No project updates with tasks or deadlines."
+        match = _BEFORE.fullmatch(updates[1])
+        before = voice_numbers.number(match[1]) if match else None
+        if not before:
+            return "Try read project updates before project 3."
+        return " ".join(briefing(before)) or "No more project updates."
     if listing := _LIST.fullmatch(text):
         page = voice_numbers.number(listing[1] or "1")
         if not page or page > 999999:

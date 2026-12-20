@@ -465,3 +465,69 @@ def test_invalid_goal_continuation_is_local_and_reveals_no_details(say, suffix):
     answer, pending = say(f"read active goals after goal {suffix}".strip())
     assert not pending and "positive goal number" in answer
     assert "private topic" not in answer
+
+
+def test_brief_pages_project_updates_across_changes(say):
+    def approve(command):
+        assert say(command)[1]
+        assert not say("yes")[1]
+
+    for name in ("Atlas", "Birch", "Cedar", "Delta", "Evergreen", "Fir"):
+        approve(f"create project {name}")
+    approve("set project one task to prepare charts")
+    approve("set project two deadline to 2027-07-19")
+    approve("set project three task to book venue")
+    approve("set project three decision to private notes")
+    approve("set project four deadline to 2027-08-21")
+    approve("set project four task to order paper")
+    approve("set project five objective to private objective")
+
+    brief, pending = say("Hey Kim, read my morning briefing.")
+    assert not pending
+    assert "order paper" in brief and "2027-08-21" in brief
+    assert "book venue" in brief and "private" not in brief
+    assert "Birch" not in brief and "Atlas" not in brief
+    assert "read project updates before project 3" in brief
+
+    approve("delete project three")
+    approve("set project six task to new work")
+    approve("set project one task to prepare maps")
+    more, pending = say("read my project updates before project three", "other")
+    assert not pending
+    assert "Birch" in more and "2027-07-19" in more
+    assert "prepare maps" in more and "prepare charts" not in more
+    assert "new work" not in more and "Delta" not in more
+    assert "before project" not in more
+    assert "prepare maps" not in str(ultron_safety.recent_actions())
+
+
+def test_project_updates_exact_limit_and_empty_page(say):
+    assert "No project updates" in say("list project updates")[0]
+    for number in (1, 2):
+        assert say(f"create project Topic {number}")[1]
+        say("yes")
+        assert say(f"set project {number} task to write draft")[1]
+        say("yes")
+    for command in ("morning brief", "show project updates"):
+        answer, pending = say(command)
+        assert not pending and answer.count("write draft") == 2
+        assert "before project" not in answer
+    assert "No more project updates" in say("read project updates before project 1")[0]
+
+
+@pytest.mark.parametrize(
+    "suffix", ["zero", "-2", "9999999999999", "one and delete project two"]
+)
+def test_invalid_project_update_boundary_stays_local(say, suffix):
+    answer, pending = say("read project updates before project " + suffix)
+    assert not pending and "Try read project updates" in answer
+
+
+def test_project_updates_require_project_permission(say, monkeypatch):
+    from ultron.server import voice_modes
+
+    monkeypatch.setattr(
+        voice_modes, "allows", lambda conv, name: name != "local_projects"
+    )
+    for command in ("morning brief", "read project updates before project two"):
+        assert say(command)[0] == voice_modes.DENIED
