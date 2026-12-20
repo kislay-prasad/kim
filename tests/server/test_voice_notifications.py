@@ -241,6 +241,10 @@ def test_combined_review_rechecks_reminder_access_before_read(review, monkeypatc
         {"scope": "unknown", "session": "review"},
         {"scope": "windows", "session": "review", "queued": True},
         {"scope": "both", "session": 1},
+        {"scope": "both", "session": "review"},
+        {"scope": "unknown", "session": "review", "page": 2},
+        {"scope": "windows", "session": "review", "page": 2, "queued": True},
+        {"scope": "both", "session": 1, "page": 2},
     ],
 )
 def test_invalid_notice_scope_fails_closed(review, args):
@@ -252,3 +256,89 @@ def test_invalid_notice_scope_fails_closed(review, args):
     )
     windows.assert_not_called()
     queued.assert_not_called()
+
+
+def test_windows_pages_filter_before_slicing_and_require_fresh_consent(review):
+    say, windows, queued = review
+    now = time.time()
+    windows.return_value = [
+        notices.Notice("Urgent login code 123456", now),
+        notices.Notice("Expired", now - 90000),
+        notices.Notice("Urgent review", now - 60),
+        *[notices.Notice(f"Update {i}", now - i) for i in range(11)],
+    ]
+    assert say("Read Windows notifications")[1]
+    first = say("yes")[0]
+    assert "read Windows notifications page 2" in first
+    assert "Urgent review" in first and "Update 4" not in first
+    prompt, pending = say("Read Windows notifications page two")
+    assert pending and "page 2" in prompt and "Windows" in prompt
+    say("cancel")
+    windows.assert_called_once()
+    assert say("Read Windows notifications page 2")[1]
+    second, pending = say("confirm")
+    assert not pending and "read Windows notifications page 3" in second
+    assert second.count("Windows title:") == 5
+    assert "Update 4" in second and "Update 8" in second
+    assert "Update 3" not in second and "Update 9" not in second
+    assert "123456" not in first + second and "Expired" not in first + second
+    assert say("Read Windows notifications page three")[1]
+    windows.return_value = []
+    assert "No items on page 3" in say("yes")[0]
+    assert windows.call_count == 3
+    queued.assert_not_called()
+
+
+def test_queued_pages_keep_their_source_and_recheck_lock(review, monkeypatch):
+    say, windows, queued = review
+    queued.return_value = [
+        notices.Notice(f"Task {i}", time.time() - i, True) for i in range(6)
+    ]
+    assert say("Read queued reminders")[1]
+    assert "read queued reminders page 2" in say("yes")[0]
+    assert say("Read queued reminders page two")[1]
+    assert "Task 5" in say("confirm")[0]
+    assert say("Read queued reminders page two")[1]
+    monkeypatch.setattr(notices.app_tracker, "desktop_active", lambda: False)
+    assert "unavailable" in say("yes")[0]
+    assert queued.call_count == 2
+    windows.assert_not_called()
+
+
+@pytest.mark.parametrize("page", ["zero", "-1", "two and delete", "1234567890123"])
+def test_invalid_page_stays_local_without_reading(review, page):
+    say, windows, queued = review
+    answer, pending = say(f"Read notifications page {page}")
+    assert not pending and "positive" in answer
+    windows.assert_not_called()
+    queued.assert_not_called()
+
+
+@pytest.mark.parametrize("page", [True, 0, -1, "2", None, 10**12])
+def test_bad_page_argument_prevents_both_reads(review, page):
+    from ultron.server import assistant_tools
+
+    _, windows, queued = review
+    args = {"session": "review", "scope": "both", "page": page}
+    assert "new notification review" in assistant_tools.execute(
+        "local_notifications", args
+    )
+    windows.assert_not_called()
+    queued.assert_not_called()
+
+
+def test_combined_page_rebuilds_ranking_after_confirmation(review):
+    say, windows, queued = review
+    now = time.time()
+    windows.return_value = [notices.Notice(f"News {i}", now - i) for i in range(5)]
+    assert say("What did I miss?")[1]
+    assert "read notifications page 2" in say("yes")[0]
+    prompt, pending = say("Read notifications page two")
+    assert pending and "Windows" in prompt and "queued" in prompt
+    windows.assert_called_once()
+    queued.assert_called_once()
+    windows.return_value.append(notices.Notice("Critical alert", now))
+    result = say("yes")[0]
+    assert "News 3" in result and "News 4" in result and "News 2" not in result
+    assert "Buy milk" not in result and "Critical alert" not in result
+    assert windows.call_count == queued.call_count == 2
