@@ -269,18 +269,28 @@ def serve(
     # both the engine host and the voice endpoint before any health probe.
     local_only = (engine_key or config.engine.default) == "ollama"
     if local_only:
+        import httpx
+
         from ultron.server.voice_diagnostics import local_endpoint
 
         # Pin config-driven startup too. An unspecified key allows discovery
         # to choose a different provider when the configured engine is down.
         engine_key = "ollama"
-        host = os.environ.get("OLLAMA_HOST") or "http://localhost:11434"
+        host = os.environ.get("OLLAMA_HOST", "http://localhost:11434")
+        engine_host = config.engine.ollama.host or host
         if (
             not local_endpoint(host)
-            or not local_endpoint(config.engine.ollama_host or host)
+            or not local_endpoint(engine_host)
             or "cloud" in (selection_model or "").casefold()
         ):
             raise click.ClickException("Use a local Ollama host and on-device model.")
+
+        # Voice and screen requests use OLLAMA_HOST. Never verify the model
+        # against a different listener, even if both are loopback addresses.
+        if httpx.URL(host.rstrip("/")) != httpx.URL(engine_host.rstrip("/")):
+            raise click.ClickException(
+                "Use the same local Ollama URL for OLLAMA_HOST and engine.ollama.host."
+            )
 
     resolved = get_engine(config, engine_key, model=selection_model)
     if resolved is None:
