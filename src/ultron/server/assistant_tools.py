@@ -499,7 +499,10 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         if looks_secret(text):
             return "I can't store passwords, codes or keys in reminders."
         return {
-            "confirm": f"Set a reminder for {_nice(when)}: {text}? Say yes or cancel.",
+            "confirm": (
+                f"Set a reminder for {_nice(when)}: {text}? "
+                f"{reminder_schedule.DELIVERY}"
+            ),
             "action": "set_reminder",
             "args": {"text": text, "due": when.timestamp()},
         }

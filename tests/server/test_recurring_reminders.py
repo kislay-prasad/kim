@@ -8,6 +8,7 @@ import pytest
 
 pytest.importorskip("fastapi")
 from ultron.server import (
+    app_tracker,
     assistant_tools,
     reminder_schedule,
     ultron_brain,
@@ -17,6 +18,7 @@ from ultron.server import (
 
 @pytest.fixture
 def say(monkeypatch, tmp_path):
+    monkeypatch.setattr(app_tracker, "desktop_active", lambda: True)
     monkeypatch.setattr(ultron_safety, "DB_PATH", tmp_path / "test.sqlite")
     monkeypatch.setattr(ultron_brain, "_DRAFTS", {})
     monkeypatch.setattr(ultron_brain, "_modules", lambda: (assistant_tools,))
@@ -299,7 +301,6 @@ def test_receipt_requires_local_origin_and_active_listener(
     app = FastAPI()
     app.include_router(ultron_brain.ultron_router)
     if with_brief:
-        from ultron.server import app_tracker
 
         class Clock(datetime):
             @classmethod
@@ -307,7 +308,6 @@ def test_receipt_requires_local_origin_and_active_listener(
                 return datetime.now().replace(hour=9)
 
         monkeypatch.setattr(assistant_tools, "datetime", Clock)
-        monkeypatch.setattr(app_tracker, "desktop_active", lambda: True)
         monkeypatch.setenv("ULTRON_BRIEF_TIME", "08:00")
         assistant_tools.push_event("brief", "Morning brief ready")
     path = "/v1/ultron/events"
@@ -693,3 +693,52 @@ def test_goal_reminder_cancellation_and_invalid_time(say):
     assert "cancelled" in say("confirm")[0]
     reminder_schedule.collect_due(datetime.now() + timedelta(days=2))
     assert not reminder_schedule.take_notices()
+
+
+@pytest.mark.parametrize("client", ["desktop", "hud&listening=1"])
+def test_private_reminder_waits_for_active_desktop(say, monkeypatch, client):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from ultron.server import sentinel_mode, social_drafts
+
+    monkeypatch.setattr(sentinel_mode, "look", lambda: "orb")
+    monkeypatch.setattr(social_drafts, "take_reviews", lambda: [])
+    monkeypatch.setattr(assistant_tools, "_HUD_LISTENING", {"at": 0})
+    monkeypatch.setattr(assistant_tools, "_EVENTS", deque(maxlen=50))
+    monkeypatch.setattr(app_tracker, "desktop_active", lambda: False)
+    assert say("remind me in ten minutes to call the clinic")[1]
+    say("yes")
+    with ultron_safety.db() as con:
+        due = con.execute("SELECT due FROM reminders").fetchone()[0]
+    reminder_schedule.collect_due(datetime.fromtimestamp(due + 3600))
+    app = FastAPI()
+    app.include_router(ultron_brain.ultron_router)
+    path = "/v1/ultron/events?client=" + client
+    with TestClient(app, base_url="http://127.0.0.1") as api:
+        assert not api.get(path).json()["events"]
+        assert not reminder_schedule.take_notices()
+        with ultron_safety.db() as con:
+            assert con.execute("SELECT COUNT(*) FROM reminder_receipts").fetchone() == (
+                0,
+            )
+            assert con.execute("SELECT ts FROM reminder_notices").fetchone() == (due,)
+        monkeypatch.setattr(app_tracker, "desktop_active", lambda: True)
+        (notice,) = api.get(path).json()["events"]
+        assert "clinic" in notice["text"] and notice["ts"] == due
+        assert not api.get(path).json()["events"]
+        assert reminder_schedule.acknowledge(notice["receipt"])
+        assert not api.get(path).json()["events"]
+
+
+def test_missed_series_preserves_due_time_before_advancing(say):
+    prompt, pending = say("remind me every day at 9 AM to call the clinic")
+    assert pending
+    say("yes")
+    with ultron_safety.db() as con:
+        due = con.execute("SELECT due FROM reminders").fetchone()[0]
+    reminder_schedule.collect_due(datetime.fromtimestamp(due + 86400 * 3))
+    with ultron_safety.db() as con:
+        assert con.execute("SELECT ts FROM reminder_notices").fetchall() == [(due,)]
+        assert con.execute("SELECT due FROM reminders").fetchone()[0] > due
+    assert "recent input" in prompt and "ten minutes" in prompt

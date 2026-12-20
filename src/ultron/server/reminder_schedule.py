@@ -9,9 +9,13 @@ import time
 from datetime import datetime, timedelta
 from typing import Any
 
-from ultron.server import voice_numbers
+from ultron.server import app_tracker, voice_numbers
 from ultron.server.ultron_safety import _lock, db, looks_secret
 
+DELIVERY = (
+    "Delivery waits for recent input on an unlocked desktop. "
+    "Reminders at least ten minutes late are shown silently. Say yes or cancel."
+)
 _DAYS = "monday tuesday wednesday thursday friday saturday sunday".split()
 _REPEAT = re.compile(
     r"remind me (?:every (day|weekday|monday|tuesday|"
@@ -84,7 +88,7 @@ def _once(
             "This copy stays even if you change or delete the goal."
         )
     return {
-        "confirm": question + " Say yes or cancel.",
+        "confirm": question + " " + DELIVERY,
         "action": "set_reminder",
         "args": args,
     }
@@ -152,7 +156,7 @@ def preview(text: str) -> str | dict[str, Any]:
     return {
         "confirm": (
             f"Every {pattern} at {h:02}:{m:02}, starting {due:%d %b}, "
-            f"remind you to {task}? Say yes or cancel."
+            f"remind you to {task}? {DELIVERY}"
         ),
         "action": "set_reminder",
         "args": {"text": task, "due": due.timestamp(), "schedule": (pattern, h, m)},
@@ -204,12 +208,12 @@ def collect_due(now: datetime) -> None:
     with _lock, db() as con:
         con.execute("BEGIN IMMEDIATE")
         rows = con.execute(
-            "SELECT r.id,r.text,s.pattern,s.hour,s.minute FROM reminders r "
+            "SELECT r.id,r.due,s.pattern,s.hour,s.minute FROM reminders r "
             "LEFT JOIN reminder_schedule s ON r.id=s.reminder "
             "WHERE r.done=0 AND r.due<=? ORDER BY r.due",
             (now.timestamp(),),
         ).fetchall()
-        for number, task, pattern, hour, minute in rows:
+        for number, scheduled, pattern, hour, minute in rows:
             if pattern:
                 due = next_time(now, pattern, hour, minute)
                 con.execute(
@@ -219,7 +223,7 @@ def collect_due(now: datetime) -> None:
                 con.execute("UPDATE reminders SET done=1 WHERE id=?", (number,))
             con.execute(
                 "INSERT INTO reminder_notices(reminder,ts) VALUES (?,?)",
-                (number, now.timestamp()),
+                (number, scheduled),
             )
 
 
@@ -241,7 +245,8 @@ def claim_notices() -> list[dict[str, Any]]:
             "ON n.reminder=r.id WHERE NOT EXISTS (SELECT 1 FROM reminder_receipts) "
             "ORDER BY n.id LIMIT 1"
         ).fetchone()
-        if not row:
+        # Leave the notice unleased while locked, idle or unable to check.
+        if not row or not app_tracker.desktop_active():
             return []
         receipt = secrets.token_hex(24)
         con.execute(
@@ -280,6 +285,8 @@ def take_notices() -> list[dict[str, Any]]:
             "(SELECT notice FROM reminder_receipts) "
             "ORDER BY n.id LIMIT 50"
         ).fetchall()
+        if not rows or not app_tracker.desktop_active():
+            return []
         con.executemany(
             "DELETE FROM reminder_notices WHERE id=?", [(row[0],) for row in rows]
         )

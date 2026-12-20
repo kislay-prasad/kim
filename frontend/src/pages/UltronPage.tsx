@@ -5,7 +5,7 @@ import { avatarPose } from '../lib/avatarPose';
 import { VoiceGuide } from '../components/VoiceGuide';
 import { VoiceProjects } from '../components/VoiceProjects';
 import { SavedMemories } from '../components/SavedMemories';
-import { rememberTurn, voiceCommand } from '../lib/voiceSession';
+import { canAnnounceEvent, rememberTurn, voiceCommand } from '../lib/voiceSession';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type React from 'react';
 import { useNavigate } from 'react-router';
@@ -603,8 +603,9 @@ export function UltronPage() {
             say({ role: 'system', text: d.suggestion });
           }
           for (const ev of d?.events ?? []) {
-            if (phaseRef.current === 'idle' || phaseRef.current === 'listening') void announce(ev.text);
-            else say({ role: 'system', text: ev.text });
+            if (canAnnounceEvent(ev) && (phaseRef.current === 'idle' || phaseRef.current === 'listening')) {
+              void announce(ev.text);
+            } else say({ role: 'system', text: ev.text });
             // Confirm transcript handoff only. This cannot prove audible playback.
             if (ev.kind === 'reminder' && ev.receipt) {
               void voiceFetch('/v1/ultron/events/received', {

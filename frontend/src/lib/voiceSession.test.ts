@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { rememberTurn, voiceCommand } from './voiceSession';
+import { canAnnounceEvent, rememberTurn, voiceCommand } from './voiceSession';
 
 it('accepts KIM and the legacy wake word at the beginning', () => {
   expect(voiceCommand('Hey Kim, what time is it?', false)).toBe('what time is it?');
@@ -22,4 +22,14 @@ it('retains ten complete turns and excludes private or interrupted exchanges', (
   expect(history[0].content).toBe('1');
   expect(rememberTurn(history, 'my reminders', 'private appointment', false)).toBe(history);
   expect(rememberTurn(history, 'unfinished', '', true)).toBe(history);
+});
+
+it('keeps overdue and invalid reminders in the transcript without speech', () => {
+  const reminder = { kind: 'reminder', ts: 100 };
+  expect(canAnnounceEvent(reminder, 100_000)).toBe(true);
+  expect(canAnnounceEvent(reminder, 699_999)).toBe(true);
+  expect(canAnnounceEvent(reminder, 700_000)).toBe(false);
+  expect(canAnnounceEvent(reminder, 99_999)).toBe(false);
+  expect(canAnnounceEvent({ kind: 'reminder' })).toBe(false);
+  expect(canAnnounceEvent({ kind: 'brief' })).toBe(true);
 });
