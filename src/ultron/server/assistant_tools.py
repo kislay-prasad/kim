@@ -815,7 +815,9 @@ def execute(action: str, args: dict[str, Any]) -> str:
     if action == "local_notifications":
         from ultron.server import voice_notifications
 
-        return voice_notifications.summary()
+        if args.keys() != {"scope", "session"}:
+            return "Request a new notification review."
+        return voice_notifications.summary(args["scope"], args["session"])
     if action == "local_expenses":
         from ultron.server import voice_expenses
 

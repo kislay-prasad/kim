@@ -9,10 +9,12 @@ import unicodedata
 from dataclasses import dataclass
 from typing import Any
 
+from ultron.server import app_tracker, voice_modes
 from ultron.server.ultron_safety import _lock, db, looks_secret
 
 _REQUEST = re.compile(
-    r"what did i miss|(?:summari[sz]e|read|review) (?:my )?(?:recent )?notifications",
+    r"what did i miss|(?:summari[sz]e|read|review) (?:my )?(?:recent )?"
+    r"(?:(?P<windows>windows )?notifications|(?P<queued>queued reminders))",
     re.I,
 )
 _PRIVATE = re.compile(
@@ -37,20 +39,29 @@ class Notice:
     reminder: bool = False
 
 
+_SOURCES = {
+    "both": "Windows notification titles and queued KIM reminders",
+    "windows": "Windows notification titles",
+    "queued": "queued KIM reminders",
+}
+
+
 def requested(text: str) -> bool:
     return bool(_REQUEST.fullmatch(text))
 
 
 def preview(text: str) -> str | dict[str, Any]:
-    if not requested(text):
+    match = _REQUEST.fullmatch(text)
+    if not match:
         return "Ask directly for a notification summary."
+    scope = match.lastgroup or "both"
     return {
         "confirm": (
-            "Read recent Windows notification titles and pending KIM reminders "
-            "aloud once? Others may hear them. Say yes or cancel."
+            f"Read up to five {_SOURCES[scope]} from the last 24 hours aloud once? "
+            "Others may hear them. Say yes or cancel."
         ),
         "action": "local_notifications",
-        "args": {},
+        "args": {"scope": scope},
     }
 
 
@@ -67,6 +78,8 @@ async def _windows() -> list[Notice] | None:
     notifications = await asyncio.wait_for(
         listener.get_notifications_async(NotificationKinds.TOAST), timeout=4
     )
+    if listener.get_access_status() != UserNotificationListenerAccessStatus.ALLOWED:
+        return None
     items = []
     for notice in notifications:
         for binding in notice.notification.visual.bindings:
@@ -104,17 +117,44 @@ def _pending() -> list[Notice]:
     return [Notice(text, stamp, True) for text, stamp in rows]
 
 
-def summary() -> str:
-    windows = _read_windows()
+def summary(scope: str, session: str) -> str:
+    if (
+        not isinstance(scope, str)
+        or scope not in _SOURCES
+        or not isinstance(session, str)
+        or not session.strip()
+    ):
+        return "Request a new notification review."
+
+    def allowed() -> bool:
+        return (
+            voice_modes.allows(session, "local_notifications")
+            and (scope == "windows" or voice_modes.allows(session, "list_reminders"))
+            and app_tracker.desktop_active()
+        )
+
+    if not allowed():
+        return "Review unavailable. Check your mode and use an unlocked desktop."
+    windows = _read_windows() if scope != "queued" else None
+    if scope == "windows" and windows is None:
+        return "Windows notifications unavailable. Check Windows notification access."
+    if scope == "both" and not allowed():
+        return "Review stopped. Access changed."
+    items = list(windows or [])
+    if scope != "windows":
+        items.extend(_pending())
+    source = "Reviewing " + _SOURCES[scope] + "."
+    if scope == "both" and windows is None:
+        source = "Windows notifications unavailable. Only queued KIM reminders checked."
+    result = _ranked(items, source)
+    return result if allowed() else "Review stopped. Access changed."
+
+
+def _ranked(items: list[Notice], source: str) -> str:
     now = time.time()
-    source = (
-        "Recent Windows titles and queued KIM reminders."
-        if windows is not None
-        else "Windows notifications unavailable. Only queued KIM reminders checked."
-    )
     ranked = []
     hidden = 0
-    for item in [*(windows or []), *_pending()]:
+    for item in items:
         if not now - 86400 <= item.timestamp <= now:
             continue
         title = " ".join(item.title.split())
