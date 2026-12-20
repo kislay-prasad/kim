@@ -11,7 +11,7 @@ from typing import Any
 
 import httpx
 
-from ultron.server import voice_highlight, voice_ollama
+from ultron.server import focused_control, voice_highlight, voice_ollama
 from ultron.server.ultron_safety import desktop_control_disabled, redact
 from ultron.server.voice_diagnostics import local_endpoint
 
@@ -45,6 +45,8 @@ _PROMPTS = {
 
 
 def mode(text: str) -> str | None:
+    if focused_control.request(text):
+        return "accessibility"
     if _READ.fullmatch(text) or _WINDOW_READ.fullmatch(text):
         return "describe"
     if match := _REGION.fullmatch(text):
@@ -57,6 +59,8 @@ def mode(text: str) -> str | None:
 def preview(text: str) -> str | dict[str, Any]:
     if desktop_control_disabled():
         return "Windows desktop access is disabled."
+    if lookup := focused_control.request(text):
+        return focused_control.preview(lookup)
     task = mode(text)
     if not task:
         return "Only capture the screen on a direct request."
@@ -152,6 +156,8 @@ def execute(args: dict[str, Any]) -> str:
         or desktop_control_disabled()
     ):
         return "No active approval. No screen was captured."
+    if args.get("scope") == "accessibility":
+        return focused_control.read(args, stop)
     if (
         not local_endpoint(LOCAL_URL)
         or args["service"] != LOCAL_URL
