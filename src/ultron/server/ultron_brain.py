@@ -661,6 +661,7 @@ def _approved(
                     "local_projects",
                     "local_goals",
                     "local_activity",
+                    "local_notifications",
                     "local_files",
                     "check_email",
                     "local_calendar",
@@ -682,6 +683,8 @@ def _approved(
                     ):
                         return "Workflow or permissions changed. Review again."
                 args = draft["args"]
+                if draft["action"] == "local_notifications":
+                    args = {**args, "session": conv}
                 if (
                     draft["action"] == "set_reminder"
                     and "goal" in args
@@ -1066,6 +1069,7 @@ def _personal_command(conv: str, text: str) -> str | None:
             "Remind me in ten minutes to stretch. List my reminders. Add a goal to learn Spanish. Read my morning brief. "
             "Remind me about the next step for goal one tomorrow at nine AM. "
             "I ask before saving a memory or reminder. Say switch to secretary, developer, researcher or companion mode. "
+            "Say read my queued reminders or read Windows notifications to review one source. "
             f"{voice_help.INTRO}"
         )
     else:

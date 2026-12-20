@@ -111,6 +111,7 @@ def test_summary_requires_approval_and_keeps_reminders(say, monkeypatch):
 
     from ultron.server import voice_notifications as notices
 
+    monkeypatch.setattr(notices.app_tracker, "desktop_active", lambda: True)
     now = datetime.now()
     with ultron_safety.db() as con:
         con.execute(
@@ -134,6 +135,7 @@ def test_summary_requires_approval_and_keeps_reminders(say, monkeypatch):
 def test_voice_summary_ranks_filters_and_limits(say, monkeypatch):
     from ultron.server import voice_notifications as notices
 
+    monkeypatch.setattr(notices.app_tracker, "desktop_active", lambda: True)
     now = datetime.now().timestamp()
     items = [
         notices.Notice("Meeting today", now - 40),
