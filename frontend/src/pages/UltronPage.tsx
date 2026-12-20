@@ -222,6 +222,7 @@ export function UltronPage() {
   const abortRef = useRef<AbortController | null>(null);
   const sourceRef = useRef<AudioBufferSourceNode | null>(null);
   const conversation = useRef<string | null>(null);
+  const previewRef = useRef<string | null>(null);
   if (conversation.current === null) conversation.current = crypto.randomUUID();
   const historyRef = useRef<Array<{ role: string; content: string }>>([]);
   const runIdRef = useRef(0);
@@ -357,6 +358,7 @@ export function UltronPage() {
 
   const stopSession = useCallback(() => {
     const previous = conversation.current;
+    previewRef.current = null;
     conversation.current = crypto.randomUUID();
     historyRef.current = [];
     awakeRef.current = 0;
@@ -390,6 +392,9 @@ export function UltronPage() {
   const respond = useCallback(
     async (text: string) => {
       const runId = ++runIdRef.current;
+      const preview = previewRef.current;
+      previewRef.current = null;
+      let nextPreview: string | null = null;
       const abort = new AbortController();
       abortRef.current = abort;
       const s = settingsRef.current;
@@ -450,7 +455,7 @@ export function UltronPage() {
           method: 'POST',
           headers: authHeaders({ 'Content-Type': 'application/json' }),
           // events: status frames (effort, tool use) for the orb, mixed into the text
-          body: JSON.stringify({ conversation_id: conversation.current, messages, events: true, local_only: s.model !== 'gemini' }),
+          body: JSON.stringify({ conversation_id: conversation.current, messages, events: true, preview_id: preview, local_only: s.model !== 'gemini' }),
           signal: abort.signal,
         });
         if (!r.ok || !r.body) throw new Error(`brain ${r.status}`);
@@ -460,7 +465,9 @@ export function UltronPage() {
         const onEvent = (ev: OrbEvent) => {
           if (runId !== runIdRef.current) return;
           const o = orbRef.current;
-          if (ev.type === 'chat_complete') modelTurn = true;
+          if (ev.type === 'approval_preview') {
+            nextPreview = ev.id;
+          } else if (ev.type === 'chat_complete') modelTurn = true;
           else if (ev.type === 'effort') {
             o.effort = ev.level;
           }
@@ -469,7 +476,12 @@ export function UltronPage() {
         };
         for (;;) {
           const { done, value } = await reader.read();
-          if (done) break;
+          if (runId !== runIdRef.current) return;
+          if (done) {
+            if (partial || dec.decode()) throw new Error('Incomplete voice stream');
+            break;
+          }
+          if (nextPreview !== null) throw new Error('Data after approval preview');
           const { text: chunk, events, rest } = splitStatusFrames(partial + dec.decode(value, { stream: true }));
           partial = rest;
           events.forEach(onEvent);
@@ -479,7 +491,7 @@ export function UltronPage() {
         failed = true;
         if (runId !== runIdRef.current) return;
       } finally {
-        orbRef.current.tools = 0;
+        if (runId === runIdRef.current) orbRef.current.tools = 0;
       }
       if (!full && runId === runIdRef.current) {
         orbBeat('errorAt');
@@ -492,10 +504,13 @@ export function UltronPage() {
       if (s.engine === 'kokoro' && full) {
         setSpeechIssue(audioMissing ? 'Kokoro is unavailable. Your reply is in the transcript.' : '');
       }
-      if (full && !failed) orbBeat('doneAt');
+      if (full.trim() && !failed) {
+        previewRef.current = nextPreview;
+        orbBeat('doneAt');
+      }
       orbRef.current.effort = 'easy';
       // History goes back to the cloud, so store it without the creator's name.
-      historyRef.current = rememberTurn(historyRef.current, text, cleanForSpeech(full), modelTurn && !failed);
+      historyRef.current = rememberTurn(historyRef.current, text, cleanForSpeech(full), modelTurn && !failed && !nextPreview);
       awakeRef.current = Date.now() + FOLLOW_UP_MS;
       spokeAtRef.current = performance.now();
       setAwakeUntil(awakeRef.current);
