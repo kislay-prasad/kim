@@ -32,7 +32,8 @@ _TOPICS = {
         ("local_calendar",),
         "List appointments tomorrow",
         "Add appointment design review tomorrow at 3 pm for 30 minutes",
-        "Appointments stay on this PC.",
+        "Appointments stay on this PC. To narrow a meeting proposal, add "
+        "they are free from ten AM to noon. Use your local time.",
     ),
     "search": (
         ("local_files", "local_activity"),
