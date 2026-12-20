@@ -98,14 +98,11 @@ def _allowed(exe: str) -> str | None:
     return None if key in _EXCLUDED else _NAMES.get(key)
 
 
-def _foreground_app() -> str | None:
-    """Friendly name of the foreground app, or None if idle/locked/unknown."""
+def _input_ready(user32: Any, kernel32: Any) -> bool:
+    """Check recent input on the calling thread's desktop without inspecting apps."""
     import ctypes
     import ctypes.wintypes as w
 
-    import psutil
-
-    user32, kernel32 = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32")
     # HWND and HDESK are pointer-sized on both Windows x64 and ARM64.
     user32.GetThreadDesktop.argtypes = [w.DWORD]
     user32.GetThreadDesktop.restype = w.HANDLE
@@ -116,37 +113,54 @@ def _foreground_app() -> str | None:
         w.DWORD,
         ctypes.POINTER(w.DWORD),
     ]
-    user32.GetForegroundWindow.restype = w.HWND
-    user32.GetWindowThreadProcessId.argtypes = [w.HWND, ctypes.POINTER(w.DWORD)]
     desktop = user32.GetThreadDesktop(kernel32.GetCurrentThreadId())
-
-    def receiving_input() -> bool:
-        # UOI_IO checks the thread desktop without opening or switching desktops.
-        active = w.BOOL()
-        needed = w.DWORD()
-        return bool(
-            desktop
-            and user32.GetUserObjectInformationW(
-                desktop,
-                6,
-                ctypes.byref(active),
-                ctypes.sizeof(active),
-                ctypes.byref(needed),
-            )
-            and active.value
-        )
-
-    if not receiving_input():
-        return None
 
     class LASTINPUTINFO(ctypes.Structure):
         _fields_ = [("cbSize", w.UINT), ("dwTime", w.DWORD)]
 
     info = LASTINPUTINFO(cbSize=ctypes.sizeof(LASTINPUTINFO))
     if not user32.GetLastInputInfo(ctypes.byref(info)):
-        return None
+        return False
     elapsed = (kernel32.GetTickCount() - info.dwTime) & 0xFFFFFFFF
     if elapsed >= IDLE_LIMIT_S * 1000:
+        return False
+    # UOI_IO checks the thread desktop without opening or switching desktops.
+    active = w.BOOL()
+    needed = w.DWORD()
+    return bool(
+        desktop
+        and user32.GetUserObjectInformationW(
+            desktop,
+            6,
+            ctypes.byref(active),
+            ctypes.sizeof(active),
+            ctypes.byref(needed),
+        )
+        and active.value
+    )
+
+
+def desktop_active() -> bool:
+    """Fail closed if Windows cannot establish recent input on this desktop."""
+    import ctypes
+
+    try:
+        return _input_ready(ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32"))
+    except (AttributeError, OSError, ctypes.ArgumentError):
+        return False
+
+
+def _foreground_app() -> str | None:
+    """Friendly name of the foreground app, or None if idle/locked/unknown."""
+    import ctypes
+    import ctypes.wintypes as w
+
+    import psutil
+
+    user32, kernel32 = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32")
+    user32.GetForegroundWindow.restype = w.HWND
+    user32.GetWindowThreadProcessId.argtypes = [w.HWND, ctypes.POINTER(w.DWORD)]
+    if not _input_ready(user32, kernel32):
         return None
     hwnd = user32.GetForegroundWindow()
     if not hwnd:
@@ -158,7 +172,7 @@ def _foreground_app() -> str | None:
         exe = psutil.Process(pid.value).name()
     except (psutil.Error, ValueError):
         return None
-    if user32.GetForegroundWindow() != hwnd or not receiving_input():
+    if user32.GetForegroundWindow() != hwnd or not _input_ready(user32, kernel32):
         return None
     return _allowed(exe)
 

@@ -299,6 +299,16 @@ def test_receipt_requires_local_origin_and_active_listener(
     app = FastAPI()
     app.include_router(ultron_brain.ultron_router)
     if with_brief:
+        from ultron.server import app_tracker
+
+        class Clock(datetime):
+            @classmethod
+            def now(cls):
+                return datetime.now().replace(hour=9)
+
+        monkeypatch.setattr(assistant_tools, "datetime", Clock)
+        monkeypatch.setattr(app_tracker, "desktop_active", lambda: True)
+        monkeypatch.setenv("ULTRON_BRIEF_TIME", "08:00")
         assistant_tools.push_event("brief", "Morning brief ready")
     path = "/v1/ultron/events"
     with TestClient(app, base_url="http://127.0.0.1") as client:

@@ -186,13 +186,26 @@ def push_event(kind: str, text: str) -> None:
 
 
 def pop_events() -> list[dict[str, Any]]:
-    from ultron.server import social_drafts
+    from ultron.server import app_tracker, social_drafts
 
     out = reminder_schedule.claim_notices()
     out.extend(social_drafts.take_reviews())
     with _lock:
-        while _EVENTS:
-            out.append(_EVENTS.popleft())
+        for _ in range(len(_EVENTS)):
+            event = _EVENTS.popleft()
+            if event["kind"] == "brief":
+                now = datetime.now()
+                if (
+                    datetime.fromtimestamp(event["ts"]).date() != now.date()
+                    or now.hour >= 12
+                ):
+                    continue
+                if not app_tracker.desktop_active():
+                    _EVENTS.append(event)
+                    continue
+                if not _claim_brief(now.date()):
+                    continue
+            out.append(event)
     return out
 
 
@@ -230,27 +243,63 @@ def _nice(dt: datetime) -> str:
     return f"{dt:%I:%M %p}".lstrip("0") + f" {day}"
 
 
-def _queue_brief(now: datetime) -> None:
-    """Allow a late start before noon. Never include personal content here."""
-    if now.hour >= 12:
-        return
+def _brief_due(con: Any, now: datetime) -> bool:
     from ultron.server.goal_briefing import notice_settings
 
+    settings = notice_settings(con)
     today = now.date().isoformat()
+    at = settings["brief_at"]
+    return bool(
+        at
+        and now.hour < 12
+        and now.strftime("%H:%M") >= at
+        and today >= settings.get("brief_from", "")
+        and today > settings.get("brief_sent", "")
+    )
+
+
+def _claim_brief(queued_day: date) -> bool:
+    """Called under _lock. Record the client handoff, never mere queueing."""
+    from ultron.server import app_tracker
+
+    with db() as con:
+        con.execute("BEGIN IMMEDIATE")
+        # Waiting for a writer can cross noon or a desktop lock. A missed
+        # claim leaves brief_sent unchanged so the scheduler can retry.
+        now = datetime.now()
+        if (
+            now.date() != queued_day
+            or not _brief_due(con, now)
+            or not app_tracker.desktop_active()
+        ):
+            return False
+        con.execute(
+            "INSERT OR REPLACE INTO kv VALUES ('brief_sent', ?)",
+            (now.date().isoformat(),),
+        )
+        return True
+
+
+def _queue_brief(now: datetime) -> None:
+    """The daily notice contains no personal content. Retry until handoff or noon."""
+    if now.hour >= 12:
+        return
     with _lock:
+        for event in list(_EVENTS):
+            if event["kind"] == "brief":
+                if datetime.fromtimestamp(event["ts"]).date() == now.date():
+                    return
+                _EVENTS.remove(event)
         with db() as con:
-            con.execute("BEGIN IMMEDIATE")
-            settings = notice_settings(con)
-            at = settings["brief_at"]
-            if (
-                not at
-                or now.strftime("%H:%M") < at
-                or today < settings.get("brief_from", "")
-                or today <= settings.get("brief_sent", "")
-            ):
+            if not _brief_due(con, now):
                 return
-            con.execute("INSERT OR REPLACE INTO kv VALUES ('brief_sent', ?)", (today,))
-        push_event("brief", "Your morning brief is ready. Ask KIM to read it.")
+        _EVENTS.append(
+            {
+                "kind": "brief",
+                "text": "Your morning brief is ready. Ask KIM to read it.",
+                "ts": now.timestamp(),
+            }
+        )
 
 
 def _scheduler(stop: threading.Event) -> None:

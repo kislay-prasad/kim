@@ -192,7 +192,7 @@ def notice_settings(con: sqlite3.Connection) -> dict[str, str]:
             "('brief_at','brief_revision','brief_from','brief_sent')"
         )
     )
-    values.setdefault("brief_at", os.environ.get("ULTRON_BRIEF_TIME", "08:00"))
+    values.setdefault("brief_at", os.environ.get("ULTRON_BRIEF_TIME", ""))
     values.setdefault("brief_revision", "0")
     if not re.fullmatch(r"(?:0[0-9]|1[01]):[0-5][0-9]", values["brief_at"]):
         values["brief_at"] = ""
@@ -232,7 +232,8 @@ def _notice_request(match: re.Match[str]) -> str | dict[str, Any]:
             return help_text
         question = (
             f"Set the daily morning brief notice for {at} local time? "
-            "I will only announce that the brief is ready."
+            "I will only announce that the brief is ready, before noon "
+            "and after recent input on an unlocked desktop."
         )
     else:
         return help_text

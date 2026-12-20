@@ -147,7 +147,15 @@ def test_morning_notice_is_generic_once_per_day_and_can_be_withdrawn(say, monkey
     from collections import deque
     from datetime import datetime
 
-    from ultron.server import social_drafts
+    from ultron.server import app_tracker, social_drafts
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls):
+            return morning
+
+    monkeypatch.setattr(assistant_tools, "datetime", Clock)
+    monkeypatch.setattr(app_tracker, "desktop_active", lambda: True)
 
     monkeypatch.setattr(assistant_tools, "_EVENTS", deque(maxlen=50))
     monkeypatch.setattr(social_drafts, "take_reviews", lambda: [])
@@ -531,3 +539,86 @@ def test_project_updates_require_project_permission(say, monkeypatch):
     )
     for command in ("morning brief", "read project updates before project two"):
         assert say(command)[0] == voice_modes.DENIED
+
+
+def test_no_implicit_morning_notice(say, monkeypatch):
+    monkeypatch.delenv("ULTRON_BRIEF_TIME", raising=False)
+    assert "off" in say("what time is my morning brief")[0]
+    prompt, pending = say("set morning brief to seven AM")
+    assert pending and "recent input" in prompt and "noon" in prompt
+    say("cancel")
+    assert "off" in say("what time is my morning brief")[0]
+
+
+@pytest.fixture
+def morning(say, monkeypatch):
+    from collections import deque
+    from datetime import datetime
+
+    from ultron.server import app_tracker, social_drafts
+
+    class Clock(datetime):
+        current = datetime(2028, 6, 3, 9, 0)
+
+        @classmethod
+        def now(cls):
+            return cls.current
+
+    monkeypatch.setenv("ULTRON_BRIEF_TIME", "08:00")
+    monkeypatch.setattr(assistant_tools, "datetime", Clock)
+    monkeypatch.setattr(assistant_tools, "_EVENTS", deque(maxlen=50))
+    monkeypatch.setattr(social_drafts, "take_reviews", lambda: [])
+    monkeypatch.setattr(app_tracker, "desktop_active", lambda: False)
+    assistant_tools._queue_brief(Clock.now())
+    return Clock
+
+
+def test_brief_waits_without_blocking_other_events_and_survives_restart(
+    morning, monkeypatch
+):
+    from ultron.server import app_tracker
+
+    assistant_tools.push_event("other", "unrelated")
+    assert [e["kind"] for e in assistant_tools.pop_events()] == ["other"]
+    assert not assistant_tools.pop_events()
+    assistant_tools._EVENTS.clear()
+    assistant_tools._queue_brief(morning.now())
+    assert len(assistant_tools._EVENTS) == 1
+    monkeypatch.setattr(app_tracker, "desktop_active", lambda: True)
+    (notice,) = assistant_tools.pop_events()
+    assert notice["kind"] == "brief"
+    assistant_tools._queue_brief(morning.now())
+    assert not assistant_tools.pop_events()
+
+
+@pytest.mark.parametrize("change", [{"hour": 12}, {"day": 4}, {"hour": 7}])
+def test_deferred_brief_expires_or_rechecks_clock(morning, monkeypatch, change):
+    from ultron.server import app_tracker
+
+    morning.current = morning.now().replace(**change)
+    monkeypatch.setattr(app_tracker, "desktop_active", lambda: True)
+    assert not assistant_tools.pop_events()
+    assert not assistant_tools._EVENTS
+
+
+def test_schedule_change_withdraws_deferred_notice(morning, say, monkeypatch):
+    from ultron.server import app_tracker
+
+    assert not assistant_tools.pop_events()
+    assert say("disable morning brief")[1]
+    say("yes")
+    monkeypatch.setattr(app_tracker, "desktop_active", lambda: True)
+    assistant_tools._queue_brief(morning.now())
+    assert not assistant_tools.pop_events()
+
+
+def test_lock_during_brief_claim_defers_until_next_scheduler_tick(morning, monkeypatch):
+    from ultron.server import app_tracker
+
+    checks = iter([True, False])
+    monkeypatch.setattr(app_tracker, "desktop_active", lambda: next(checks))
+    assert not assistant_tools.pop_events()
+    monkeypatch.setattr(app_tracker, "desktop_active", lambda: True)
+    assistant_tools._queue_brief(morning.now())
+    (notice,) = assistant_tools.pop_events()
+    assert notice["kind"] == "brief"
