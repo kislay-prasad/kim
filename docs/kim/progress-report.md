@@ -1,19 +1,19 @@
-# KIM progress report · 19 December 2026
+# KIM progress report · 20 December 2026
 
-**No feature has evidence of full engineering completion. No feature has recorded acceptance on the target laptop.** KIM can already handle parts of many spoken requests. For example, it can preview a backup restore and check for a changed destination. It cannot yet take one voice query and find a matching file, email and message across authorized sources.
+**No feature has evidence of full engineering completion. No feature has recorded acceptance on the target laptop.** KIM can already handle parts of many spoken requests. For example, it can preview a backup restore and check for a changed destination. It can also search local files, exported email subjects and message transcripts in one approved request.
 
 | Engineering status | Areas | Decision rule |
 |---|---:|---|
 | Complete | 0 | The integrated workflow meets the full product scope, including permissions, failure handling and representative verification. |
-| Partial | 38 | A useful subset runs. The [register](feature-register.md) identifies the missing steps for each area. |
-| Missing | 3 | F16, F42 and F43 lack the defining operation. Separate search tools, local previews and denial tests earn no credit for that operation. |
+| Partial | 39 | A useful subset runs. The [register](feature-register.md) identifies the missing steps for each area. |
+| Missing | 2 | F42 and F43 lack the defining operation. Local previews and denial tests earn no credit for that operation. |
 | Blocked | 2 | F28 requires a consent policy. F33 requires an approved image generation path. Adjacent work is documented separately. |
 
 Physical acceptance is a separate measure. **0 verified, 43 unverified** means the audit found no qualifying device records. It does not imply 43 failed tests. Engineering classifications would remain unchanged if a basic device demonstration passed tomorrow.
 
 ## Scope and traceability
 
-I compared the supplied product register with [the merge of #126](https://github.com/kislay-prasad/kim/commit/fdc211c7adae8280df4e375af5d8f2b1c978f075) on `kim/desktop-local-policy`. This is the integrated development branch. [Main at audit time](https://github.com/kislay-prasad/kim/commit/44fb4f31f37fa3a54d7cb042fb1ebc2a2e6d07f0) is a separate snapshot. The original register's SHA-256 is `fcda3eb611690369423ea2ba98b9a98c6840f79deee8c749503e09b8352d3070`.
+I compared the supplied product register with [the merge of #135](https://github.com/kislay-prasad/kim/commit/75ff93d3246f745c943ebd49e499dd04f8310b52) on `kim/desktop-local-policy`. This is the integrated development branch. [Main at audit time](https://github.com/kislay-prasad/kim/commit/44fb4f31f37fa3a54d7cb042fb1ebc2a2e6d07f0) is a separate snapshot. The original register's SHA-256 is `fcda3eb611690369423ea2ba98b9a98c6840f79deee8c749503e09b8352d3070`.
 
 Each ID links to its evidence, gap, next engineering step and original acceptance target. The audit follows the KIM user path. Inherited OpenUltron utilities, test doubles and proposed changes alone cannot establish a working integration. PR references are selected history. Source links establish what was present at audit time.
 
@@ -34,7 +34,7 @@ Each ID links to its evidence, gap, next engineering step and original acceptanc
 | [F13](feature-register.md#f13) | Network diagnostics | High Priority | Partial | Unverified |
 | [F14](feature-register.md#f14) | Backup manager | Advanced | Partial | Unverified |
 | [F15](feature-register.md#f15) | Long-term personal memory | Core | Partial | Unverified |
-| [F16](feature-register.md#f16) | Universal Search | High Priority | Missing | Unverified |
+| [F16](feature-register.md#f16) | Universal Search | High Priority | Partial | Unverified |
 | [F17](feature-register.md#f17) | Activity Recall | High Priority | Partial | Unverified |
 | [F18](feature-register.md#f18) | Document comparison | High Priority | Partial | Unverified |
 | [F19](feature-register.md#f19) | Project Intelligence Dashboard | High Priority | Partial | Unverified |
@@ -63,28 +63,37 @@ Each ID links to its evidence, gap, next engineering step and original acceptanc
 | [F42](feature-register.md#f42) | Cross-Device Continuity | Future | Missing | Unverified |
 | [F43](feature-register.md#f43) | Remote Companion | Future | Missing | Unverified |
 
+## Changes since the first audit
+
+- **F16 moved from missing to partial.** [Local export search](local-search.md) can locate all three types of result in one approved query. The integration still lacks a persistent index and live connectors. [#134](https://github.com/kislay-prasad/kim/pull/134) closed when its base branch was removed. Its [replacement #136](https://github.com/kislay-prasad/kim/pull/136) is outside this snapshot. Activity search receives no credit here.
+- **F17 gained deletion controls.** Pause tracking and say “clear my activity history.” Only “confirm” deletes the reviewed app totals. This leaves other stored information intact.
+- **F21, F24 and F31 gained follow-up commands.** Users can hear later goals and reminders and request a one-time copy of a goal step. Copied reminders survive subsequent edits to the goal. Scheduled, presence-aware speech remains open.
+- **F01, F03, F06 and F41 gained local model checks.** The startup and model metadata fixes are present. Their test coverage does not establish full runtime isolation.
+
 ## What the tests establish
 
 | Evidence | Observed result | Boundary |
 |---|---|---|
-| Fresh Linux Python 3.12 run | 1,885 passed, 117 skipped, 928 warnings, zero failures or errors | Selected server, security and KIM deployment tests including temporary files and databases. Device, model and transport fixtures simulate many dependencies. |
+| Fresh Linux Python 3.12 run | 1,961 passed, 117 skipped, 928 warnings, zero failures or errors | Selected server, security, local startup and KIM deployment tests including temporary files and databases. Device, model and transport fixtures simulate many dependencies. |
 | Fresh frontend run on Node 24.22.3 | 163 passed, zero skipped | Includes synthetic avatar audio and shortcut registration. No physical microphone or WebView session. |
-| [Integrated CI](https://github.com/kislay-prasad/kim/actions/runs/50526231888) | All 13 jobs succeeded, including lint, Rust and security | Results are for the pinned source snapshot. |
-| Hosted Linux [3.11](https://github.com/kislay-prasad/kim/actions/runs/50526231888/job/155902388426) and [3.12](https://github.com/kislay-prasad/kim/actions/runs/50526231888/job/155902388048) | Each reported 10,758 passed, 85 skipped | Suites overlap across versions and with the local run. |
-| Hosted Windows [3.12](https://github.com/kislay-prasad/kim/actions/runs/50526231888/job/155902388311) and [3.13](https://github.com/kislay-prasad/kim/actions/runs/50526231888/job/155902388345) | Primary suite on each reported 604 passed, 1 skipped | Additional subsets overlap. Hosted runners cannot establish target hardware behavior. |
-| [Full Semgrep](https://github.com/kislay-prasad/kim/actions/runs/50526231888/job/155902388402), [differential](https://github.com/kislay-prasad/kim/actions/runs/50526231888/job/155902388357) and [blocking control](https://github.com/kislay-prasad/kim/actions/runs/50526231888/job/155902388305) | Full scan covered 996 files with zero findings. Differential selected zero files. The control detected the expected blocking evaluation fixture. | The differential result provides no additional coverage. Rule results cannot establish provider isolation or authorization correctness. |
-| [Windows x64 package probe](https://github.com/kislay-prasad/kim/actions/runs/50522587729/job/155891032233) and [download check](https://github.com/kislay-prasad/kim/actions/runs/50522587729/job/155897320022) | 14,610 extracted files, AMD64 launcher and interpreter, simulated approval and persisted memory, backup and restore across process restart. Linux verified both downloaded checksums. | [PR #126 head](https://github.com/kislay-prasad/kim/commit/12940901619a949533c58e077ca757f00b4b3450) and the audit commit share tree `ea1af3d3f7b3db1a7261129a4cccb3be316bf725`. This does not establish installer execution, signing, ARM64 operation or physical device acceptance. |
+| [Integrated CI](https://github.com/kislay-prasad/kim/actions/runs/50587379007) | All 13 jobs succeeded, including lint, Rust and security | Results are for the pinned source snapshot. |
+| Hosted Linux [3.11](https://github.com/kislay-prasad/kim/actions/runs/50587379007/job/156093611955) and [3.12](https://github.com/kislay-prasad/kim/actions/runs/50587379007/job/156093611936) | Each reported 10,834 passed, 85 skipped | Suites overlap across versions and with the local run. |
+| Hosted Windows [3.12](https://github.com/kislay-prasad/kim/actions/runs/50587379007/job/156093611665) and [3.13](https://github.com/kislay-prasad/kim/actions/runs/50587379007/job/156093611965) | Primary suite on each reported 668 passed, 1 skipped | Additional subsets overlap. Hosted runners cannot establish target hardware behavior. |
+| [Full Semgrep](https://github.com/kislay-prasad/kim/actions/runs/50587379007/job/156093611923), [differential](https://github.com/kislay-prasad/kim/actions/runs/50587379007/job/156093611997) and [blocking control](https://github.com/kislay-prasad/kim/actions/runs/50587379007/job/156093612150) | Full scan covered 997 files with zero findings. Differential scanned two files with zero findings. The control detected the expected blocking evaluation fixture. | Rule results cannot establish provider isolation or authorization correctness. |
+| [Windows x64 package probe](https://github.com/kislay-prasad/kim/actions/runs/50522587729/job/155891032233) and [download check](https://github.com/kislay-prasad/kim/actions/runs/50522587729/job/155897320022) | 14,610 extracted files, AMD64 launcher and interpreter, simulated approval and persisted memory, backup and restore across process restart. Linux verified both downloaded checksums. | [PR #126 head](https://github.com/kislay-prasad/kim/commit/12940901619a949533c58e077ca757f00b4b3450) and the earlier #126 merge share tree `ea1af3d3f7b3db1a7261129a4cccb3be316bf725`. This does not establish installer execution, signing, ARM64 operation or physical device acceptance. |
+
+The [#130 ARM64 test build](https://github.com/kislay-prasad/kim/actions/runs/50552554488/job/155984687852) verified the desktop, Ollama and llama-server binary architectures and uploaded an unsigned installer. Both package checks predate the audited commit. Neither establishes a clean install on the target laptop.
 
 Reproduce the local suites from the pinned checkout with Python and frontend dependencies installed. The register's Python results come from matching the named cases in JUnit, including parameter variants. The frontend examples use the JSON results. Do not sum per-feature counts because several tests support multiple areas.
 
 ```bash
-PYTHONPATH="$PWD/src" PYTHONDONTWRITEBYTECODE=1 python -m pytest tests/server tests/security tests/deployment/test_kim* -m 'not live and not cloud and not hub' -q --tb=short --junitxml=../audit43.xml
+PYTHONPATH="$PWD/src" PYTHONDONTWRITEBYTECODE=1 python -m pytest tests/server tests/security tests/deployment/test_kim* tests/cli/test_serve_local_selection.py -m 'not live and not cloud and not hub' -q --tb=short --junitxml=../audit43.xml
 (cd frontend && npm test -- --reporter=json --outputFile=../../audit-frontend.json)
 ```
 
 ## Recommended order of work
 
-1. **Block release until local provider isolation is demonstrated.** The [desktop configuration](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/frontend/src-tauri/src/lib.rs#L720) restricts the selection to Ollama. The [server startup path](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/cli/serve.py#L284-L349) can initialize a cloud engine from ambient credentials and combine discovered engines. In that case [voice model selection](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/ultron_brain.py#L475-L481) can lose the chosen Ollama model. This is a static finding. No external transmission was observed. Test explicit local startup with dummy environment keys, multiple detected engines, unavailable Ollama and network monitoring. Require the chosen model or a clear local error. Permit Gemini direct only by explicit choice. Claude Desktop remains a launchable application.
+1. **Verify local provider isolation on Windows.** [Startup](https://github.com/kislay-prasad/kim/blob/75ff93d3246f745c943ebd49e499dd04f8310b52/src/ultron/cli/serve.py#L268-L365) now pins configured or explicit Ollama, skips ambient cloud initialization and checks installed models. [Local chat and vision](https://github.com/kislay-prasad/kim/blob/75ff93d3246f745c943ebd49e499dd04f8310b52/src/ultron/server/voice_ollama.py#L110) reject ambiguous remote metadata. Run the packaged desktop with dummy keys, proxy settings, an unavailable model and network monitoring. Verify every entry point uses only the chosen local model or fails clearly. Allow Gemini direct only by explicit choice. Claude Desktop remains a launchable application.
 2. **Prove one control path.** Trace tray, command centre, shortcuts, legacy tools and roles through one orchestrator, permission system and memory. Require approval by default for every consequential action. Test cancellation, stale targets, account changes, revocation and restart across surfaces. Prioritize F03, F15, F38, F39 and F41.
 3. **Prove the independent Windows installation and daily voice loop.** Install on a clean Windows 11 account without developer tools. Test offline launch, wake, microphone changes, interruption, speech output, reboot, recovery and uninstall. Exercise F08, F09, F14, F21, F24 and F31 against real files, windows and reminders.
 4. **Resolve product decisions before enabling sensitive integrations.** F27 and F28 need participant consent and withdrawal rules. F32 references a section 7b absent from the supplied architecture review, which goes from section 7 to 8. Recover the test-contact criteria before sign-off. F33 needs a licensed, approved model path within the existing provider policy. F40 needs publisher trust governance. Keep F42 and F43 disabled until pairing, revocation and reduced privileges pass review.
