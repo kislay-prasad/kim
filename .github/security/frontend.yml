@@ -1,0 +1,6 @@
+rules:
+  - id: kim-frontend-eval
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: Never evaluate strings as code in the KIM frontend.
+    pattern: eval(...)
