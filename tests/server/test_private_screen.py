@@ -558,3 +558,65 @@ def test_damaged_approval_cannot_expand_capture(screen, monkeypatch, command, ke
     assert "scope unavailable" in say("yes")[0]
     factory.assert_not_called()
     desktop.assert_not_called()
+
+
+@pytest.mark.parametrize("stage", ["preview", "approval", "model", "capture", "answer"])
+def test_desktop_revocation_stops_screen_read(screen, monkeypatch, stage):
+    say, image, factory, post = screen
+
+    def revoke():
+        monkeypatch.setenv("ULTRON_DISABLE_DESKTOP_CONTROL", " YES ")
+
+    if stage == "preview":
+        revoke()
+        assert not say("read my screen")[1]
+        factory.assert_not_called()
+        image.assert_not_called()
+        return
+    assert say("read my screen")[1]
+    if stage == "approval":
+        revoke()
+
+    def model(url, **kwargs):
+        reply = MagicMock()
+        if url.endswith("/show"):
+            if stage == "model":
+                revoke()
+            reply.json.return_value = {"capabilities": ["vision"]}
+        else:
+            if stage == "answer":
+                revoke()
+            reply.json.return_value = {"message": {"content": "private answer"}}
+        return reply
+
+    post.side_effect = model
+    if stage == "capture":
+        image.side_effect = lambda: revoke() or "private image"
+    answer, pending = say("yes")
+    assert not pending and "private" not in answer
+    assert "screen" not in ultron_brain._DRAFTS
+    assert image.call_count == int(stage in {"capture", "answer"})
+    assert (
+        post.call_count == {"approval": 0, "model": 1, "capture": 1, "answer": 2}[stage]
+    )
+
+
+def test_window_result_discarded_if_user_switches_during_inference(screen, monkeypatch):
+    say, _, _, post = screen
+    active = MagicMock(return_value=(1, 2))
+    monkeypatch.setattr(private_screen.voice_highlight, "_active", active)
+    monkeypatch.setattr(private_screen, "_window_image", lambda *_: "window")
+    assert say("describe this window")[1]
+
+    def model(url, **kwargs):
+        reply = MagicMock()
+        if url.endswith("/show"):
+            reply.json.return_value = {"capabilities": ["vision"]}
+        else:
+            active.return_value = (2, 3)
+            reply.json.return_value = {"message": {"content": "private answer"}}
+        return reply
+
+    post.side_effect = model
+    assert "Window changed" in say("yes")[0]
+    assert post.call_count == 2

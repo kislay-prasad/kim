@@ -12,7 +12,7 @@ from typing import Any
 import httpx
 
 from ultron.server import voice_highlight, voice_ollama
-from ultron.server.ultron_safety import redact
+from ultron.server.ultron_safety import desktop_control_disabled, redact
 from ultron.server.voice_diagnostics import local_endpoint
 
 LOCAL_URL = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
@@ -55,6 +55,8 @@ def mode(text: str) -> str | None:
 
 
 def preview(text: str) -> str | dict[str, Any]:
+    if desktop_control_disabled():
+        return "Windows desktop access is disabled."
     task = mode(text)
     if not task:
         return "Only capture the screen on a direct request."
@@ -107,7 +109,12 @@ def _window_image(
 ) -> str:
     from PIL import ImageGrab
 
-    if not window[0] or voice_highlight._active() != window or stop.is_set():
+    if (
+        not window[0]
+        or voice_highlight._active() != window
+        or stop.is_set()
+        or desktop_control_disabled()
+    ):
         raise OSError
     # Never fall back to a desktop grab if window capture is unavailable.
     with ImageGrab.grab(window=window[0]) as img:
@@ -139,7 +146,11 @@ def _encode(img: Any) -> str:
 
 def execute(args: dict[str, Any]) -> str:
     stop = args.get("stop")
-    if not isinstance(stop, threading.Event) or stop.is_set():
+    if (
+        not isinstance(stop, threading.Event)
+        or stop.is_set()
+        or desktop_control_disabled()
+    ):
         return "No active approval. No screen was captured."
     if (
         not local_endpoint(LOCAL_URL)
@@ -170,7 +181,7 @@ def execute(args: dict[str, Any]) -> str:
             info.raise_for_status()
             if not voice_ollama.supports_local(info.json(), "vision"):
                 return "I couldn't verify a local vision model. No screen was captured."
-            if stop.is_set():
+            if stop.is_set() or desktop_control_disabled():
                 return "Stopped before capture."
             target = {
                 "screen": "visible screen",
@@ -187,8 +198,10 @@ def execute(args: dict[str, Any]) -> str:
                     prompt += " Preserve line breaks and group related labels together."
             else:
                 image = _image()
-            if stop.is_set():
+            if stop.is_set() or desktop_control_disabled():
                 return "Stopped before sending the image to local Ollama."
+            if scope != "screen" and voice_highlight._active() != args["window"]:
+                return "Window changed. Ask again."
             result = client.post(
                 f"{LOCAL_URL}/api/chat",
                 timeout=90,
@@ -211,6 +224,10 @@ def execute(args: dict[str, Any]) -> str:
                 },
             )
             result.raise_for_status()
+            if stop.is_set() or desktop_control_disabled():
+                return "Screen reading stopped."
+            if scope != "screen" and voice_highlight._active() != args["window"]:
+                return "Window changed. Ask again."
             answer = result.json()["message"]["content"]
             if isinstance(answer, str) and answer.strip():
                 return redact(answer.strip()).replace("\x1e", " ")[:3000]
@@ -218,6 +235,14 @@ def execute(args: dict[str, Any]) -> str:
         return f"{exc} No screen was captured."
     except voice_ollama.ModelBusy:
         return "The local model is busy. No screen was captured. Ask again later."
-    except (ImportError, OSError, httpx.HTTPError, ValueError, TypeError, KeyError):
+    except (
+        AttributeError,
+        ImportError,
+        OSError,
+        httpx.HTTPError,
+        ValueError,
+        TypeError,
+        KeyError,
+    ):
         pass
     return "I couldn't read the screen locally. Check the screen and vision model."
