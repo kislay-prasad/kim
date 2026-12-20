@@ -675,6 +675,12 @@ def _approved(
                         return "Workflow or permissions changed. Review again."
                 args = draft["args"]
                 if (
+                    draft["action"] == "set_reminder"
+                    and "goal" in args
+                    and not voice_modes.allows(conv, "local_goals")
+                ):
+                    return voice_modes.DENIED
+                if (
                     draft["action"] == "local_files"
                     and ("audio" in args or "video" in args or "wallpaper" in args)
                 ) or draft["action"] in {
@@ -974,6 +980,10 @@ def _personal_command(conv: str, text: str) -> str | None:
         name = "reset_voice"
     elif voice_projects.matches(text):
         name = "local_projects"
+    elif reminder_schedule.goal_requested(text):
+        if not voice_modes.allows(conv, "set_reminder"):
+            return voice_modes.DENIED
+        name = "local_goals"
     elif goal_briefing.focus_request(text):
         if not voice_modes.allows(conv, "recall"):
             return voice_modes.DENIED
@@ -1020,6 +1030,7 @@ def _personal_command(conv: str, text: str) -> str | None:
         return (
             "Try: What time is it? Check my laptop health. Remember that I prefer tea. "
             "Remind me in ten minutes to stretch. List my reminders. Add a goal to learn Spanish. Read my morning brief. "
+            "Remind me about the next step for goal one tomorrow at nine AM. "
             "I ask before saving a memory or reminder. Say switch to secretary, developer, researcher or companion mode."
         )
     else:

@@ -581,3 +581,105 @@ def test_ambiguous_appointment_commands_are_refused(say):
             in say("find free times tomorrow for twenty minutes between " + window)[0]
         )
     assert "No appointments" in say("show calendar tomorrow")[0]
+
+
+_GOAL_COMMAND = "Remind me about the next step for goal one tomorrow at nine AM"
+
+
+def _save_step(say):
+    for command in ("add goal learn music", "set goal one next step to practice piano"):
+        assert say(command)[1]
+        say("yes")
+
+
+def test_goal_reminder_requires_approval_and_delivers_reviewed_copy_once(say):
+    _save_step(say)
+    prompt, pending = say("Hey Kim, " + _GOAL_COMMAND + ".")
+    assert pending
+    assert all(s in prompt for s in ("Goal 1", "practice piano", "09:00", "copy"))
+    say("cancel")
+    assert "no upcoming" in say("list reminders")[0]
+    assert say(_GOAL_COMMAND)[1]
+    with ultron_safety.db() as con:
+        assert not con.execute("SELECT * FROM reminders").fetchall()
+    assert "Reminder set" in say("yes")[0]
+    assert say("set goal one next step to learn scales")[1]
+    say("yes")
+    with ultron_safety.db() as con:
+        due, task = con.execute("SELECT due,text FROM reminders").fetchone()
+    assert task == "Goal 1, practice piano"
+    assert datetime.fromtimestamp(due).hour == 9
+    later = datetime.fromtimestamp(due) + timedelta(minutes=1)
+    reminder_schedule.collect_due(later)
+    reminder_schedule.collect_due(later)
+    assert [n["text"] for n in reminder_schedule.take_notices()] == [
+        "Reminder: Goal 1, practice piano"
+    ]
+    assert "practice piano" not in str(ultron_safety.recent_actions())
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "UPDATE goals SET revision=revision+1",
+        "UPDATE goals SET next_step='changed'",
+        "UPDATE goals SET progress=100",
+        "DELETE FROM goals",
+    ],
+)
+def test_changed_goal_cannot_create_a_reminder(say, change):
+    _save_step(say)
+    assert say(_GOAL_COMMAND)[1]
+    with ultron_safety.db() as con:
+        con.execute(change)
+    assert "changed" in say("yes")[0]
+    assert "no upcoming" in say("list reminders")[0]
+
+
+@pytest.mark.parametrize("number", ["one or two", "zero", "two", "one"])
+def test_goal_reminder_needs_one_active_goal_with_step(say, number):
+    assert say("add goal learn music")[1]
+    say("yes")
+    result, pending = say(_GOAL_COMMAND.replace("one", number))
+    assert not pending and "goal" in result.lower()
+    assert "learn music" not in result
+    assert "no upcoming" in say("list reminders")[0]
+
+
+def test_goal_reminder_checks_permissions_and_excludes_secrets(say, monkeypatch):
+    from ultron.server import voice_modes
+
+    _save_step(say)
+    for denied in ("local_goals", "set_reminder"):
+        monkeypatch.setattr(voice_modes, "allows", lambda session, name: name != denied)
+        assert say(_GOAL_COMMAND) == (voice_modes.DENIED, False)
+    monkeypatch.setattr(voice_modes, "allows", lambda *_: True)
+    with ultron_safety.db() as con:
+        con.execute("UPDATE goals SET next_step='password is secret12345'")
+    reply, pending = say(_GOAL_COMMAND)
+    assert not pending and "secret12345" not in reply
+
+
+@pytest.mark.parametrize("denied", ["local_goals", "set_reminder"])
+def test_goal_reminder_checks_permissions_again_at_confirmation(
+    say, monkeypatch, denied
+):
+    from ultron.server import voice_modes
+
+    _save_step(say)
+    assert say(_GOAL_COMMAND)[1]
+    monkeypatch.setattr(voice_modes, "allows", lambda session, name: name != denied)
+    assert say("yes") == (voice_modes.DENIED, False)
+    assert "no upcoming" in say("list reminders")[0]
+
+
+def test_goal_reminder_cancellation_and_invalid_time(say):
+    _save_step(say)
+    reply, pending = say(_GOAL_COMMAND.replace("nine AM", "25:00"))
+    assert not pending and "practice piano" not in reply
+    assert say(_GOAL_COMMAND.replace("one", "number 1"))[1]
+    assert "Reminder set" in say("yes")[0]
+    assert "practice piano" in say("cancel reminder one")[0]
+    assert "cancelled" in say("confirm")[0]
+    reminder_schedule.collect_due(datetime.now() + timedelta(days=2))
+    assert not reminder_schedule.take_notices()

@@ -405,6 +405,8 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
     if name == "local_goals":
         from ultron.server.goal_briefing import prepare
 
+        if reminder_schedule.goal_requested(said):
+            return reminder_schedule.goal_preview(said)
         return prepare(said)
 
     if name == "remember":
@@ -687,6 +689,12 @@ def execute(action: str, args: dict[str, Any]) -> str:
             return "That time has passed. Please choose a new time."
         text = args["text"]
         with _lock, db() as con:
+            if "goal" in args:
+                number, revision = args["goal"]
+                con.execute("BEGIN IMMEDIATE")
+                current = reminder_schedule.goal_step(con, number)
+                if current != (revision, text):
+                    return "That goal changed. Review the reminder again."
             row = con.execute(
                 "INSERT INTO reminders (due, text) VALUES (?,?)",
                 (when.timestamp(), text),
