@@ -11,6 +11,9 @@ describe('voice command guide', () => {
     expect(find('MEMORY 1 come')).toContain('Where did memory one come from?');
     expect(find('25 minutes post')).toContain('Schedule post one for review in twenty-five minutes');
     expect(find('8:05 goals')).toContain('Remind me tomorrow at eight oh five AM to review my goals');
+    expect(find('reschedule appointment 1')).toContain(
+      'Reschedule appointment one to tomorrow at ten fifteen AM',
+    );
     expect(find('post 2')).not.toContain('Schedule post one for review in twenty-five minutes');
     expect(find('   ')).toEqual(find(''));
     expect(find('missing-example')).toEqual([]);
@@ -25,6 +28,7 @@ describe('voice command guide', () => {
     const html = renderToStaticMarkup(<VoiceGuide close={vi.fn()} prepare={prepare} hasDraft />);
     expect(html).toContain('List my scheduled posts');
     expect(html).toContain('Cancel appointment number one');
+    expect(html).toContain('Reschedule appointment one to tomorrow at ten fifteen AM');
     expect(html).toContain('Remind me tomorrow at eight oh five AM to review my goals');
     expect(html).toContain('Clear it before selecting an example');
     expect(html.match(/disabled=""/g)).toHaveLength(
