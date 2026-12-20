@@ -1,8 +1,13 @@
 [
   {
     "title": "Plan your day",
-    "hint": "Use the number KIM gives you for each goal or project. Handoff previews stay on this PC.",
-    "examples": ["Give me my morning briefing", "List my active goals", "Read active goals after goal three", "What did I miss?", "List my reminders", "Remind me every weekday at 9 AM to review plans", "Add a goal to learn Spanish", "Set goal 1 next step to read a novel", "What should I work on next?", "Create project Atlas", "Set project 1 task to finish design", "List projects", "Preview handoff for project 1", "What time is my morning briefing?", "Set my morning brief to 7:30 AM", "Turn off my morning brief", "Remind me tomorrow at eight oh five AM to review my goals", "Cancel reminder number one", "Set goal one progress to fifty percent"]
+    "hint": "Use the numbers KIM gives you. A goal reminder copies the current step once. Handoff previews stay on this PC.",
+    "examples": ["Give me my morning briefing", "List my active goals", "Read active goals after goal three", "What did I miss?", "List my reminders", "List reminders after reminder four", "Remind me about the next step for goal one tomorrow at nine AM", "Remind me every weekday at 9 AM to review plans", "Add a goal to learn Spanish", "Set goal 1 next step to read a novel", "What should I work on next?", "Create project Atlas", "Set project 1 task to finish design", "List projects", "Preview handoff for project 1", "What time is my morning briefing?", "Set my morning brief to 7:30 AM", "Turn off my morning brief", "Remind me tomorrow at eight oh five AM to review my goals", "Cancel reminder number one", "Set goal one progress to fifty percent"]
+  },
+  {
+    "title": "Spoken help",
+    "hint": "Hear examples without running them. Switch to standard mode for all topics.",
+    "examples": ["Voice commands for goals", "Voice commands for reminders", "Voice commands for projects", "Voice commands for calendar", "Voice commands for search", "Voice commands for activity", "Voice commands for memory", "Voice commands for files"]
   },
   {
     "title": "Memory and preferences",
@@ -38,6 +43,11 @@
     "title": "Local research brief",
     "hint": "One text or Markdown source up to 6000 characters. Check the selected lines before relying on the draft. Requires local Ollama.",
     "examples": ["Find txt files in Documents", "Make a local research brief from file one"]
+  },
+  {
+    "title": "Local search",
+    "hint": "Put exports in Files, Mail or Messages under Documents/KIM Search. Review sources before confirming. Activity uses saved app totals. Each search clears previous file numbers.",
+    "examples": ["Search local files, mail and messages for Atlas", "Search local files and activity for Excel"]
   },
   {
     "title": "Windows files",
