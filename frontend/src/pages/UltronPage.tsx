@@ -730,28 +730,33 @@ export function UltronPage() {
         micAnalyserRef.current = mic;
         vadRef.current.floor = 0.01;
         if (phaseRef.current === 'idle') resume();
+      }, () => {
+        if (micRequest.current !== controller) return;
+        shutdown();
+        orbBeat('errorAt');
+        say({ role: 'system', text: 'Microphone disconnected or changed. Check your input and start listening again.' });
       });
     } catch (e) {
       if (controller.signal.aborted) return;
-      stopMic();
+      shutdown();
       orbBeat('errorAt');
       say({ role: 'system', text: `Microphone unavailable: ${(e as Error).message}` });
     } finally {
       if (micRequest.current === controller) setRequestingMic(false);
     }
-  }, [orbBeat, resume, say, stopMic]);
+  }, [orbBeat, resume, say, shutdown]);
 
   /** Core / Space: start listening, stop listening, or interrupt a reply. */
   const onCore = useCallback(() => {
     const p = phaseRef.current;
-    if (micRequest.current && !streamRef.current) return stopMic();
+    if (micRequest.current && !streamRef.current) return shutdown();
     if (p === 'thinking' || p === 'speaking') {
       stopSession();
       interrupt();
       resume();
-    } else if (micRequest.current) { stopSession(); stopMic(); }
+    } else if (micRequest.current) shutdown();
     else void startMic();
-  }, [interrupt, resume, startMic, stopMic, stopSession]);
+  }, [interrupt, resume, shutdown, startMic, stopSession]);
 
   const sendTyped = (e: React.FormEvent) => {
     e.preventDefault();
@@ -794,11 +799,8 @@ export function UltronPage() {
   useEffect(() => () => shutdown(), [shutdown]);
   // The setup's sentences start with "Ultron": don't answer them.
   useEffect(() => {
-    if (tour !== null) {
-      interrupt();
-      stopMic();
-    }
-  }, [tour, interrupt, stopMic]);
+    if (tour !== null) shutdown();
+  }, [tour, shutdown]);
 
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 1000);
