@@ -3,7 +3,7 @@
 import sys
 from contextlib import nullcontext
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 import pytest
 
@@ -59,7 +59,7 @@ def test_failure_does_not_repeat_text_or_log_it_and_next_turn_recovers(speaker, 
     mouth, factory, voice, notify = speaker
     voice.WaitUntilDone.side_effect = OSError("private transcript")
     mouth._deliver("private transcript", 0)
-    voice.Speak.assert_called_once_with("private transcript", 17)
+    assert voice.Speak.call_args_list == [call("private transcript", 17), call("", 3)]
     assert mouth._sapi is None
     assert "private" not in caplog.text
     notify.assert_called_once_with()
@@ -69,7 +69,11 @@ def test_failure_does_not_repeat_text_or_log_it_and_next_turn_recovers(speaker, 
     factory.side_effect = None
     voice.WaitUntilDone.side_effect = None
     mouth._deliver("new turn", 0)
-    assert voice.Speak.call_count == 2
+    assert voice.Speak.call_args_list == [
+        call("private transcript", 17),
+        call("", 3),
+        call("new turn", 17),
+    ]
     assert not mouth._failed
 
 
@@ -214,3 +218,61 @@ def test_output_loss_retires_every_turn_even_when_notice_is_suppressed(
     current = app.brain.conversation_id
     app.mouth._deliver("stale prompt", 0)
     assert app.brain.conversation_id == current
+
+
+@pytest.mark.parametrize("fault", ["stalled", "sleep", "rollback"])
+def test_expired_output_purges_preview_and_retires_approval(
+    speaker, monkeypatch, fault
+):
+    mouth, _, voice, notify = speaker
+    monkeypatch.setitem(sys.modules, "sounddevice", Mock())
+    brain = desktop.Brain(mouth)
+    brain.preview_id = "a" * 32
+    old = brain.conversation_id
+    mouth.retire_turn = lambda: (mouth.stop(), brain.cancel())
+    clock = SimpleNamespace(
+        monotonic=Mock(return_value=100), time=Mock(return_value=100)
+    )
+    monkeypatch.setattr(desktop, "time", clock)
+
+    def wait(timeout):
+        assert timeout == 100
+        if fault == "stalled":
+            clock.monotonic.return_value = 190
+            return False
+        clock.time.return_value = 200 if fault == "sleep" else 90
+        return True
+
+    voice.WaitUntilDone.side_effect = wait
+    mouth._deliver("Review transfer", mouth.gen)
+    assert voice.Speak.call_args_list == [call("Review transfer", 17), call("", 3)]
+    assert brain.preview_id is None and brain.conversation_id != old
+    notify.assert_called_once_with()
+    voice.WaitUntilDone.side_effect = None
+    mouth._deliver("New conversation", mouth.gen)
+    voice.Speak.assert_called_with("New conversation", 17)
+    assert not mouth._failed
+
+
+def test_tray_guard_survives_dequeue_and_releases_after_cancel(speaker, monkeypatch):
+    mouth, _, voice, _ = speaker
+    monkeypatch.setitem(sys.modules, "sounddevice", Mock())
+    monkeypatch.setattr(sys.modules["comtypes"], "CoInitialize", Mock(), raising=False)
+    mouth.say("Interrupted")
+    mouth.stop()
+    mouth.say("Current")
+
+    def take(*args, **kwargs):
+        if mouth.q.empty():
+            raise StopIteration
+        item = original_get(False)
+        assert mouth.speaking
+        return item
+
+    original_get = mouth.q.get
+    monkeypatch.setattr(mouth.q, "get", take)
+    assert mouth.speaking
+    with pytest.raises(StopIteration):
+        mouth._loop()
+    voice.Speak.assert_called_once_with("Current", 17)
+    assert not mouth.speaking and mouth.last_spoke > 0

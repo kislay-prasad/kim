@@ -309,7 +309,6 @@ class Mouth:
         self._failed = False
         self.q: queue.Queue[tuple[int, str]] = queue.Queue()
         self.gen = 0
-        self.busy = False
         self.last_spoke = 0.0
         self.said: collections.deque = collections.deque(maxlen=8)  # (time, sentence)
         self._sapi = None
@@ -341,7 +340,10 @@ class Mouth:
 
     @property
     def speaking(self) -> bool:
-        return self.busy or not self.q.empty()
+        # Queue.get removes an item before the worker can set a busy flag.
+        # Keep the microphone guarded through that gap and the final timestamp.
+        with self.q.mutex:
+            return self.q.unfinished_tasks > 0
 
     def _local(self, text: str, gen: int) -> None:
         import comtypes.client
@@ -357,14 +359,23 @@ class Mouth:
                 self._sapi = comtypes.client.CreateObject("SAPI.SpVoice")
         if gen != self.gen:
             return
+        completed = False
         try:
+            started = time.monotonic()
+            wall = time.time()
             self._sapi.Speak(text, 17)  # SVSFlagsAsync | SVSFIsNotXML
-            while gen == self.gen and not self._sapi.WaitUntilDone(100):
-                pass
+            while gen == self.gen:
+                done = self._sapi.WaitUntilDone(100)
+                elapsed = time.time() - wall
+                if not 0 <= elapsed < 90 or time.monotonic() - started >= 90:
+                    raise TimeoutError("Local speech expired")
+                if done:
+                    completed = True
+                    break
         finally:
             # The caller's purge can race submission or fail across COM
             # apartments. Purge on the owning thread before taking new work.
-            if gen != self.gen:
+            if not completed or gen != self.gen:
                 self._sapi.Speak("", 3)
 
     def _deliver(self, text: str, gen: int) -> None:
@@ -398,16 +409,17 @@ class Mouth:
         comtypes.CoInitialize()
         while True:
             gen, text = self.q.get()
-            if gen != self.gen:
-                continue
-            self.busy = True
-            self.said.append((time.time(), text))
             try:
-                if gen == self.gen:
-                    self._deliver(text, gen)
+                if gen != self.gen:
+                    continue
+                self.said.append((time.time(), text))
+                try:
+                    if gen == self.gen:
+                        self._deliver(text, gen)
+                finally:
+                    self.last_spoke = time.time()
             finally:
-                self.last_spoke = time.time()
-                self.busy = False
+                self.q.task_done()
 
 
 # -- brain --------------------------------------------------------------------------------
