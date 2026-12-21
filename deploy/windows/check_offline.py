@@ -37,7 +37,7 @@ async def check_webview(token: str) -> None:
         print("Offline WebView session check passed")
 
 
-def check(profile: Path, phase: str) -> None:
+def check(profile: Path, phase: str, runner: asyncio.Runner) -> None:
     if phase == "create":
         profile.mkdir()
     elif not (profile / "ultron.db").is_file():
@@ -58,7 +58,7 @@ def check(profile: Path, phase: str) -> None:
 
     if "KIM_DESKTOP_VOICE_TOKEN" in os.environ:
         raise SystemExit("Unexpected inherited WebView credential")
-    asyncio.run(check_webview(token))
+    runner.run(check_webview(token))
     if ultron_safety.DB_PATH != profile / "ultron.db":
         raise SystemExit("Probe profile was ignored")
 
@@ -133,4 +133,8 @@ if __name__ == "__main__":
     parser.add_argument("phase", choices=("create", "verify"))
     parser.add_argument("profile", type=Path)
     options = parser.parse_args()
-    check(options.profile.resolve(), options.phase)
+    # On Windows the event loop builds its wakeup pipe via socketpair over
+    # loopback. Initialize only stdlib infrastructure before the deny-all
+    # audit hook. All KIM imports and requests run under the same guard.
+    with asyncio.Runner() as runner:
+        check(options.profile.resolve(), options.phase, runner)

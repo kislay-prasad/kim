@@ -64,3 +64,31 @@ def test_packaged_probe_rejects_changed_backup(tmp_path):
     result = probe(profile, "verify")
     assert result.returncode != 0 and "Unexpected response" in result.stderr
     assert not (docs / "Notebook restored 1").exists()
+
+
+def test_probe_detects_even_caught_connection_attempt(tmp_path):
+    # Use the real audit event, without connecting or opening a socket.
+    program = """
+import asyncio, runpy, sys
+from pathlib import Path
+scope = runpy.run_path(sys.argv[1])
+check = scope['check']
+original = scope['check_webview']
+async def intercepted(token):
+    try:
+        sys.audit('socket.connect', None, ('127.0.0.1', 1))
+    except RuntimeError:
+        pass
+    await original(token)
+check.__globals__['check_webview'] = intercepted
+with asyncio.Runner() as runner:
+    check(Path(sys.argv[2]), 'create', runner)
+"""
+    result = subprocess.run(
+        [sys.executable, "-B", "-c", program, str(PROBE), str(tmp_path / "profile")],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode != 0
+    assert "Network attempted during offline probe" in result.stderr
