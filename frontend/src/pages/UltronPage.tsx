@@ -16,6 +16,7 @@ import { useNavigate } from 'react-router';
 import { FolderKanban, History, Mic, MicOff, Send, Settings2, Square, X } from 'lucide-react';
 import { authHeaders } from '../lib/api';
 import { voiceFetch, synthesizeSpeech, transcribeAudio } from '../lib/localVoice';
+import { VoiceTiming } from '../lib/voiceTiming';
 import { OrderedSpeech } from '../lib/orderedSpeech';
 import { drawSphere, fire, makeMesh } from '../lib/neuralSphere';
 import { NeuralOrb } from '../lib/neuralOrb';
@@ -181,6 +182,7 @@ export function UltronPage() {
   const dictating = useRef(false);
   const [dictation, setDictation] = useState<string | null>(null);
   const [dictationIssue, setDictationIssue] = useState('');
+  const [metrics, setMetrics] = useState<ReturnType<VoiceTiming['result']>>(null);
   const [diagnostics, setDiagnostics] = useState<string[]>([]);
   const [showGuide, setShowGuide] = useState(false);
   const [showProjects, setShowProjects] = useState(false);
@@ -308,7 +310,7 @@ export function UltronPage() {
   }, [capture, go, startRecorder]);
 
   // ----------------------------------------------------------------- speaking
-  const playKokoro = useCallback(async (blob: Blob, runId: number) => {
+  const playKokoro = useCallback(async (blob: Blob, runId: number, timing?: VoiceTiming) => {
     const ctx = ctxRef.current ?? new AudioContext();
     ctxRef.current = ctx;
     if (!outAnalyserRef.current) {
@@ -330,6 +332,7 @@ export function UltronPage() {
         src.onended = () => resolve();
         timer = setTimeout(() => reject(new Error('Playback stalled')), buf.duration * 1000 + 5000);
         src.start();
+        timing?.audio();
       });
     } finally {
       clearTimeout(timer);
@@ -340,12 +343,12 @@ export function UltronPage() {
     }
   }, []);
 
-  const playBrowser = useCallback(async (text: string, runId: number) => {
+  const playBrowser = useCallback(async (text: string, runId: number, timing?: VoiceTiming) => {
     if (runId !== runIdRef.current) return;
     const controller = new AbortController();
     speechRef.current = controller;
     const s = settingsRef.current;
-    const result = await speakLocal(text, s.browserVoice, s.rate, controller.signal);
+    const result = await speakLocal(text, s.browserVoice, s.rate, controller.signal, () => timing?.audio());
     if (speechRef.current === controller) speechRef.current = null;
     if (runId !== runIdRef.current || result === 'stopped') return;
     setSpeechIssue(result === 'done' ? '' : result === 'unavailable'
@@ -357,6 +360,7 @@ export function UltronPage() {
   const stopSession = useCallback(() => {
     const previous = conversation.current;
     previewRef.current = null;
+    setMetrics(null);
     conversation.current = crypto.randomUUID();
     historyRef.current = [];
     awakeRef.current = 0;
@@ -388,8 +392,9 @@ export function UltronPage() {
 
   // ------------------------------------------------------------- conversation
   const respond = useCallback(
-    async (text: string) => {
+    async (text: string, timing?: VoiceTiming) => {
       const runId = ++runIdRef.current;
+      setMetrics(null);
       const preview = previewRef.current;
       previewRef.current = null;
       let nextPreview: string | null = null;
@@ -412,14 +417,17 @@ export function UltronPage() {
       const playback = new PreviewPlayback();
       const speech = new OrderedSpeech<string | Blob>(
         abort.signal,
-        async (clean, signal) => s.engine === 'browser' ? clean
-          : synthesizeSpeech(clean, { voiceId: s.kokoroVoice, speed: s.rate, signal }),
+        async (clean, signal) => {
+          timing?.preparing();
+          return s.engine === 'browser' ? clean
+            : synthesizeSpeech(clean, { voiceId: s.kokoroVoice, speed: s.rate, signal });
+        },
         async (value) => {
           if (runId !== runIdRef.current) throw new Error('Interrupted');
           if (phaseRef.current !== 'speaking') go('speaking');
           if (typeof value === 'string') {
-            if (!await playBrowser(value, runId)) throw new Error('Local voice unavailable');
-          } else await playKokoro(value, runId);
+            if (!await playBrowser(value, runId, timing)) throw new Error('Local voice unavailable');
+          } else await playKokoro(value, runId, timing);
           if (runId === runIdRef.current) playback.played();
         },
       );
@@ -435,6 +443,7 @@ export function UltronPage() {
       say({ role: 'ultron', text: '' });
       // Show and voice text as it arrives, one finished sentence at a time.
       const feed = (delta: string) => {
+        if (delta.trim()) timing?.text();
         full += delta;
         pending += delta;
         const shown = cleanForSpeech(full, s.creator);
@@ -498,6 +507,7 @@ export function UltronPage() {
       const audioMissing = !await speech.finish();
 
       if (runId !== runIdRef.current) return;
+      if (timing && !failed && !audioMissing) setMetrics(timing.result());
       if (s.engine === 'kokoro' && full) {
         setSpeechIssue(audioMissing ? 'Kokoro is unavailable. Your reply is in the transcript.' : '');
       }
@@ -630,7 +640,7 @@ export function UltronPage() {
 
   /** Shared by both ears: filter noise, apply the wake word, then answer. */
   const handleHeard = useCallback(
-    async (raw: string) => {
+    async (raw: string, timing: VoiceTiming) => {
       const literal = dictationInput(raw, dictating.current);
       if (literal?.type === 'pause') return shutdown();
       if (literal?.type === 'append') {
@@ -677,18 +687,21 @@ export function UltronPage() {
       }
       const command = dictationInput(said, false);
       if (command?.type === 'start') return beginDictation(command.text);
-      await respond(said);
+      await respond(said, timing);
     },
     [beginDictation, interrupt, orbBeat, respond, resume, say, shutdown, stopSession],
   );
   const finishUtterance = useCallback(async () => {
     const run = ++runIdRef.current;
     // Snapshot the original onset before recorder shutdown and local transcription.
+    const timing = new VoiceTiming(vadRef.current.belowSince);
+    setMetrics(null);
     const onset = vadRef.current.speechStart;
     const playback = spokenRef.current;
     const ended = spokeAtRef.current;
     go('thinking');
     const blob = await capture.finish();
+    timing.recorded();
     if (run !== runIdRef.current || !streamRef.current) return;
     if (!blob || blob.size < 2000) {
       stopSession();
@@ -700,6 +713,7 @@ export function UltronPage() {
     try {
       const { text, ignored } = await freshTranscript(controller, (signal) =>
         transcribeAudio(blob, 'utterance.webm', signal));
+      timing.transcribed();
       if (abortRef.current === controller) abortRef.current = null;
       if (run !== runIdRef.current || !streamRef.current) return;
       if (ignored) {
@@ -715,7 +729,7 @@ export function UltronPage() {
         say({ role: 'system', text: 'Possible speaker echo. Pause and repeat your request or type it.' });
         return resume();
       }
-      await handleHeard(said);
+      await handleHeard(said, timing);
     } catch {
       if (run !== runIdRef.current || !streamRef.current) return;
       if (abortRef.current === controller) abortRef.current = null;
@@ -1126,6 +1140,15 @@ export function UltronPage() {
             {checking ? 'Checking…' : 'Check local services'}
           </button>
           <div role="status" className="jv-diagnostics">
+            {metrics && (
+              <details>
+                <summary>Last spoken turn · {metrics.total} ms to audio</summary>
+                <p>Silence detection and capture {metrics.endpoint} ms · Whisper request {metrics.whisper} ms</p>
+                <p>First reply text {metrics.firstText} ms · Sentence buffering {metrics.sentence} ms</p>
+                <p>Voice preparation {metrics.output} ms</p>
+                <p>Measured from detected silence to Web Audio scheduling or system speech start. Speaker delay is excluded.</p>
+              </details>
+            )}
             {diagnostics.map((message) => <p key={message}>{message}</p>)}
           </div>
           </div>
