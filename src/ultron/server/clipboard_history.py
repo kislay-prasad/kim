@@ -15,6 +15,7 @@ class Entry:
     category: str
     expires: float
     timeout: threading.Timer = field(repr=False)
+    identity: object = field(default_factory=object, repr=False)
 
 
 _lock = threading.Lock()
@@ -59,7 +60,9 @@ def save(session: str, text: str, category: str, stop: threading.Event) -> str:
         return "Saved in this conversation for ten minutes."
 
 
-def recall(session: str, query: str, before: bool, stop: threading.Event) -> str | None:
+def select(
+    session: str, query: str, before: bool, stop: threading.Event
+) -> Entry | None:
     with _lock:
         if stop.is_set() or desktop_control_disabled():
             return None
@@ -71,4 +74,9 @@ def recall(session: str, query: str, before: bool, stop: threading.Event) -> str
         ]
         if len(matches) != 1 or (before and matches[0] == 0):
             return None
-        return items[matches[0] - int(before)].text
+        return items[matches[0] - int(before)]
+
+
+def recall(session: str, query: str, before: bool, stop: threading.Event) -> str | None:
+    item = select(session, query, before, stop)
+    return item.text if item else None
