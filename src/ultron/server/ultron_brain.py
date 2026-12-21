@@ -1684,6 +1684,14 @@ def _check(request: Request, json_body: bool = False) -> None:
         raise HTTPException(status_code=415, detail="JSON required")
 
 
+@ultron_router.get("/v1/ultron/ready")
+def tray_ready(request: Request, response: Response) -> dict[str, str]:
+    """Protocol compatibility only. Do not probe a model or expose user data."""
+    _check(request)
+    response.headers["Cache-Control"] = "no-store"
+    return {"service": "kim-voice", "protocol": "1"}
+
+
 @ultron_router.get("/v1/ultron/diagnostics")
 def diagnostics(request: Request, response: Response) -> dict[str, str]:
     _check(request)
