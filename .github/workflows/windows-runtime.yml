@@ -1,5 +1,7 @@
 name: Windows runtime verification
 on:
+  push:
+    branches: ['kim/desktop-local-policy']
   pull_request:
     paths:
       - '.github/workflows/windows-runtime.yml'
@@ -168,3 +170,61 @@ jobs:
         run: |
           python3 -I -B deploy/windows/check_artifact.py \
             "$RUNNER_TEMP/installer-download" "$ZIP_HASH" "$INSTALLER_HASH"
+  install-test:
+    needs: [relocate, verify-download]
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-x64-test-installer
+          path: ${{ runner.temp }}/verified-installer
+          digest-mismatch: error
+      - name: Install, verify offline persistence and uninstall on a fresh runner
+        shell: pwsh
+        env:
+          INSTALLER_HASH: ${{ needs.relocate.outputs.installer_hash }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installers = @(Get-ChildItem "$env:RUNNER_TEMP\verified-installer" -File -Filter '*.exe')
+          if ($installers.Count -ne 1) { throw 'Expected exactly one test installer' }
+          $setup = $installers[0].FullName
+          if ((Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash -ne $env:INSTALLER_HASH) {
+            throw 'Downloaded installer differs from the verified build'
+          }
+          $root = Join-Path $env:RUNNER_TEMP 'KIM install test'
+          New-Item -ItemType Directory -Path $root | Out-Null
+          Copy-Item deploy/windows/check_*.py $root
+          Set-Location $root
+          $install = Join-Path $root 'KIM desktop'
+          $profileDir = Join-Path $root 'test data'
+          $env:OPENJARVIS_HOME = Join-Path $root 'isolated config'
+          & 7z x -tNsis -aou -bso0 '-oreference' $setup
+          if ($LASTEXITCODE) { throw 'Cannot extract verified reference' }
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          # NSIS requires /D to be last and unquoted, even for paths with spaces.
+          $result = Start-Process -FilePath $setup -ArgumentList "/S /D=$install" -Wait -PassThru
+          if ($result.ExitCode -ne 0) { throw "Installer exited $($result.ExitCode)" }
+          $python = Join-Path $install 'kim-runtime\python.exe'
+          $uninstall = Join-Path $install 'uninstall.exe'
+          if (!(Test-Path -LiteralPath $uninstall -PathType Leaf)) { throw 'Missing uninstaller' }
+          & '.\reference\kim-runtime\python.exe' -I -B check_payload.py reference/kim-runtime reference/openjarvis-desktop.exe $install
+          if ($LASTEXITCODE) { throw 'Installed payload mismatch' }
+          & $python -I -B check_runtime.py
+          if ($LASTEXITCODE) { throw 'Installed runtime isolation check failed' }
+          foreach ($phase in 'create','verify') {
+            & $python -I -B check_offline.py $phase $profileDir
+            if ($LASTEXITCODE) { throw "Offline persistence failed at $phase" }
+          }
+          $db = Join-Path $profileDir 'ultron.db'
+          $before = (Get-FileHash -LiteralPath $db).Hash
+          $result = Start-Process -FilePath $uninstall -ArgumentList '/S' -Wait -PassThru
+          if ($result.ExitCode -ne 0) { throw "Uninstaller exited $($result.ExitCode)" }
+          foreach ($name in 'openjarvis-desktop.exe','kim-runtime','uninstall.exe') {
+            if (Test-Path -LiteralPath (Join-Path $install $name)) { throw "Uninstall left $name" }
+          }
+          if ((Get-FileHash -LiteralPath $db).Hash -ne $before) { throw 'Test profile changed on uninstall' }
+          Write-Host "Verified install, restart and uninstall for $env:GITHUB_SHA ($env:INSTALLER_HASH)"
