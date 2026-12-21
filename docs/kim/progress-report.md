@@ -13,7 +13,7 @@ Physical acceptance is a separate measure. **0 verified, 43 unverified** means t
 
 ## Scope and traceability
 
-The latest reviewed integration for this update is [#165 at `e687383`](https://github.com/kislay-prasad/kim/commit/e68738331c60ff26ae188709682906200a5e6dbf). The earlier line-by-line comparison used [the merge of #161](https://github.com/kislay-prasad/kim/commit/f0faf5df306682cb51a217e3a40921d271141ee0) on `kim/desktop-local-policy`. This is the integrated development branch. [Main at audit time](https://github.com/kislay-prasad/kim/commit/44fb4f31f37fa3a54d7cb042fb1ebc2a2e6d07f0) is a separate snapshot. The original register's SHA-256 is `fcda3eb611690369423ea2ba98b9a98c6840f79deee8c749503e09b8352d3070`.
+The latest reviewed integration for this update is [#181 at `69105cb`](https://github.com/kislay-prasad/kim/commit/69105cb024d4e0e9d76fbe1ccaaa66654083c972). The earlier line-by-line comparison used [the merge of #161](https://github.com/kislay-prasad/kim/commit/f0faf5df306682cb51a217e3a40921d271141ee0) on `kim/desktop-local-policy`. This is the integrated development branch. [Main at audit time](https://github.com/kislay-prasad/kim/commit/44fb4f31f37fa3a54d7cb042fb1ebc2a2e6d07f0) is a separate snapshot. The original register's SHA-256 is `fcda3eb611690369423ea2ba98b9a98c6840f79deee8c749503e09b8352d3070`.
 
 All 43 titles, tiers and acceptance targets match the supplied register. Each ID links to its evidence, gap, next engineering step and original acceptance target. The audit follows the KIM user path. Inherited OpenUltron utilities, test doubles and proposed changes alone cannot establish a working integration. PR references are selected history. Source links establish what was present at audit time.
 
@@ -89,7 +89,7 @@ All 43 titles, tiers and acceptance targets match the supplied register. Each ID
 
 [Tool and action rechecks](https://github.com/kislay-prasad/kim/pull/158) and [stop and expiry checks](https://github.com/kislay-prasad/kim/pull/159) are integrated. Verify a mode change during approval and a stop during permission lookup. Neither should dispatch a pending action.
 
-After #161 the integration gained #162, #170, #171, #169, #168, #166 and the #165 acceptance procedures. GitHub closed #164, #167 and #173 when their bases disappeared. Reviews continued as #168, #169 and #174 respectively. The table records status at this snapshot.
+After #161 the integration gained #162, #170, #171, #169, #168, #166 and the #165 acceptance procedures. GitHub closed #164, #167 and #173 when their bases disappeared. Reviews continued as #168, #169 and #174 respectively. The integration then gained #172, #174, #175, #176, #177, #179, #178 and #181. The table records status at this snapshot.
 
 | Change and status | Local evidence and remaining boundary |
 |---|---|
@@ -102,17 +102,29 @@ After #161 the integration gained #162, #170, #171, #169, #168, #166 and the #16
 | Integrated [#169 Clipboard recall](https://github.com/kislay-prasad/kim/pull/169) | 176 Python tests passed. Explicit saves expire after ten minutes or session stop. Approved search and relative recall refuse ambiguity. Clipboard I/O was simulated. Secret detection is heuristic. Passive monitoring and confirmed paste remain open. |
 | Integrated [#170 Local tray services](https://github.com/kislay-prasad/kim/pull/170) | 250 Python tests passed with three Windows-only skips. Checks startup, port collisions and proxy isolation. Compatibility checks do not authenticate a local service. |
 | Integrated [#171 Window questions](https://github.com/kislay-prasad/kim/pull/171) | 219 focused Python tests passed, one User32 skip. The initial question and window identity expire after one minute. Each follow-up needs a fresh approved image. Synthetic vision results cannot establish real answer quality. |
-| Pending [#172 Packaged WebView](https://github.com/kislay-prasad/kim/pull/172) | 156 focused Python and 202 frontend tests passed. The launch credential is scoped to the main Windows WebView and a running managed backend. In-process HTTP probes cover stale credentials and incorrect origins. Actual WebView2 remains unverified. |
-| Pending [#174 Notepad paste](https://github.com/kislay-prasad/kim/pull/174) | Two approvals cover the saved text and the final insertion. The first hosted native test failed on Python 3.12 and 3.13. `fded082` adds independent text readback and explicitly tests truncation. Windows verification is pending. |
-| Pending [#175 Local dictation](https://github.com/kislay-prasad/kim/pull/175) | 195 focused Python and 217 frontend tests passed. A voice-window draft keeps commands literal, supports pause and editing, and discards on close. Real recognition and microphone switching remain open. |
-| Pending [#176 Microphone handoff](https://github.com/kislay-prasad/kim/pull/176) | 245 Python passed, two skipped and 206 frontend passed. Server takeover invalidates old tray audio before its next poll. Independent backend processes and shared chat context remain open. |
-| Pending [#177 File changes](https://github.com/kislay-prasad/kim/pull/177) | 312 Python passed, four skipped. Temporary files and simulated Windows moves cover target replacement, cancellation, lost permission and undo. Verify sharing locks on Windows. A final path swap during the OS call remains possible. |
+| Integrated [#172 Packaged WebView](https://github.com/kislay-prasad/kim/pull/172) | 156 focused Python and 202 frontend tests passed. The launch credential is scoped to the main Windows WebView and a running managed backend. In-process HTTP probes cover stale credentials and incorrect origins. Actual WebView2 remains unverified. |
+| Integrated [#174 Notepad paste](https://github.com/kislay-prasad/kim/pull/174) | Two approvals cover the saved text and the final insertion. The first hosted native test failed on Python 3.12 and 3.13. `fded082` adds independent text readback and explicitly tests truncation. Both [hosted Windows jobs](https://github.com/kislay-prasad/kim/actions/runs/50757210278) passed with the correction. Real Notepad remains unverified. |
+| Integrated [#175 Local dictation](https://github.com/kislay-prasad/kim/pull/175) | 195 focused Python and 217 frontend tests passed. A voice-window draft keeps commands literal, supports pause and editing, and discards on close. Real recognition and microphone switching remain open. |
+| Integrated [#176 Microphone handoff](https://github.com/kislay-prasad/kim/pull/176) | 245 Python passed, two skipped and 206 frontend passed. Server takeover invalidates old tray audio before its next poll. Independent backend processes and shared chat context remain open. |
+| Integrated [#177 File changes](https://github.com/kislay-prasad/kim/pull/177) | 312 Python passed, four skipped. Temporary files and simulated Windows moves cover target replacement, cancellation, lost permission and undo. Verify sharing locks on Windows. A final path swap during the OS call remains possible. |
 
-### Combined verification through #177
+### Voice and security verification through #181
+
+| Review | Behavior and limits |
+|---|---|
+| Integrated [#179](https://github.com/kislay-prasad/kim/pull/179) | At the 20-second cutoff KIM pauses input. Stale recognition expires after 15 seconds. Local simulated tests passed. Measure the cutoff and latency with real speech. |
+| Integrated [#181](https://github.com/kislay-prasad/kim/pull/181) | A weather or search preview identifies Open-Meteo or Bing. Only “confirm” authorizes the reviewed query. The local mode rejects pending online approvals. Results stay out of model history. The legacy brief directs users to request live data separately. Tests used synthetic responses. Live availability remains unknown. |
+| Pending [#182](https://github.com/kislay-prasad/kim/pull/182) | This restores [#180](https://github.com/kislay-prasad/kim/pull/180) at `746642b` after the parent branch disappeared. Chat capture uses local Whisper, returns editable text and drops late callbacks. Local Kokoro read-aloud requires tray handoff. The integrated installer below excludes these changes. |
+
+An isolated checkout containing the integrated application code plus [#182](https://github.com/kislay-prasad/kim/pull/182) passed 2,274 selected Python tests with 120 skipped and 928 warnings. TypeScript and 233 frontend tests passed. The local differential and full scans initially flagged the low-level HTTPS client. After the transport change in `d710968`, differential Semgrep checked 27 files and full Semgrep checked 1,145 files with zero findings. The control found both intentional violations. No rules or exceptions changed.
+
+On Windows, test dictation while the tray has an approval pending, interrupt during transcription and repeat after sleep. For chat, switch conversation before a transcript arrives and verify the destination draft stays unchanged. Stop playback if the shared service disconnects. For online lookups use disposable text, cancel the preview and verify no query leaves the computer. Any live transmission needs separate permission.
+
+### Earlier combined verification through #177
 
 An isolated checkout applied #172 `db72977`, #174 `fded082`, #175 `acf1e0e`, #176 `3656453` and #177 `14e1dcf` to `e687383` without merging. The selected Linux suite passed 2,248 tests with 120 skipped and 928 warnings. TypeScript and all 220 frontend tests passed. No physical microphone, installed WebView, real Notepad or target GPU measurement was involved.
 
-[Hosted CI for #172](https://github.com/kislay-prasad/kim/actions/runs/50755449735) passed 10,998 tests with 85 skipped per Linux job and 835 with one skipped per Windows job. Full Semgrep ran 222 rules on 1,135 files. Differential Semgrep ran 221 rules on four files. Both found zero issues. The blocking control detected two intended findings. [ARM64 packaging](https://github.com/kislay-prasad/kim/actions/runs/50755449746/job/156621833138) passed. These results apply to #172 at `39055db`. Its separate [x64 probe](https://github.com/kislay-prasad/kim/actions/runs/50755449790) failed when the Windows event loop created a loopback socket pair. The Linux reproduction using Python’s fallback socket pair failed before the change and passed both restart phases at `db72977`. All 24 local packaging tests passed, including detection of a caught connection attempt. The [new Windows run](https://github.com/kislay-prasad/kim/actions/runs/50758727616) requires separate verification.
+[Hosted CI for #172](https://github.com/kislay-prasad/kim/actions/runs/50755449735) passed 10,998 tests with 85 skipped per Linux job and 835 with one skipped per Windows job. Full Semgrep ran 222 rules on 1,135 files. Differential Semgrep ran 221 rules on four files. Both found zero issues. The blocking control detected two intended findings. [ARM64 packaging](https://github.com/kislay-prasad/kim/actions/runs/50755449746/job/156621833138) passed. These results apply to #172 at `39055db`. Its separate [x64 probe](https://github.com/kislay-prasad/kim/actions/runs/50755449790) failed when the Windows event loop created a loopback socket pair. The Linux reproduction using Python’s fallback socket pair failed before the change and passed both restart phases at `db72977`. All 24 local packaging tests passed, including detection of a caught connection attempt. The [new Windows run](https://github.com/kislay-prasad/kim/actions/runs/50758727616) passed, followed by the integrated installer check below.
 
 On the laptop, leave an approval pending in the tray, start Dictate in the voice window and speak “yes” and “send it.” Verify literal text, no dispatched action, pause on service loss and no late action after recovery. Next verify an empty Notepad target, a focus change and a locked disposable file. Keep these separate from the [43 individual procedures](windows-acceptance.md).
 
@@ -124,16 +136,20 @@ An isolated checkout applied the seven implementation changes over #161 without 
 
 ### Verified x64 test installer
 
-[Download the unsigned test artifact](https://github.com/kislay-prasad/kim/actions/runs/50698821974/artifacts/17395953477) before its scheduled expiry on 28 December 2026. The [Windows run](https://github.com/kislay-prasad/kim/actions/runs/50698821974) built integration commit `f0faf5df306682cb51a217e3a40921d271141ee0`. Later pending functionality, including the WebView session changes, is absent.
+[Download the unsigned test artifact](https://github.com/kislay-prasad/kim/actions/runs/50768763792/artifacts/17423694695) before its scheduled expiry on 28 December 2026. The [Windows run](https://github.com/kislay-prasad/kim/actions/runs/50768763792) built integration commit `69105cb024d4e0e9d76fbe1ccaaa66654083c972`. This build includes the WebView session changes and excludes #182.
 
 | File | SHA-256 |
 |---|---|
-| KIM_1.0.1_x64-setup.exe | `7518d0f82936569b9666b5be5662c2910754722190dec773857b117cc2cd309d` |
-| Artifact ZIP | `6e9fb9f6551e9e7e9ecbf5ac5c32a1a03cefdf613128316125675ef3d9145922` |
+| KIM_1.0.1_x64-setup.exe | `08b518debec27f0c583379dd5998de2f792a544421d430a27062ec700f565b2c` |
+| Artifact ZIP | `b73eb5a68371251c6e51a7c662b4856fb6125c371c4757cec16592d98117c448` |
 
-The [archive check](https://github.com/kislay-prasad/kim/actions/runs/50698821974/job/156442722541) matched 14,612 runtime files and verified AMD64 binaries. The [download check](https://github.com/kislay-prasad/kim/actions/runs/50698821974/job/156450806145) verified both hashes. A [fresh hosted Windows runner](https://github.com/kislay-prasad/kim/actions/runs/50698821974/job/156451045973) installed the package, checked the launcher and runtime, ran isolated offline memory and backup probes across a process restart, uninstalled and verified the test database remained unchanged. This covers one build, without signing, independent rebuild comparison or a physical laptop test.
+The [archive check](https://github.com/kislay-prasad/kim/actions/runs/50768763792/job/156665940557) matched 14,617 runtime files and verified AMD64 binaries. The [download check](https://github.com/kislay-prasad/kim/actions/runs/50768763792/job/156673798119) verified both hashes. A [fresh hosted Windows runner](https://github.com/kislay-prasad/kim/actions/runs/50768763792/job/156673952956) installed the package, checked the launcher and runtime, ran isolated offline memory and backup probes across a process restart, uninstalled and verified the test database remained unchanged. This covers one build, without signing, independent rebuild comparison or a physical laptop test.
 
-## What the tests establish
+## Integrated CI through #181
+
+All 13 jobs passed in [run 50768763658](https://github.com/kislay-prasad/kim/actions/runs/50768763658). Linux 3.11 and 3.12 each reported 11,147 passed and 88 skipped. The primary Windows 3.12 and 3.13 suites each reported 939 passed and one skipped. Full Semgrep ran 222 rules across 1,143 files. Differential Semgrep ran 200 rules on three files. Neither reported findings. The blocking control detected both intentional violations. Version totals overlap. These checks do not measure laptop performance.
+
+## Historical evidence through #161
 
 The local and hosted CI rows cover the pinned revision. Package checks have separate build identifiers. The package checks identify their own earlier builds. Tests with simulated desktop APIs and injected transcripts cannot establish physical presence, audible delivery or microphone performance.
 
