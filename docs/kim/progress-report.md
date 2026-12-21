@@ -13,7 +13,7 @@ Physical acceptance is a separate measure. **0 verified, 43 unverified** means t
 
 ## Scope and traceability
 
-I compared the supplied product register with [the merge of #159](https://github.com/kislay-prasad/kim/commit/75ef68692729d338c2277937de20ad47d53bfd8a) on `kim/desktop-local-policy`. This is the integrated development branch. [Main at audit time](https://github.com/kislay-prasad/kim/commit/44fb4f31f37fa3a54d7cb042fb1ebc2a2e6d07f0) is a separate snapshot. The original register's SHA-256 is `fcda3eb611690369423ea2ba98b9a98c6840f79deee8c749503e09b8352d3070`.
+I compared the supplied product register with [the merge of #161](https://github.com/kislay-prasad/kim/commit/f0faf5df306682cb51a217e3a40921d271141ee0) on `kim/desktop-local-policy`. This is the integrated development branch. [Main at audit time](https://github.com/kislay-prasad/kim/commit/44fb4f31f37fa3a54d7cb042fb1ebc2a2e6d07f0) is a separate snapshot. The original register's SHA-256 is `fcda3eb611690369423ea2ba98b9a98c6840f79deee8c749503e09b8352d3070`.
 
 All 43 titles, tiers and acceptance targets match the supplied register. Each ID links to its evidence, gap, next engineering step and original acceptance target. The audit follows the KIM user path. Inherited OpenUltron utilities, test doubles and proposed changes alone cannot establish a working integration. PR references are selected history. Source links establish what was present at audit time.
 
@@ -89,21 +89,23 @@ All 43 titles, tiers and acceptance targets match the supplied register. Each ID
 
 [Tool and action rechecks](https://github.com/kislay-prasad/kim/pull/158) and [stop and expiry checks](https://github.com/kislay-prasad/kim/pull/159) are integrated. Verify a mode change during approval and a stop during permission lookup. Neither should dispatch a pending action.
 
-Pending review at this snapshot, excluded from engineering totals and integrated test counts.
+The integration now includes #160, #163 and #161 in that order. GitHub closed #164 and #167 automatically when the #163 base branch was removed. Their unchanged heads are now under review as #168 and #169. Pending code is excluded from the integrated results.
 
-| Change | Local evidence and remaining boundary |
+| Change and status | Local evidence and remaining boundary |
 |---|---|
-| [#160 Windows x64](https://github.com/kislay-prasad/kim/pull/160) | 23 deployment checks passed locally. Hosted installation and removal passed on the PR test build. Physical acceptance and independent build reproducibility remain open. |
-| [#161 Reminder audio](https://github.com/kislay-prasad/kim/pull/161) | 201 frontend tests passed with simulated recording boundaries. Real speaker echo remains unverified. |
-| [#162 Preview receipts](https://github.com/kislay-prasad/kim/pull/162) | 207 Python and 196 frontend tests passed. In-process HTTP and synthetic audio clients cover replaced previews and stale confirmations. Physical interruption remains open. |
-| [#163 Screen privacy](https://github.com/kislay-prasad/kim/pull/163) | 201 Python tests passed, one User32 case skipped. Simulated revocation and window changes. Changes between samples can go undetected. |
-| [#164 Focused controls](https://github.com/kislay-prasad/kim/pull/164) | Depends on #163. 217 Python tests passed, one User32 case skipped. Simulated accessibility controls and selections. Real application coverage, task context and grounded follow-ups remain open. |
-| [#166 Tray playback](https://github.com/kislay-prasad/kim/pull/166) | 88 Python tests passed, one SAPI case skipped. Retires pending turns on input overflow or speech failure. The 1.5 second guard can reject early replies. Measure on physical speakers. |
-| [#167 Clipboard recall](https://github.com/kislay-prasad/kim/pull/167) | Depends on #163. 176 Python tests passed. Explicit saves expire after ten minutes or session stop. Approved search and relative recall refuse ambiguity. Clipboard I/O was simulated. Secret detection is heuristic. Passive monitoring and confirmed paste remain open. |
+| Integrated [#160 Windows x64](https://github.com/kislay-prasad/kim/pull/160) | 23 deployment checks passed locally. Hosted installation and removal passed on the PR test build. Physical acceptance and independent build reproducibility remain open. |
+| Integrated [#161 Reminder audio](https://github.com/kislay-prasad/kim/pull/161) | 201 frontend tests passed with simulated recording boundaries. Real speaker echo remains unverified. |
+| Pending [#162 Preview receipts](https://github.com/kislay-prasad/kim/pull/162) | 207 Python and 196 frontend tests passed. In-process HTTP and synthetic audio clients cover replaced previews and stale confirmations. Physical interruption remains open. |
+| Integrated [#163 Screen privacy](https://github.com/kislay-prasad/kim/pull/163) | 201 Python tests passed, one User32 case skipped. Simulated revocation and window changes. Changes between samples can go undetected. |
+| Pending [#168 Focused controls](https://github.com/kislay-prasad/kim/pull/168) | 217 Python tests passed, one User32 case skipped. Simulated accessibility controls and selections. Real application coverage, task context and grounded follow-ups remain open. |
+| Pending [#166 Tray playback](https://github.com/kislay-prasad/kim/pull/166) | 88 Python tests passed, one SAPI case skipped. Retires pending turns on input overflow or speech failure. The 1.5 second guard can reject early replies. Measure on physical speakers. |
+| Pending [#169 Clipboard recall](https://github.com/kislay-prasad/kim/pull/169) | 176 Python tests passed. Explicit saves expire after ten minutes or session stop. Approved search and relative recall refuse ambiguity. Clipboard I/O was simulated. Secret detection is heuristic. Passive monitoring and confirmed paste remain open. |
+| Pending [#170 Local tray services](https://github.com/kislay-prasad/kim/pull/170) | 250 Python tests passed with three Windows-only skips. Checks startup, port collisions and proxy isolation. Compatibility checks do not authenticate a local service. |
+| Pending [#171 Window questions](https://github.com/kislay-prasad/kim/pull/171) | 219 focused Python tests passed, one User32 skip. The initial question and window identity expire after one minute. Each follow-up needs a fresh approved image. Synthetic vision results cannot establish real answer quality. |
 
-An isolated Linux checkout applied #160–#164, #166 and #167 together over #159 without merging. The evaluated heads in that order were `45e71a4`, `37a2054`, `2a44d0d`, `78cdb57`, `b1d63e3`, `0045c6c` and `1f7cfa6`. The selected Python suite below passed 2,169 tests with 117 skipped and 928 warnings. TypeScript and 204 frontend tests passed before applying the Python-only clipboard change. These results include synthetic devices and injected transcripts. Hosted PR checks remain separate.
+An isolated checkout applied the six implementation changes over #161 without merging. The tested heads for #162, #166, #168, #169, #170 and #171 were `2a44d0d`, `0045c6c`, `b1d63e3`, `1f7cfa6`, `075d7f5` and `82f791e`. The selected Linux suite passed 2,192 tests with 117 skipped and 928 warnings. TypeScript and 204 frontend tests passed before the Python-only #171 change. These tests include synthetic devices and injected transcripts. Hosted checks are separate.
 
-### Latest x64 test installer
+### Verified x64 test installer
 
 [Download the unsigned test artifact](https://github.com/kislay-prasad/kim/actions/runs/50696074208/artifacts/17394828662) before its scheduled expiry on 28 December 2026. The [Windows run](https://github.com/kislay-prasad/kim/actions/runs/50696074208) built PR test commit `26a83948e838ff6f6dff06f3ed9a6e9728f1ad6e`. Its tree matches [#160 head](https://github.com/kislay-prasad/kim/commit/45e71a476082749caaf940f6f8135afe1511c9cd). It covers the integration through #159 and packaging checks. Later pending functionality is absent.
 
@@ -116,12 +118,12 @@ The [archive check](https://github.com/kislay-prasad/kim/actions/runs/5069607420
 
 ## What the tests establish
 
-The local and integrated CI rows cover the pinned revision. The package checks identify their own earlier builds. Tests with simulated desktop APIs and injected transcripts cannot establish physical presence, audible delivery or microphone performance.
+The local rows cover the pinned revision. The historical hosted suite below covers #159. See [#161 integration CI](https://github.com/kislay-prasad/kim/actions/runs/50698821982) and [the integration installer job](https://github.com/kislay-prasad/kim/actions/runs/50698821974) for the newer snapshot. The package checks identify their own earlier builds. Tests with simulated desktop APIs and injected transcripts cannot establish physical presence, audible delivery or microphone performance.
 
 | Evidence | Observed result | Boundary |
 |---|---|---|
-| Fresh Linux Python 3.12 run | 2,110 passed, 117 skipped, 928 warnings, zero failures or errors | Selected server, security, local startup and KIM deployment tests including temporary files and databases. Device, model and transport fixtures simulate many dependencies. |
-| Fresh frontend run on Node 24.22.3 | 193 passed, zero skipped | TypeScript checking also passed. Tests include simulated microphone loss and playback echo. No physical microphone or WebView session. |
+| Fresh Linux Python 3.12 run | 2,116 passed, 117 skipped, 928 warnings, zero failures or errors | Selected server, security, local startup and KIM deployment tests including temporary files and databases. Device, model and transport fixtures simulate many dependencies. |
+| Fresh frontend run on Node 24.22.3 | 201 passed, zero skipped | TypeScript checking also passed. Tests include simulated microphone loss and playback echo. No physical microphone or WebView session. |
 | [Integrated CI](https://github.com/kislay-prasad/kim/actions/runs/50684647211) | All 13 jobs succeeded, including lint, Rust and security | Integration through #159. |
 | Hosted Linux [3.11](https://github.com/kislay-prasad/kim/actions/runs/50684647211/job/156397820467) and [3.12](https://github.com/kislay-prasad/kim/actions/runs/50684647211/job/156397820577) | Each reported 10,983 passed, 85 skipped | Suites overlap across versions and with the local run. |
 | Hosted Windows [3.12](https://github.com/kislay-prasad/kim/actions/runs/50684647211/job/156397820209) and [3.13](https://github.com/kislay-prasad/kim/actions/runs/50684647211/job/156397820508) | Primary suite on each reported 829 passed, 1 skipped | Additional subsets overlap. Hosted runners cannot establish target hardware behavior. |
@@ -130,7 +132,7 @@ The local and integrated CI rows cover the pinned revision. The package checks i
 
 The [#154 ARM64 test build](https://github.com/kislay-prasad/kim/actions/runs/50673577075/job/156362923950) verified the desktop, Ollama and llama-server binary architectures and uploaded an unsigned installer. The ARM64 check ran on a PR build. The x64 check used an earlier revision. Neither establishes a clean install on the target laptop.
 
-Reproduce the local suites from the pinned checkout with Python and frontend dependencies installed. The register's Python results come from matching the named cases in JUnit, including parameter variants. The audit checked 205 Python test citations and six frontend file counts against these results. Do not sum per-feature counts because several tests support multiple areas.
+Reproduce the local suites from the pinned checkout with Python and frontend dependencies installed. The register's Python results come from matching the named cases in JUnit, including parameter variants. The audit checked 207 Python test citations and seven frontend file counts against these results. Do not sum per-feature counts because several tests support multiple areas.
 
 ```bash
 PYTHONPATH="$PWD/src" PYTHONDONTWRITEBYTECODE=1 python -m pytest tests/server tests/security tests/deployment/test_kim* tests/cli/test_serve_local_selection.py -m 'not live and not cloud and not hub' -q --tb=short --junitxml=../audit43.xml
