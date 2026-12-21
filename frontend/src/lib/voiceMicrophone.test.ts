@@ -185,3 +185,62 @@ it('aborts a hung renewal and does not continue polling after cancellation', asy
   expect(lost).toHaveBeenCalledOnce();
   expect(claim).toHaveBeenCalledTimes(4);
 });
+
+it('releases a stuck initial claim even when desktop IPC ignores abort', async () => {
+  vi.useFakeTimers();
+  const { controller, released } = fixture();
+  const lost = vi.fn();
+  const claim = vi.fn(() => new Promise<boolean>(() => {}));
+  const opening = requestMicrophone(controller.signal, () => holdMicrophone(controller.signal, claim, lost), lost);
+  const denied = expect(opening).rejects.toThrow('tray');
+  await vi.advanceTimersByTimeAsync(2500);
+  await denied;
+  released();
+  expect(lost).not.toHaveBeenCalled();
+});
+
+it.each([true, false])('drops a late renewal after a stall, cancellation=%s', async (cancel) => {
+  vi.useFakeTimers();
+  const { controller } = fixture();
+  const lost = vi.fn();
+  let grant!: (result: boolean) => void;
+  const claim = vi.fn().mockResolvedValueOnce(true)
+    .mockImplementation(() => new Promise<boolean>((resolve) => { grant = resolve; }));
+  await holdMicrophone(controller.signal, claim, lost);
+  await vi.advanceTimersByTimeAsync(2000);
+  if (cancel) controller.abort();
+  await vi.advanceTimersByTimeAsync(2500);
+  expect(lost).toHaveBeenCalledTimes(cancel ? 0 : 1);
+  grant(true);
+  await vi.advanceTimersByTimeAsync(10000);
+  expect(claim).toHaveBeenCalledTimes(2);
+  expect(lost).toHaveBeenCalledTimes(cancel ? 0 : 1);
+});
+
+it.each([9000, -60000])('invalidates the old capture across a clock jump of %i ms', async (jump) => {
+  vi.useFakeTimers();
+  const { controller } = fixture();
+  const lost = vi.fn();
+  const claim = vi.fn().mockResolvedValue(true);
+  await holdMicrophone(controller.signal, claim, lost);
+  vi.setSystemTime(Date.now() + jump);
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(lost).toHaveBeenCalledOnce();
+  expect(claim).toHaveBeenCalledOnce();
+  const fresh = new AbortController();
+  await holdMicrophone(fresh.signal, claim, lost);
+  expect(claim).toHaveBeenCalledTimes(2);
+  fresh.abort();
+});
+
+it('rejects an apparently successful claim after sleep before its timer runs', async () => {
+  vi.useFakeTimers();
+  const { controller } = fixture();
+  const lost = vi.fn();
+  const claim = async () => {
+    vi.setSystemTime(Date.now() + 2500);
+    return true;
+  };
+  await expect(holdMicrophone(controller.signal, claim, lost)).rejects.toThrow('tray');
+  expect(lost).not.toHaveBeenCalled();
+});
