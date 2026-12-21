@@ -24,6 +24,7 @@ import uuid
 import webbrowser
 from collections.abc import Iterable, Iterator
 from pathlib import Path
+from typing import Any
 
 import httpx
 import numpy as np
@@ -122,34 +123,45 @@ def _port_open(port: int) -> bool:
 _CHILDREN: list[subprocess.Popen] = []
 
 
+def _local_get(url: str, **kwargs: Any) -> httpx.Response:
+    response = httpx.get(url, trust_env=False, follow_redirects=False, **kwargs)
+    response.raise_for_status()
+    return response
+
+
 def _is_ultron(port: int) -> bool:
     try:
-        return (
-            "available"
-            in httpx.get(f"http://127.0.0.1:{port}/v1/speech/health", timeout=2).json()
-        )
+        response = _local_get(f"http://127.0.0.1:{port}/v1/ultron/ready", timeout=2)
+        return response.json() == {"service": "kim-voice", "protocol": "1"}
     except (httpx.HTTPError, ValueError, TypeError):
         return False
 
 
 def _is_hud(port: int) -> bool:
     try:
-        return (
-            "<title>Ultron</title>"
-            in httpx.get(f"http://localhost:{port}/", timeout=2).text
-        )
+        page = _local_get(f"http://localhost:{port}/", timeout=2)
+        return "<title>Ultron</title>" in page.text
     except httpx.HTTPError:
         return False
 
 
+def _ports(first: int, env: str) -> range:
+    raw = os.environ.get(env, "").strip()
+    if raw and (
+        not raw.isascii()
+        or not raw.isdigit()
+        or len(raw) > 5
+        or not 1 <= int(raw) <= 65535
+    ):
+        raise OSError(f"Invalid {env}")
+    return range(int(raw), int(raw) + 1) if raw else range(first, first + 10)
+
+
 def _pick_port(first: int, ours, env: str) -> int:
-    """`first`, unless another app already holds it: then the next free port. `env` pins it."""
-    if os.environ.get(env, "").isdigit():
-        return int(os.environ[env])
-    for port in range(first, first + 10):
+    for port in _ports(first, env):
         if not _port_open(port) or ours(port):
             return port
-    return first
+    raise OSError(f"No compatible local service port for {env}")
 
 
 def _api_port() -> int:
@@ -159,7 +171,6 @@ def _api_port() -> int:
 def ensure_services() -> None:
     """Start the local server (hidden) unless already running."""
     global API, HUD, HUD_PORT
-    out = open(HOME_DIR / "desktop-services.log", "ab")  # noqa: SIM115 -- lives as long as the children
     port = _api_port()
     API = f"http://127.0.0.1:{port}"
     HUD_PORT = _pick_port(5173, _is_hud, "ULTRON_HUD_PORT")
@@ -171,31 +182,34 @@ def ensure_services() -> None:
             HUD_PORT,
         )
     api_up = _port_open(port)
+    if api_up and not _is_ultron(port):
+        raise OSError("Unexpected service on KIM API port")
     if not api_up or not _is_hud(HUD_PORT):  # API up but HUD down: start the HUD only
         log.info("Starting Ultron %s", "HUD" if api_up else "server")
-        _CHILDREN.append(
-            subprocess.Popen(
-                [
-                    str(ROOT / ".venv" / "Scripts" / "ultron.exe"),
-                    "gui",
-                    "--no-browser",
-                    "--api-port",
-                    str(port),
-                    "--frontend-port",
-                    str(HUD_PORT),
-                ]
-                + (["--no-server"] if api_up else []),
-                cwd=ROOT,
-                stdout=out,
-                stderr=out,
-                creationflags=NOWIN,
+        with open(HOME_DIR / "desktop-services.log", "ab") as out:
+            _CHILDREN.append(
+                subprocess.Popen(
+                    [
+                        str(ROOT / ".venv" / "Scripts" / "ultron.exe"),
+                        "gui",
+                        "--no-browser",
+                        "--api-port",
+                        str(port),
+                        "--frontend-port",
+                        str(HUD_PORT),
+                    ]
+                    + (["--no-server"] if api_up else []),
+                    cwd=ROOT,
+                    stdout=out,
+                    stderr=out,
+                    creationflags=NOWIN,
+                )
             )
-        )
     for _ in range(180):
-        if _port_open(port):
+        if _port_open(port) and _is_ultron(port):
             return
         time.sleep(1)
-    log.warning("Services did not come up in time")
+    raise OSError("Local KIM voice service did not become ready")
 
 
 def stop_services() -> None:
@@ -245,7 +259,13 @@ def report_state(state: str) -> None:
 
     def post():
         try:
-            httpx.post(f"{API}/v1/ultron/presence", json={"state": state}, timeout=2)
+            httpx.post(
+                f"{API}/v1/ultron/presence",
+                json={"state": state},
+                timeout=2,
+                trust_env=False,
+                follow_redirects=False,
+            )
         except Exception:
             pass
 
@@ -450,6 +470,7 @@ class Brain:
                     json={"conversation_id": previous},
                     timeout=3,
                     trust_env=False,
+                    follow_redirects=False,
                 ).raise_for_status()
             except httpx.HTTPError:
                 log.warning("Server cancellation could not be verified")
@@ -924,15 +945,20 @@ def open_hud() -> None:
     def go():
         # Wait for Ultron's own HUD. Another app (e.g. a different vite site) may hold
         # the default port, so check the page itself, not just that the port is open.
-        url = HUD
+        try:
+            ports = _ports(5173, "ULTRON_HUD_PORT")
+        except OSError:
+            log.warning("Invalid HUD port")
+            return
         for _ in range(120):
-            env = os.environ.get("ULTRON_HUD_PORT", "")
-            ports = [int(env)] if env.isdigit() else range(5173, 5183)
             port = next((p for p in ports if _is_hud(p)), None)
             if port:
                 url = f"http://localhost:{port}/ultron"
                 break
             time.sleep(1)
+        else:
+            log.warning("No compatible local command centre found")
+            return
         if EDGE:  # fixed exe paths, arg lists, no shell (semgrep false positive)
             subprocess.Popen(
                 [str(EDGE), f"--app={url}", "--window-size=1280,820"],  # nosemgrep
@@ -1143,6 +1169,7 @@ class UltronApp:
         self.ears = Ears(self)
         self.hud_listening = False
         self.conversing = False
+        self.services_ready = False
         self.state = ""
         self.icon = None
         self.done = False
@@ -1168,7 +1195,8 @@ class UltronApp:
         if state == self.state or self.icon is None:
             return
         self.state = state
-        report_state(state)
+        if self.services_ready:
+            report_state(state)
         self.icon.icon = self._image(self.COLORS[state])
         self.icon.title = self.TIPS[state]
 
@@ -1176,7 +1204,7 @@ class UltronApp:
         """Speak reminders / morning brief and pause while the HUD listens."""
         while True:
             try:
-                d = httpx.get(
+                d = _local_get(
                     f"{API}/v1/ultron/events", params={"client": "desktop"}, timeout=5
                 ).json()
                 hud = bool(d.get("hud_listening"))
@@ -1206,6 +1234,8 @@ class UltronApp:
                         httpx.post(
                             f"{API}/v1/ultron/events/received",
                             json={"receipt": ev["receipt"]},
+                            trust_env=False,
+                            follow_redirects=False,
                             timeout=5,
                         ).raise_for_status()
             except Exception:
@@ -1262,6 +1292,7 @@ class UltronApp:
                 'Listen for "Hey Kim" this session',
                 lambda *_: self.set_listening(not self.s["listening"]),
                 checked=lambda _i: self.s["listening"],
+                enabled=lambda _i: self.services_ready,
             ),
             Item("Microphone", pystray.Menu(mics)),
             Item(
@@ -1286,7 +1317,23 @@ class UltronApp:
 
     def _boot(self) -> None:
         self.set_state("starting")
-        ensure_services()
+        try:
+            ensure_services()
+        except OSError as exc:
+            log.error("Local voice startup failed: %s", type(exc).__name__)
+            self.s["listening"] = False
+            self.set_state("error")
+            if self.icon is not None and not self.done:
+                self.icon.notify(
+                    "Check local service ports and desktop.log, then restart KIM.",
+                    "KIM voice service unavailable",
+                )
+            return
+        if self.done:
+            return
+        self.services_ready = True
+        if self.icon is not None:
+            self.icon.update_menu()
         # Online as soon as the brain answers; the voice models keep loading in the background.
         self.set_state("idle")
         threading.Thread(target=self._events, daemon=True, name="ultron-events").start()
