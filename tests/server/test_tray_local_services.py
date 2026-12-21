@@ -128,3 +128,30 @@ def test_status_failure_discards_event_body(monkeypatch):
     with pytest.raises(StopIteration):
         tray._events()
     get.return_value.json.assert_not_called()
+
+
+def test_private_desktop_prevents_second_tray_backend(monkeypatch):
+    fastapi = pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    from ultron.server import ultron_brain as brain
+
+    app = fastapi.FastAPI()
+    app.include_router(brain.ultron_router)
+    monkeypatch.setattr(brain, "_DESKTOP_SESSION", "a" * 64)
+    monkeypatch.delenv("ULTRON_API_PORT", raising=False)
+    with TestClient(app, base_url="http://127.0.0.1") as api:
+        response = api.get("/v1/ultron/ready")
+        assert response.status_code == 403
+        assert response.headers["cache-control"] == "no-store"
+        monkeypatch.setattr(httpx, "get", Mock(return_value=response))
+        probe, launch = Mock(side_effect=lambda port: port == 8000), Mock()
+        monkeypatch.setattr(desktop, "_port_open", probe)
+        monkeypatch.setattr(desktop.subprocess, "Popen", launch)
+        with pytest.raises(OSError, match="running KIM desktop"):
+            desktop.ensure_services()
+        probe.assert_called_once_with(8000)
+        launch.assert_not_called()
+        monkeypatch.setattr(brain, "_DESKTOP_SESSION", "")
+        httpx.get.return_value = api.get("/v1/ultron/ready")
+        assert desktop._api_port() == 8000

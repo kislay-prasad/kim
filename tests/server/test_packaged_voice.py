@@ -54,3 +54,36 @@ def test_desktop_origin_requires_current_owned_backend(monkeypatch, case):
         if case == "current":
             monkeypatch.setattr(brain, "_DESKTOP_SESSION", "c" * 64)
             assert api.get("/v1/ultron/actions", headers=headers).status_code == 403
+
+
+@pytest.mark.parametrize(
+    "origins",
+    [
+        [],
+        ["http://localhost:5173"],
+        ["http://127.0.0.1:5174"],
+        ["http://tauri.localhost", "http://localhost:5173"],
+    ],
+)
+@pytest.mark.parametrize("credential", [True, False])
+def test_packaged_policy_cannot_be_selected_by_caller(monkeypatch, origins, credential):
+    app = fastapi.FastAPI()
+    app.include_router(brain.ultron_router)
+    monkeypatch.setattr(brain, "_STOPPED", {})
+    monkeypatch.setattr(brain, "_DESKTOP_SESSION", "a" * 64)
+    headers = [("origin", origin) for origin in origins]
+    if credential:
+        headers.append(("x-kim-voice-session", "a" * 64))
+    with TestClient(
+        app, base_url="http://127.0.0.1", client=("127.0.0.1", 12345)
+    ) as api:
+        denied = api.post(
+            "/v1/ultron/stop", headers=headers, json={"conversation_id": "pending"}
+        )
+        assert denied.status_code == 403
+        assert api.get("/v1/ultron/actions", headers=headers).status_code == 403
+        assert not brain._STOPPED
+        good = [("origin", brain._DESKTOP_ORIGIN), ("x-kim-voice-session", "a" * 64)]
+        path = "/v1/ultron/ready"
+        assert api.get(path, headers=good + [good[-1]]).status_code == 403
+        assert api.get(path, headers=good).status_code == 200

@@ -129,10 +129,24 @@ def _local_get(url: str, **kwargs: Any) -> httpx.Response:
     return response
 
 
+class DesktopVoiceActive(OSError):
+    """The packaged app owns its private voice backend."""
+
+
 def _is_ultron(port: int) -> bool:
     try:
         response = _local_get(f"http://127.0.0.1:{port}/v1/ultron/ready", timeout=2)
         return response.json() == {"service": "kim-voice", "protocol": "1"}
+    except httpx.HTTPStatusError as exc:
+        # A private desktop instance owns voice. Do not start another
+        # orchestrator on the next free port or send a transcript here.
+        denied = exc.response
+        if (
+            denied.status_code == 403
+            and denied.headers.get("X-KIM-Voice-Access") == "desktop"
+        ):
+            raise DesktopVoiceActive("Use the running KIM desktop for voice.") from None
+        return False
     except (httpx.HTTPError, ValueError, TypeError):
         return False
 
@@ -1433,7 +1447,9 @@ class UltronApp:
             self.set_state("error")
             if self.icon is not None and not self.done:
                 self.icon.notify(
-                    "Check local service ports and desktop.log, then restart KIM.",
+                    "Use the running KIM desktop for voice."
+                    if isinstance(exc, DesktopVoiceActive)
+                    else "Check local service ports and desktop.log, then restart KIM.",
                     "KIM voice service unavailable",
                 )
             return
