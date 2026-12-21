@@ -28,7 +28,7 @@ export function installedVoices(): SpeechSynthesisVoice[] {
 type Playback = 'done' | 'unavailable' | 'failed' | 'stopped';
 
 export async function speakLocal(
-  text: string, name: string, rate: number, signal: AbortSignal,
+  text: string, name: string, rate: number, signal: AbortSignal, onStart?: () => void,
 ): Promise<Playback> {
   if (signal.aborted) return 'stopped';
   const voice = localVoice(installedVoices(), name, /[\u0900-\u097f]/.test(text));
@@ -44,13 +44,14 @@ export async function speakLocal(
       function finish(result: Playback) {
         clearTimeout(timer);
         signal.removeEventListener('abort', stop);
-        utterance.onend = utterance.onerror = null;
+        utterance.onstart = utterance.onend = utterance.onerror = null;
         if (result !== 'done') {
           try { globalThis.speechSynthesis.cancel(); } catch { /* engine unavailable */ }
         }
         resolve(result);
       }
       signal.addEventListener('abort', stop, { once: true });
+      utterance.onstart = () => onStart?.();
       utterance.onend = () => finish('done');
       utterance.onerror = () => finish('failed');
       try { globalThis.speechSynthesis.speak(utterance); } catch { finish('failed'); }
