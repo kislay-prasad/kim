@@ -60,14 +60,31 @@ export async function holdMicrophone(
   lost: () => void,
 ) {
   const error = 'Could not coordinate with the tray. Check the local KIM service.';
-  async function renew(first: boolean) {
+  // The server returns voice to the tray after eight seconds. Count
+  // from submission (the earliest possible server claim), including sleep.
+  const checkpoint = () => {
+    const wall = Date.now();
+    const monotonic = performance.now();
+    return (limit: number) => Date.now() < wall || Date.now() - wall >= limit
+      || performance.now() - monotonic >= limit;
+  };
+  async function renew(first: boolean, previous?: (limit: number) => boolean) {
     if (signal.aborted) return;
+    if (previous?.(8000)) return lost();
+    const expired = checkpoint();
     const attempt = new AbortController();
     const stop = () => attempt.abort();
     signal.addEventListener('abort', stop, { once: true });
     const deadline = setTimeout(stop, 2500);
     try {
-      if (!await claim(attempt.signal) || attempt.signal.aborted) throw new Error(error);
+      // Aborting fetch alone cannot settle a stalled IPC credential request.
+      const stopped = new Promise<false>((resolve) => {
+        attempt.signal.addEventListener('abort', () => resolve(false), { once: true });
+      });
+      const granted = await Promise.race([claim(attempt.signal), stopped]);
+      if (!granted || attempt.signal.aborted || expired(2500) || previous?.(8000)) {
+        throw new Error(error);
+      }
     } catch {
       if (signal.aborted) return;
       if (first) throw new Error(error);
@@ -75,13 +92,14 @@ export async function holdMicrophone(
       return;
     } finally {
       clearTimeout(deadline);
+      attempt.abort();
       signal.removeEventListener('abort', stop);
     }
     if (signal.aborted) return;
     const cancel = () => clearTimeout(next);
     const next = setTimeout(() => {
       signal.removeEventListener('abort', cancel);
-      void renew(false);
+      void renew(false, expired);
     }, 2000);
     signal.addEventListener('abort', cancel, { once: true });
   }
