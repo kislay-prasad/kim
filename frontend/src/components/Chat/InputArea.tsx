@@ -109,7 +109,8 @@ export function InputArea() {
     available: speechAvailable,
     startRecording,
     stopRecording,
-  } = useSpeech();
+    cancel: cancelRecording,
+  } = useSpeech(JSON.stringify([activeId, selectedModel]), speechEnabled && !streamState.isStreaming);
 
   // Abort in-flight stream when the user switches models mid-generation.
   // This prevents errors from trying to continue a stream with a stale model.
@@ -141,6 +142,7 @@ export function InputArea() {
   }, [speechError]);
 
   const handleMicClick = useCallback(async () => {
+    if (speechState === 'starting' || speechState === 'transcribing') return cancelRecording();
     if (speechState === 'recording') {
       try {
         const text = await stopRecording();
@@ -153,7 +155,7 @@ export function InputArea() {
     } else {
       await startRecording();
     }
-  }, [speechState, startRecording, stopRecording]);
+  }, [speechState, startRecording, stopRecording, cancelRecording]);
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -173,7 +175,7 @@ export function InputArea() {
 
   const sendMessage = useCallback(async () => {
     const content = input.trim();
-    if (!content || streamState.isStreaming) return;
+    if (!content || streamState.isStreaming || speechState !== 'idle') return;
     if (!selectedModel) {
       toast.error('Pick a model first (⌘K)');
       return;
@@ -541,6 +543,7 @@ export function InputArea() {
     }
   }, [
     input,
+    speechState,
     activeId,
     selectedModel,
     streamState.isStreaming,
@@ -625,6 +628,11 @@ export function InputArea() {
           </button>
         ) : (
           <div className="flex items-center gap-1">
+            {speechState !== 'idle' && (
+              <button type="button" className="text-xs px-2" onClick={cancelRecording}>
+                Cancel voice input
+              </button>
+            )}
             <MicButton
               state={speechState}
               onClick={handleMicClick}
@@ -633,7 +641,7 @@ export function InputArea() {
             />
             <button
               onClick={sendMessage}
-              disabled={streamState.isStreaming || !input.trim() || modelLoading || !selectedModel}
+              disabled={speechState !== 'idle' || streamState.isStreaming || !input.trim() || modelLoading || !selectedModel}
               title={selectedModel ? 'Send message' : 'Pick a model first (⌘K)'}
               className="p-2 rounded-xl transition-colors shrink-0 cursor-pointer disabled:opacity-30 disabled:cursor-default"
               style={{

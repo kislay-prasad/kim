@@ -1,92 +1,73 @@
-import { useState, useCallback, useRef, useEffect } from 'react';
-import { transcribeAudio, fetchSpeechHealth } from '../lib/api';
+import { useState, useCallback, useRef, useEffect, useLayoutEffect } from 'react';
+import { ChatRecording, localSpeechAvailable } from '../lib/chatRecording';
 
-export type SpeechState = 'idle' | 'recording' | 'transcribing';
+export type SpeechState = 'idle' | 'starting' | 'recording' | 'transcribing';
 
-export function useSpeech() {
+export function useSpeech(scope: string, enabled: boolean) {
   const [state, setState] = useState<SpeechState>('idle');
   const [error, setError] = useState<string | null>(null);
   const [available, setAvailable] = useState(false);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const chunksRef = useRef<Blob[]>([]);
-  const streamRef = useRef<MediaStream | null>(null);
+  const current = useRef<ChatRecording | null>(null);
 
-  // Check if speech backend is available on mount
+  const cancel = useCallback(() => {
+    const recording = current.current;
+    current.current = null;
+    recording?.cancel();
+    setState('idle');
+  }, []);
+
+  useLayoutEffect(() => {
+    setState('idle');
+    const hide = () => { if (document.hidden) cancel(); };
+    document.addEventListener('visibilitychange', hide);
+    return () => {
+      document.removeEventListener('visibilitychange', hide);
+      current.current?.cancel();
+      current.current = null;
+    };
+  }, [scope, enabled, cancel]);
+
   useEffect(() => {
-    fetchSpeechHealth()
-      .then((health) => setAvailable(health.available))
-      .catch(() => setAvailable(false));
-  }, []);
+    setAvailable(false);
+    if (!enabled) return;
+    const controller = new AbortController();
+    localSpeechAvailable(controller.signal).then((ok) => {
+      if (!controller.signal.aborted) setAvailable(ok);
+    }).catch(() => undefined);
+    return () => controller.abort();
+  }, [enabled]);
 
-  const startRecording = useCallback(async (): Promise<void> => {
+  const startRecording = useCallback(async () => {
+    if (!enabled || !available || document.hidden || current.current) return;
     setError(null);
-
-    if (!navigator.mediaDevices?.getUserMedia) {
-      setError('Microphone not supported in this browser');
-      return;
-    }
-
+    const recording = new ChatRecording();
+    current.current = recording;
+    setState('starting');
+    const lost = () => {
+      if (current.current !== recording) return;
+      cancel();
+      setError('Recording stopped. Check microphone access, local service and the one-minute limit.');
+    };
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      streamRef.current = stream;
+      await recording.start(lost);
+      if (current.current === recording) setState('recording');
+    } catch { lost(); }
+  }, [enabled, available, cancel]);
 
-      const recorder = new MediaRecorder(stream);
-      chunksRef.current = [];
-
-      recorder.ondataavailable = (e) => {
-        if (e.data.size > 0) chunksRef.current.push(e.data);
-      };
-
-      recorder.start();
-      mediaRecorderRef.current = recorder;
-      setState('recording');
-    } catch (err) {
-      setError('Microphone access denied');
-      setState('idle');
+  const stopRecording = useCallback(async () => {
+    const recording = current.current;
+    if (!recording || state !== 'recording') return '';
+    setState('transcribing');
+    try {
+      const text = await recording.finish();
+      return current.current === recording && !document.hidden ? text : '';
+    } catch {
+      if (current.current === recording) setError('No verified local transcript. Check Whisper and retry.');
+      return '';
+    } finally {
+      if (current.current === recording) cancel();
     }
-  }, []);
+  }, [cancel, state]);
 
-  const stopRecording = useCallback(async (): Promise<string> => {
-    return new Promise((resolve, reject) => {
-      const recorder = mediaRecorderRef.current;
-      if (!recorder || recorder.state !== 'recording') {
-        reject(new Error('Not recording'));
-        return;
-      }
-
-      recorder.onstop = async () => {
-        setState('transcribing');
-
-        // Stop all audio tracks
-        streamRef.current?.getTracks().forEach((track) => track.stop());
-        streamRef.current = null;
-
-        const blob = new Blob(chunksRef.current, { type: recorder.mimeType || 'audio/webm' });
-        chunksRef.current = [];
-
-        try {
-          const result = await transcribeAudio(blob);
-          setState('idle');
-          resolve(result.text);
-        } catch (err) {
-          setState('idle');
-          const msg = err instanceof Error ? err.message : 'Transcription failed';
-          setError(msg);
-          reject(err);
-        }
-      };
-
-      recorder.stop();
-    });
-  }, []);
-
-  return {
-    state,
-    error,
-    available,
-    startRecording,
-    stopRecording,
-    isRecording: state === 'recording',
-    isTranscribing: state === 'transcribing',
-  };
+  return { state, error, available, startRecording, stopRecording, cancel };
 }
