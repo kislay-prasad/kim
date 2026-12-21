@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { useAppStore, type ThemeMode } from '../lib/store';
 import { authHeaders, getApiKey, setSessionApiKey } from '../lib/api';
+import { voiceFetch } from '../lib/localVoice';
 import { deviceTimeZone, listTimeZones, resolveTimeZone, utcOffsetLabel } from '../lib/timezone';
 import {
   checkHealth,
@@ -295,15 +296,28 @@ export function SettingsPage() {
   const updateSettings = useAppStore((s) => s.updateSettings);
   const [avatar, setAvatar] = useState('orb');
   useEffect(() => {
-    fetch('/v1/ultron/presence', { headers: authHeaders() })
+    voiceFetch('/v1/ultron/presence', { headers: authHeaders() })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => d?.look && setAvatar(d.look))
       .catch(() => {});
   }, []);
-  const switchAvatar = (look: string) => {
-    setAvatar(look);
-    fetch(`/v1/ultron/sentinel?on=${look === 'humanoid'}`, { method: 'POST', headers: authHeaders() }).catch(() => {});
-    showSaved();
+  const [savingAvatar, setSavingAvatar] = useState(false);
+  const [avatarError, setAvatarError] = useState('');
+  const switchAvatar = async (look: string) => {
+    setSavingAvatar(true);
+    setAvatarError('');
+    try {
+      const response = await voiceFetch(`/v1/ultron/sentinel?on=${look === 'humanoid'}`, {
+        method: 'POST', headers: authHeaders(),
+      });
+      if (!response.ok || (await response.json()).look !== look) throw new Error();
+      setAvatar(look);
+      showSaved();
+    } catch {
+      setAvatarError('Could not verify the saved appearance. Check the local service.');
+    } finally {
+      setSavingAvatar(false);
+    }
   };
   const conversations = useAppStore((s) => s.conversations);
   const serverInfo = useAppStore((s) => s.serverInfo);
@@ -471,7 +485,8 @@ export function SettingsPage() {
                 {[['orb', 'Orb'], ['humanoid', 'Humanoid']].map(([value, label]) => (
                   <button
                     key={value}
-                    onClick={() => switchAvatar(value)}
+                    disabled={savingAvatar}
+                    onClick={() => void switchAvatar(value)}
                     className="px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer"
                     style={{
                       background: avatar === value ? 'var(--color-surface)' : 'transparent',
@@ -484,6 +499,7 @@ export function SettingsPage() {
                 ))}
               </div>
             </SettingRow>
+            {avatarError && <p role="alert">{avatarError}</p>}
             <SettingRow label="Theme" description="Choose how Ultron looks">
               <div className="flex gap-1 p-0.5 rounded-lg" style={{ background: 'var(--color-bg-secondary)' }}>
                 {themeOptions.map((opt) => {
