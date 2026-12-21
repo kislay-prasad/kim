@@ -718,7 +718,11 @@ def execute(action: str, args: dict[str, Any]) -> str:
         from ultron.server import voice_clipboard
 
         return voice_clipboard.execute(
-            args["sequence"], operation=args.get("operation", "")
+            args.get("sequence", 0),
+            operation=args.get("operation", ""),
+            session=args.get("session", ""),
+            stop=args.get("stop"),
+            query=args.get("query", ""),
         )
     if action == "read_screen":
         return private_screen.execute(args)

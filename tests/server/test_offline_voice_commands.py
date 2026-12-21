@@ -1147,3 +1147,141 @@ def test_slowdown_respects_voice_mode_before_sampling(
     assert say("Why is my laptop slow?") == (voice_modes.DENIED, False)
     pressure_readings.cpu_percent.assert_not_called()
     pressure_readings.virtual_memory.assert_not_called()
+
+
+@pytest.fixture
+def saved_clips(say, monkeypatch):
+    from unittest.mock import Mock
+
+    from ultron.server import clipboard_history, voice_clipboard
+
+    monkeypatch.setattr(ultron_brain, "_STOPPED", {})
+    sequence = Mock(return_value=481)
+    read = Mock(return_value="Blue bicycle")
+    monkeypatch.setattr(voice_clipboard, "_sequence", sequence)
+    monkeypatch.setattr(voice_clipboard, "_read", read)
+    yield read, sequence
+    clipboard_history.clear("voice-test")
+
+
+def test_saved_clipboard_opt_in_search_relative_and_clear(saved_clips, say):
+    from ultron.server import clipboard_history
+
+    read, _ = saved_clips
+    assert say("Save my clipboard")[1]
+    say("cancel")
+    read.assert_not_called()
+    assert say("Read my clipboard")[1]
+    assert "Blue bicycle" in say("yes")[0]
+    assert "voice-test" not in clipboard_history._entries
+    for text in ("Blue bicycle", "demo@example.org"):
+        read.return_value = text
+        assert "ten minutes" in say("Keep the clipboard item")[0]
+        answer, pending = say("yes")
+        assert not pending and "Saved" in answer and text not in answer
+    for command in (
+        "Read what I copied before the address",
+        "Search clipboard history for bicycle",
+    ):
+        assert say(command)[1]
+        assert "Blue bicycle" in say("yes")[0]
+    read.assert_called_with(481)
+    assert read.call_count == 3
+    assert say("Clear clipboard history")[1]
+    say("cancel")
+    assert say("Clear my clipboard history")[1]
+    assert "Cleared" in say("yes")[0]
+    assert "voice-test" not in clipboard_history._entries
+    assert say("Search clipboard history for blue")[1]
+    assert "No unique" in say("yes")[0]
+    assert assistant_tools.memory_facts() == []
+    assert "bicycle" not in str(ultron_safety.recent_actions()).lower()
+
+
+@pytest.mark.parametrize(
+    "failure", ["owner", "secret", "sequence", "stop", "disabled", "mode"]
+)
+def test_clipboard_history_denial(saved_clips, say, monkeypatch, failure):
+    from ultron.server import clipboard_history, voice_modes
+
+    read, sequence = saved_clips
+    assert say("save the clipboard")[1]
+    if failure == "owner":
+        read.side_effect = ValueError
+    elif failure == "secret":
+        read.return_value = "OTP １２３４"
+    elif failure == "sequence":
+        sequence.return_value = 482
+    elif failure == "stop":
+        read.side_effect = lambda _: (
+            ultron_brain.stop_session("voice-test") or "private"
+        )
+    elif failure == "disabled":
+        monkeypatch.setenv("ULTRON_DISABLE_DESKTOP_CONTROL", "on")
+    elif failure == "mode":
+        monkeypatch.setattr(voice_modes, "_sessions", {})
+        voice_modes.command("voice-test", "companion mode")
+    assert "Saved" not in say("yes")[0]
+    if failure in {"disabled", "mode"}:
+        read.assert_not_called()
+    assert "voice-test" not in clipboard_history._entries
+
+
+def test_saved_clipboard_isolation_expiry_and_stop(saved_clips, say, monkeypatch):
+    import threading
+    from types import SimpleNamespace
+
+    from ultron.server import clipboard_history
+
+    now = [50]
+    monkeypatch.setattr(
+        clipboard_history, "time", SimpleNamespace(monotonic=lambda: now[0])
+    )
+    assert say("Save my clipboard")[1]
+    assert "Saved" in say("yes")[0]
+    assert clipboard_history.recall("other", "blue", False, threading.Event()) is None
+    assert say("Search clipboard history for blue")[1]
+    now[0] += 600
+    assert "No unique" in say("yes")[0]
+    assert "voice-test" not in clipboard_history._entries
+    assert say("Save my clipboard")[1]
+    assert "Saved" in say("yes")[0]
+    ultron_brain.stop_session("voice-test")
+    assert "voice-test" not in clipboard_history._entries
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "hunter2",
+        "api_key: abc",
+        "https://a.b/?k=demo",
+        "Bearer short",
+        "see ab12cd",
+        "seed phrase",
+    ],
+)
+def test_clipboard_retention_rejects_opaque_values(saved_clips, say, value):
+    from ultron.server import clipboard_history
+
+    read, _ = saved_clips
+    read.return_value = value
+    assert say("save my clipboard")[1]
+    assert "Saved" not in say("yes")[0]
+    assert "voice-test" not in clipboard_history._entries
+
+
+def test_multiple_saved_matches_require_disambiguation(saved_clips, say):
+    read, _ = saved_clips
+    for clip in ("Blue bicycle", "one@example.org", "Blue car", "two@example.org"):
+        read.return_value = clip
+        assert say("save my clipboard")[1]
+        assert "Saved" in say("yes")[0]
+    for request in (
+        "read what I copied before the address",
+        "search clipboard history for blue",
+    ):
+        assert say(request)[1]
+        assert "No unique" in say("yes")[0]
+    assert say("search clipboard history for bicycle")[1]
+    assert "Blue bicycle" in say("yes")[0]
