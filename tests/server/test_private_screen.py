@@ -17,6 +17,8 @@ def screen(tmp_path, monkeypatch):
     monkeypatch.setattr(ultron_brain, "_modules", lambda: (assistant_tools,))
     monkeypatch.setattr(private_screen, "LOCAL_URL", "http://127.0.0.1:11434")
     monkeypatch.setattr(private_screen, "VISION_MODEL", "demo")
+    monkeypatch.setattr(private_screen.app_tracker, "desktop_active", lambda: True)
+    monkeypatch.setattr(private_screen.voice_highlight, "_active", lambda: (21, 32))
 
     def forbidden(*args):
         pytest.fail("Unexpected model or web call")
@@ -849,3 +851,114 @@ def test_accessibility_fails_closed_and_recovers(screen, focused, failure, monke
 
     assert fresh("What is focused?")[1]
     assert "Private button" in fresh("yes")[0]
+
+
+@pytest.mark.parametrize("changed", ["locked", "window"])
+@pytest.mark.parametrize("stage", ["before", "capture", "inference"])
+def test_primary_screen_requires_same_active_desktop(
+    screen, monkeypatch, changed, stage
+):
+    say, image, _, post = screen
+    assert say("read my screen")[1]
+
+    def change():
+        if changed == "locked":
+            monkeypatch.setattr(
+                private_screen.app_tracker, "desktop_active", lambda: False
+            )
+        else:
+            monkeypatch.setattr(
+                private_screen.voice_highlight, "_active", lambda: (21, 55)
+            )
+
+    def model(url, **kwargs):
+        response = MagicMock()
+        if url.endswith("/show"):
+            response.json.return_value = {"capabilities": ["vision"]}
+        else:
+            if stage == "inference":
+                change()
+            response.json.return_value = {"message": {"content": "private answer"}}
+        return response
+
+    post.side_effect = model
+    if stage == "before":
+        change()
+    if stage == "capture":
+        image.side_effect = lambda: change() or "private pixels"
+    answer, pending = say("yes")
+    assert not pending and "private" not in answer
+    assert image.call_count == int(stage != "before")
+    assert sum(c.args[0].endswith("/chat") for c in post.call_args_list) == int(
+        stage == "inference"
+    )
+    assert "screen" not in ultron_brain._DRAFTS
+    monkeypatch.setattr(private_screen.app_tracker, "desktop_active", lambda: True)
+    assert say("read my screen")[1]
+    say("cancel")
+
+
+@pytest.mark.parametrize(
+    "request_text", ["describe this window", "read screen", "read my selection"]
+)
+def test_no_preview_on_unknown_desktop(screen, monkeypatch, request_text):
+    say, image, factory, _ = screen
+    monkeypatch.setattr(private_screen.app_tracker, "desktop_active", lambda: False)
+    assert not say(request_text)[1]
+    factory.assert_not_called()
+    image.assert_not_called()
+
+
+def test_selection_hidden_if_desktop_locks_during_read(screen, focused, monkeypatch):
+    say, image, factory, _ = screen
+    _, _, span = focused
+    assert say("read my selection")[1]
+
+    def lock(_):
+        monkeypatch.setattr(private_screen.app_tracker, "desktop_active", lambda: False)
+        return "private selection"
+
+    span.GetText.side_effect = lock
+    assert "private selection" not in say("yes")[0]
+    span.GetText.assert_called_once()
+    factory.assert_not_called()
+    image.assert_not_called()
+
+
+@pytest.mark.parametrize("stage", ["probe", "capture", "answer"])
+@pytest.mark.parametrize("reason", ["permission", "deadline"])
+def test_screen_authority_rechecked_during_model_work(
+    screen, monkeypatch, stage, reason
+):
+    from ultron.server import voice_modes
+
+    say, image, _, post = screen
+    monkeypatch.setattr(voice_modes, "_sessions", {})
+    assert say("read my screen")[1]
+    draft = ultron_brain._DRAFTS["screen"]
+
+    def revoke():
+        if reason == "deadline":
+            draft["expires"] = 0
+        else:
+            voice_modes.command("screen", "companion mode")
+
+    def answer(url, **kwargs):
+        response = MagicMock()
+        if url.endswith("/show"):
+            if stage == "probe":
+                revoke()
+            response.json.return_value = {"capabilities": ["vision"]}
+        else:
+            if stage == "answer":
+                revoke()
+            response.json.return_value = {"message": {"content": "private text"}}
+        return response
+
+    post.side_effect = answer
+    if stage == "capture":
+        image.side_effect = lambda: revoke() or "private image"
+    result, pending = say("confirm")
+    assert not pending and "private" not in result
+    assert image.call_count == int(stage != "probe")
+    assert post.call_count == (2 if stage == "answer" else 1)

@@ -7,7 +7,7 @@ import threading
 import time
 from typing import Any
 
-from ultron.server import voice_highlight
+from ultron.server import app_tracker, voice_highlight
 from ultron.server.ultron_safety import desktop_control_disabled, looks_secret
 
 _REQUESTS = {
@@ -115,7 +115,13 @@ def _sample(
 
 def read(args: dict[str, Any], stop: threading.Event) -> str:
     task, window = args.get("task"), args.get("window")
-    if task not in _PURPOSE or set(args) != {"scope", "task", "window", "stop"}:
+    if task not in _PURPOSE or set(args) != {
+        "scope",
+        "task",
+        "window",
+        "stop",
+        "allowed",
+    }:
         return "Accessibility scope unavailable. Ask again."
     started = time.monotonic()
 
@@ -125,6 +131,8 @@ def read(args: dict[str, Any], stop: threading.Event) -> str:
             and time.monotonic() - started < 4
             and not stop.is_set()
             and not desktop_control_disabled()
+            and app_tracker.desktop_active()
+            and args["allowed"]()
         )
 
     try:

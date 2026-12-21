@@ -626,6 +626,14 @@ def _approved(
                             "expires": min(draft["expires"], time.monotonic() + 30),
                         }
                         return prompt
+                if action == "read_screen":
+                    args = {
+                        **args,
+                        "allowed": lambda: (
+                            voice_modes.allows(conv, "read_screen")
+                            and _approval_interrupted(conv, draft) is None
+                        ),
+                    }
                 if draft["action"] == "local_notifications":
                     args = {**args, "session": conv}
                 if (
