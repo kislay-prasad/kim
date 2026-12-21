@@ -38,11 +38,18 @@ export async function transcribeAudio(blob: Blob, filename: string, signal?: Abo
   return response.json();
 }
 
-export async function synthesizeSpeech(text: string, opts: { voiceId: string; speed: number; signal?: AbortSignal }) {
+export async function synthesizeSpeech(text: string, opts: { voiceId?: string; speed?: number; signal?: AbortSignal }) {
   const response = await voiceFetch('/v1/speech/synthesize?local_only=true', {
     method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ text, voice_id: opts.voiceId, speed: opts.speed }), signal: opts.signal,
   });
   if (!response.ok) throw new Error('Local speech unavailable');
   return response.blob();
+}
+
+export async function localOutputHealth(): Promise<{ available: boolean }> {
+  const response = await voiceFetch('/v1/speech/tts/health', { headers: authHeaders() });
+  if (!response.ok) return { available: false };
+  const health = await response.json();
+  return { available: health?.available === true && health.backend === 'kokoro' };
 }

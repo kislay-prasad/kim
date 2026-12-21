@@ -1,5 +1,6 @@
 import { freshTranscript, VoiceCapture } from '../lib/voiceCapture';
 import { filterPlayback, STOP_WORDS } from '../lib/voiceEcho';
+import { claimVoiceInput } from '../lib/chatRecording';
 import { holdMicrophone, requestMicrophone, requestsMicOff } from '../lib/voiceMicrophone';
 import { installedVoices, localVoice, speakLocal } from '../lib/systemSpeech';
 import { LocalDictation } from '../components/LocalDictation';
@@ -730,13 +731,7 @@ export function UltronPage() {
     setRequestingMic(true);
     try {
       await requestMicrophone(controller.signal, async (stream) => {
-        await holdMicrophone(controller.signal, async (signal) => {
-          const response = await voiceFetch('/v1/ultron/microphone', {
-            method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }),
-            body: '{}', signal,
-          });
-          return response.ok && (await response.json())?.listening === true;
-        }, () => {
+        await holdMicrophone(controller.signal, claimVoiceInput, () => {
           if (micRequest.current !== controller) return;
           shutdown();
           say({ role: 'system', text: 'Microphone paused. Lost contact with the local KIM service.' });

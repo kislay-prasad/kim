@@ -15,14 +15,14 @@ export function MicButton({ state, onClick, disabled, reason }: MicButtonProps) 
     reason === 'not-enabled'
       ? 'Enable in Settings'
       : reason === 'no-backend'
-        ? 'Speech backend not configured'
+        ? 'Local Whisper unavailable'
         : reason === 'streaming'
           ? 'Wait for response'
           : state === 'recording'
-            ? 'Stop recording'
+            ? 'Transcribe into draft'
             : state === 'transcribing'
-              ? 'Transcribing...'
-              : 'Voice input';
+              ? 'Transcribing locally'
+              : state === 'starting' ? 'Cancel microphone request' : 'Dictate locally';
 
   const isInactive = disabled || state === 'transcribing';
 
@@ -33,6 +33,8 @@ export function MicButton({ state, onClick, disabled, reason }: MicButtonProps) 
       onMouseLeave={() => setShowTooltip(false)}
     >
       <button
+        aria-label={tooltipText}
+        title={tooltipText}
         onClick={onClick}
         disabled={isInactive}
         className="p-2 rounded-xl transition-all shrink-0"

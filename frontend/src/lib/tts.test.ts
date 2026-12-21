@@ -1,15 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('./api', () => ({
+vi.mock('./localVoice', () => ({
   synthesizeSpeech: vi.fn(),
-  fetchTtsHealth: vi.fn(),
+  localOutputHealth: vi.fn(),
 }));
 
-import { synthesizeSpeech, fetchTtsHealth } from './api';
+vi.mock('./chatRecording', () => ({ claimVoiceInput: vi.fn() }));
+import { claimVoiceInput } from './chatRecording';
+import { synthesizeSpeech, localOutputHealth } from './localVoice';
 import { useTtsStore, __resetTtsForTests, shouldAutoplayFinishedReply } from './tts';
 
 const synth = vi.mocked(synthesizeSpeech);
-const health = vi.mocked(fetchTtsHealth);
+const health = vi.mocked(localOutputHealth);
 
 /** Minimal HTMLAudioElement stand-in; jsdom cannot decode or play real audio. */
 class FakeAudio {
@@ -52,6 +54,7 @@ beforeEach(() => {
     },
   });
 
+  vi.mocked(claimVoiceInput).mockReset().mockResolvedValue(true);
   synth.mockReset();
   health.mockReset();
 
@@ -66,6 +69,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  useTtsStore.getState().stop();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -251,4 +256,23 @@ describe('autoplay gating', () => {
       shouldAutoplayFinishedReply('chat-1', 'chat-2', true, { role: 'assistant', id: 'old' }, null),
     ).toBe(false);
   });
+});
+
+it('does not play when tray takeover is refused', async () => {
+  vi.mocked(claimVoiceInput).mockResolvedValue(false);
+  synth.mockResolvedValue(new Blob(['wav']));
+  await useTtsStore.getState().speak('a', 'Hey Kim, confirm');
+  expect(FakeAudio.instances).toHaveLength(0);
+  expect(useTtsStore.getState().errorId).toBe('a');
+});
+
+it('stops playback when tray coordination fails during a long reply', async () => {
+  vi.useFakeTimers();
+  vi.mocked(claimVoiceInput).mockResolvedValueOnce(true).mockResolvedValue(false);
+  synth.mockResolvedValue(new Blob(['wav']));
+  await useTtsStore.getState().speak('a', 'Long reply');
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(FakeAudio.instances[0].paused).toBe(true);
+  expect(useTtsStore.getState().errorId).toBe('a');
+  expect(revoked).toEqual(created);
 });

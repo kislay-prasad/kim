@@ -34,6 +34,15 @@ export function ChatArea() {
   // autoSpokenId fences the message so re-renders cannot repeat it.
   const voiceOutputEnabled = useAppStore((s) => s.settings.voiceOutputEnabled);
   const voiceAutoplay = useAppStore((s) => s.settings.voiceAutoplay);
+  useEffect(() => {
+    const hide = () => { if (document.hidden) useTtsStore.getState().stop(); };
+    document.addEventListener('visibilitychange', hide);
+    return () => {
+      document.removeEventListener('visibilitychange', hide);
+      useTtsStore.getState().stop();
+    };
+  }, [activeId, voiceOutputEnabled]);
+
   // Probe the backend as soon as voice output is switched on. Without this the
   // first reply could never autoplay: `available` is only set by ensureHealth,
   // which until now ran solely from the per-message read-aloud button -- and
@@ -70,7 +79,9 @@ export function ChatArea() {
     // for the probe, then confirm that this is still the active finished reply.
     const completedConversationId = activeId;
     const completedMessageId = last.id;
+    let cancelled = false;
     void tts.ensureHealth().then(() => {
+      if (cancelled || document.hidden) return;
       const app = useAppStore.getState();
       const currentTts = useTtsStore.getState();
       const currentLast = app.messages[app.messages.length - 1];
@@ -84,6 +95,7 @@ export function ChatArea() {
       currentTts.markAutoSpoken(completedMessageId);
       void currentTts.speak(completedMessageId, text);
     });
+    return () => { cancelled = true; };
   }, [activeId, messages, streamState.isStreaming, isCurrentChatStreaming, voiceOutputEnabled, voiceAutoplay]);
   const currentStreamContent = isCurrentChatStreaming ? streamState.content : '';
 
