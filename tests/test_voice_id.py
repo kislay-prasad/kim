@@ -102,13 +102,14 @@ def test_voice_check_stops_reading_when_upload_exceeds_limit(monkeypatch):
 
     import pytest
     from fastapi import HTTPException
+    from starlette.datastructures import Headers
 
     from ultron.server import ultron_brain
 
     monkeypatch.setattr(voice_id, "active", lambda: True)
 
     class OversizedRequest:
-        headers = {"host": "127.0.0.1"}
+        headers = Headers({"host": "127.0.0.1"})
 
         async def stream(self):
             # One chunk already exceeds the 30-second limit at 8 kHz.
