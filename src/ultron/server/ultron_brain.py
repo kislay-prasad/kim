@@ -647,6 +647,15 @@ def _approved(
                     "saved_workspace",
                 }:
                     args = {**args, "stop": _ACTIVE[conv]}
+                if action in {"window_layout", "saved_workspace"}:
+                    args = {
+                        **args,
+                        "allowed": lambda: (
+                            desktop_control_enabled()
+                            and voice_modes.allows(conv, action)
+                            and _approval_interrupted(conv, draft) is None
+                        ),
+                    }
                 if (
                     draft["action"] == "local_files"
                     and "activity_scope" in args

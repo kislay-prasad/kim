@@ -102,6 +102,7 @@ def layout(desktop, monkeypatch):
 
     say, _, _ = desktop
     monkeypatch.setattr(ultron_brain, "desktop_control_enabled", lambda: True)
+    monkeypatch.setattr(layout.app_tracker, "desktop_active", lambda: True)
     monkeypatch.setattr(ultron_brain, "_modules", lambda: (layout,))
     items = [layout.Window(101, 10, 1.5, "code"), layout.Window(102, 20, 2.5, "msedge")]
     monkeypatch.setattr(layout, "inventory", lambda: items)
@@ -285,3 +286,119 @@ def test_workflow_rejects_freeform_input_and_arbitrary_steps(workflow):
         assert not say("record workflow Atlas " + text)[1]
     assert "No workflows" in say("list workflows")[0]
     start.assert_not_called()
+
+
+@pytest.fixture
+def monitors(layout, monkeypatch):
+    from ultron.server import display_layout
+
+    displays = [
+        display_layout.Display(4, 1, True, (0, 0, 1920, 1000)),
+        display_layout.Display(5, 2, False, (-1681, -60, 1681, 970)),
+    ]
+    monkeypatch.setattr(display_layout, "displays", lambda: displays)
+    return layout, displays
+
+
+PAIR = "Put VS Code on the left and Edge on the right on "
+
+
+@pytest.mark.parametrize("which", ["my second screen", "monitor 2", "display two"])
+def test_secondary_layout_uses_explicit_work_area_and_separate_approval(
+    monitors, which
+):
+    from unittest.mock import call
+
+    (say, items, change, _), _displays = monitors
+    prompt, pending = say(PAIR + which)
+    assert pending and "display 2" in prompt and "1681" in prompt
+    say("cancel")
+    change.assert_not_called()
+    assert say(PAIR + which)[1]
+    assert "arranged" in say("yes")[0]
+    assert change.call_args_list == [
+        call(items[0], (-1681, -60, 840, 970)),
+        call(items[1], (-841, -60, 841, 970)),
+    ]
+
+
+@pytest.mark.parametrize(
+    "reason", ["removed", "work_area", "replaced", "lock", "disabled", "duplicate"]
+)
+def test_monitor_approval_rechecked(monitors, monkeypatch, reason):
+    from dataclasses import replace
+
+    from ultron.server import app_tracker
+
+    (say, items, change, _), displays = monitors
+    assert say(PAIR + "display 2")[1]
+    if reason == "removed":
+        displays.pop()
+    if reason == "work_area":
+        displays[1] = replace(displays[1], area=(10, 20, 500, 500))
+    if reason == "replaced":
+        displays[1] = replace(displays[1], handle=10)
+    if reason == "lock":
+        monkeypatch.setattr(app_tracker, "desktop_active", lambda: False)
+    if reason == "disabled":
+        monkeypatch.setattr(ultron_brain, "desktop_control_enabled", lambda: False)
+    if reason == "duplicate":
+        items.append(replace(items[1], hwnd=500))
+    assert "arranged" not in say("yes")[0]
+    change.assert_not_called()
+
+
+def test_additional_monitor_requires_number_and_no_primary_fallback(monitors):
+    from dataclasses import replace
+
+    (say, _, change, _), displays = monitors
+    displays.append(replace(displays[1], number=3, handle=6))
+    for label in ["my second screen", "display five", "the projector"]:
+        assert not say(PAIR + label)[1]
+    change.assert_not_called()
+    assert say(PAIR + "display three")[1]
+    say("cancel")
+
+
+def test_hot_unplug_stops_second_move_and_allows_new_review(monitors):
+    (say, _, change, _), displays = monitors
+    assert say(PAIR + "display 2")[1]
+    change.side_effect = lambda *_: bool(displays.pop())
+    assert "Stopped" in say("yes")[0]
+    change.assert_called_once()
+    change.side_effect = None
+    assert say(PAIR + "display one")[1]
+    assert "arranged" in say("confirm")[0]
+
+
+@pytest.mark.skipif(windows_apps.os.name != "nt", reason="Windows User32 required")
+def test_native_monitor_work_areas_are_readable_without_moving_windows():
+    from ultron.server import display_layout
+
+    displays = display_layout.displays()
+    assert displays and sum(item.primary for item in displays) == 1
+    for display in displays:
+        assert display.handle and display.number > 0
+        left, right = display.halves()
+        assert left[0] + left[2] == right[0]
+        assert left[2] + right[2] == display.area[2]
+
+
+def test_display_enumeration_failure_never_changes_windows(monitors, monkeypatch):
+    from ultron.server import display_layout
+
+    (say, _, change, _), _displays = monitors
+    assert say(PAIR + "display two")[1]
+    monkeypatch.setattr(display_layout, "displays", Mock(side_effect=OSError))
+    assert "changed" in say("yes")[0]
+    assert not say(PAIR + "display two")[1]
+    change.assert_not_called()
+
+
+def test_stop_during_arrangement_prevents_the_next_move(monitors, monkeypatch):
+    (say, _, change, _), _displays = monitors
+    monkeypatch.setattr(ultron_brain, "_STOPPED", {})
+    assert say(PAIR + "display two")[1]
+    change.side_effect = lambda *_: ultron_brain.stop_session("apps") or True
+    say("confirm")
+    change.assert_called_once()

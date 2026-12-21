@@ -11,7 +11,7 @@ from typing import Any
 
 import psutil
 
-from ultron.server import app_tracker
+from ultron.server import app_tracker, display_layout
 
 TOOLS: list[dict[str, Any]] = []
 NAMES = {"window_layout"}
@@ -19,6 +19,11 @@ _FOCUS = re.compile(r"(?:focus|switch to) ([\w .+-]{1,60})", re.I)
 _PAIR = re.compile(
     r"(?:put|place) ([\w .+-]{1,60}?) on (?:the )?left and "
     r"([\w .+-]{1,60}?) on (?:the )?right",
+    re.I,
+)
+_ON_DISPLAY = re.compile(
+    _PAIR.pattern + r" on (?:my |the )?(?:(?:display|monitor|screen) (\w+)"
+    r"|(primary|other|secondary|second) (?:display|monitor|screen))",
     re.I,
 )
 Box = tuple[int, int, int, int]
@@ -33,7 +38,12 @@ class Window:
 
 
 def requested(text: str) -> bool:
-    return bool(_PAIR.fullmatch(text) or _FOCUS.fullmatch(text))
+    return bool(
+        _PAIR.fullmatch(text)
+        or _FOCUS.fullmatch(text)
+        or _ON_DISPLAY.fullmatch(text)
+        or _PAIR.match(text)
+    )
 
 
 def executable(label: str) -> str | None:
@@ -151,36 +161,75 @@ def _change(item: Window, box: Box | None) -> bool:
 
 
 def run(name: str, args: dict[str, Any], said: str) -> str | dict[str, Any]:
-    match = _PAIR.fullmatch(said) or _FOCUS.fullmatch(said)
+    if not app_tracker.desktop_active():
+        return "Unlock this desktop before arranging windows."
+    explicit = _ON_DISPLAY.fullmatch(said)
+    match = explicit or _PAIR.fullmatch(said) or _FOCUS.fullmatch(said)
     if not match:
         return "Ask directly to focus or arrange open apps."
-    names = match.groups()
+    names = match.groups()[:2]
+    plan: dict[str, Any] = {}
+    destination = "primary display"
+    if explicit:
+        label = (explicit[3] or explicit[4]).casefold()
+        display = display_layout.select(label)
+        if not display:
+            return "Choose a unique connected display by number. No windows moved."
+        plan.update(display=display, label=label)
+        destination = (
+            f"display {display.number}, "
+            f"{display.area[2]} by {display.area[3]} usable pixels"
+        )
     windows = resolve(names)
     if not windows:
         return "Open one window per named app. I need a unique exact match."
-    boxes = halves() if len(names) == 2 else (None,)
+    boxes = display.halves() if explicit else halves() if len(names) == 2 else (None,)
     question = (
-        f"Put {names[0]} on the left and {names[1]} on the right, primary display?"
+        f"Put {names[0]} on the left and {names[1]} on the right, {destination}?"
         if len(names) == 2
         else f"Bring {names[0]} to the foreground?"
     )
     return {
         "confirm": question + " Say yes or cancel.",
         "action": "window_layout",
-        "args": {"names": names, "windows": windows, "boxes": boxes},
+        "args": {"names": names, "windows": windows, "boxes": boxes, **plan},
     }
 
 
 def execute(action: str, args: dict[str, Any]) -> str:
     names, windows, boxes = args["names"], args["windows"], args["boxes"]
     stop: threading.Event = args["stop"]
-    if (
-        action != "window_layout"
-        or resolve(names) != windows
-        or (len(names) == 2 and halves() != boxes)
-    ):
-        return "The windows or display changed. Review again."
+    allowed = args["allowed"]
+
+    def valid() -> bool:
+        if stop.is_set() or not allowed() or not app_tracker.desktop_active():
+            return False
+        try:
+            if resolve(names) != windows:
+                return False
+            if "display" in args:
+                current = display_layout.select(args["label"])
+                return (
+                    current is not None
+                    and current == args["display"]
+                    and current.halves() == boxes
+                )
+            return boxes == (halves() if len(names) == 2 else (None,))
+        except (OSError, ValueError):
+            return False
+
+    if action != "window_layout" or not valid():
+        return "The windows, display or permission changed. Review again."
     for i, (window, box) in enumerate(zip(windows, boxes, strict=True)):
-        if stop.is_set() or not _change(window, box):
+        try:
+            if (
+                (i and not valid())
+                or stop.is_set()
+                or not allowed()
+                or not _change(window, box)
+                or not valid()
+            ):
+                return f"Stopped. Verified {i} of {len(names)} window changes."
+        except OSError:
             return f"Stopped. Verified {i} of {len(names)} window changes."
     return "Windows arranged." if len(names) == 2 else "Window focused."
