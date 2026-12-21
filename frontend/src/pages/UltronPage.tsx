@@ -1,3 +1,4 @@
+import { VoiceCapture } from '../lib/voiceCapture';
 import { filterPlayback, STOP_WORDS } from '../lib/voiceEcho';
 import { requestMicrophone, requestsMicOff } from '../lib/voiceMicrophone';
 import { installedVoices, localVoice, speakLocal } from '../lib/systemSpeech';
@@ -215,8 +216,7 @@ export function UltronPage() {
   const micAnalyserRef = useRef<AnalyserNode | null>(null);
 
   const outAnalyserRef = useRef<AnalyserNode | null>(null);
-  const recorderRef = useRef<MediaRecorder | null>(null);
-  const chunksRef = useRef<Blob[]>([]);
+  const [capture] = useState(() => new VoiceCapture());
   const vadRef = useRef({ floor: 0.01, aboveSince: 0, belowSince: 0, speech: false, speechStart: 0, recStart: 0 });
 
   const abortRef = useRef<AbortController | null>(null);
@@ -289,35 +289,16 @@ export function UltronPage() {
   const startRecorder = useCallback(() => {
     const stream = streamRef.current;
     if (!stream) return;
-    const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : '';
-    const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
-    const chunks: Blob[] = [];
-    chunksRef.current = chunks;
-    rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-    rec.start();
-    recorderRef.current = rec;
+    capture.start(stream);
     Object.assign(vadRef.current, { speech: false, aboveSince: 0, belowSince: 0, recStart: performance.now() });
-  }, []);
-
-  const stopRecorder = useCallback(
-    () =>
-      new Promise<Blob | null>((resolve) => {
-        const rec = recorderRef.current;
-        recorderRef.current = null;
-        if (!rec || rec.state === 'inactive') return resolve(null);
-        const chunks = chunksRef.current;
-        rec.onstop = () => resolve(new Blob(chunks, { type: rec.mimeType || 'audio/webm' }));
-        rec.stop();
-      }),
-    [],
-  );
+  }, [capture]);
 
   /** Back to listening if the mic is live, else standby. */
   const resume = useCallback(() => {
     if (!streamRef.current) return go('idle');
     go('listening');
-    if (!recorderRef.current) startRecorder();
-  }, [go, startRecorder]);
+    if (!capture.active) startRecorder();
+  }, [capture, go, startRecorder]);
 
   // ----------------------------------------------------------------- speaking
   const playKokoro = useCallback(async (blob: Blob, runId: number) => {
@@ -528,8 +509,9 @@ export function UltronPage() {
           }
         } else await playBrowser(part, runId);
       }
+      if (runId !== runIdRef.current) return;
       spokeAtRef.current = performance.now();
-      if (runId === runIdRef.current) resume();
+      resume();
     },
     [go, playBrowser, playKokoro, resume, say],
   );
@@ -555,7 +537,8 @@ export function UltronPage() {
             say({ role: 'system', text: d.suggestion });
           }
           for (const ev of d?.events ?? []) {
-            if (canAnnounceEvent(ev) && (phaseRef.current === 'idle' || phaseRef.current === 'listening')) {
+            if (canAnnounceEvent(ev) && !document.hidden && tourRef.current === null
+                && capture.beginAnnouncement(phaseRef.current, vadRef.current, awakeRef.current)) {
               void announce(ev.text);
             } else say({ role: 'system', text: ev.text });
             // Confirm transcript handoff only. This cannot prove audible playback.
@@ -573,17 +556,17 @@ export function UltronPage() {
     tick(); // at once, so the saved look (orb or humanoid) shows on open
     const id = setInterval(tick, 4000);
     return () => { active = false; clearInterval(id); };
-  }, [announce, say]);
+  }, [announce, capture, say]);
 
   const stopMic = useCallback(() => {
-    void stopRecorder();
+    capture.discard();
     micRequest.current?.abort();
     micRequest.current = null;
     setRequestingMic(false);
     streamRef.current = null;
     micAnalyserRef.current = null;
     if (phaseRef.current === 'listening') go('idle');
-  }, [go, stopRecorder]);
+  }, [capture, go]);
 
   const shutdown = useCallback(() => {
     stopSession();
@@ -646,7 +629,7 @@ export function UltronPage() {
     const playback = spokenRef.current;
     const ended = spokeAtRef.current;
     go('thinking');
-    const blob = await stopRecorder();
+    const blob = await capture.finish();
     if (run !== runIdRef.current || !streamRef.current) return;
     if (!blob || blob.size < 2000) return resume();
     try {
@@ -670,7 +653,7 @@ export function UltronPage() {
       say({ role: 'system', text: 'Local transcription failed. Check Whisper or type your command.' });
       resume();
     }
-  }, [go, handleHeard, orbBeat, resume, say, stopRecorder]);
+  }, [capture, go, handleHeard, orbBeat, resume, say]);
 
   const startMic = useCallback(async () => {
     if (micRequest.current) return;
@@ -730,7 +713,7 @@ export function UltronPage() {
     }
     if (abortRef.current || STOP_WORDS.test(t)) stopSession();
     interrupt();
-    void stopRecorder();
+    capture.discard();
     if (STOP_WORDS.test(t)) return resume();
     void respond(t);
   };
@@ -820,7 +803,7 @@ export function UltronPage() {
         }
       } else loudSince = 0;
 
-      if (p === 'listening' && recorderRef.current) {
+      if (p === 'listening' && capture.active) {
         const v = vadRef.current;
         const thr = Math.max(THRESHOLDS[settingsRef.current.sensitivity - 1] ?? 0.018, v.floor * 3);
         if (!v.speech) v.floor = v.floor * 0.98 + Math.min(micLevel, 0.05) * 0.02;
@@ -837,8 +820,9 @@ export function UltronPage() {
         }
         if (v.speech && ((v.belowSince && t - v.belowSince > settingsRef.current.pauseMs) || t - v.speechStart > MAX_UTTERANCE_MS)) {
           void finishUtterance();
-        } else if (!v.speech && t - v.recStart > IDLE_RECORDER_RESET_MS) {
-          void stopRecorder().then(() => phaseRef.current === 'listening' && startRecorder());
+        } else if (!v.speech && !v.aboveSince && t - v.recStart > IDLE_RECORDER_RESET_MS) {
+          capture.discard();
+          startRecorder();
         }
       }
 
@@ -910,7 +894,7 @@ export function UltronPage() {
       cancelAnimationFrame(raf);
       orb?.dispose();
     };
-  }, [finishUtterance, interrupt, resume, startRecorder, stopRecorder, stopSession, settings.orb]);
+  }, [capture, finishUtterance, interrupt, resume, startRecorder, stopSession, settings.orb]);
 
   // ------------------------------------------------------------------- view
   const accent = ACCENTS[settings.accent].c;
