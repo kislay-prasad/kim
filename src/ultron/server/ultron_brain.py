@@ -1168,6 +1168,10 @@ def _command_text(said: str) -> str:
 
 def _instant(conv: str, said: str) -> str | None:
     command = _command_text(said)
+    if re.match(
+        r"^(?:dictate\b|(?:begin|start|open) (?:local )?dictation\b)", command, re.I
+    ):
+        return "Open Dictate in the KIM voice window. Nothing was sent or saved."
     if notice := voice_projects.device_request(command.rstrip("?.!")):
         return notice
     if re.fullmatch(

@@ -2,6 +2,8 @@ import { VoiceCapture } from '../lib/voiceCapture';
 import { filterPlayback, STOP_WORDS } from '../lib/voiceEcho';
 import { requestMicrophone, requestsMicOff } from '../lib/voiceMicrophone';
 import { installedVoices, localVoice, speakLocal } from '../lib/systemSpeech';
+import { LocalDictation } from '../components/LocalDictation';
+import { appendDictation, dictationInput } from '../lib/localDictation';
 import { KimFace } from '../components/KimFace';
 import { avatarPose } from '../lib/avatarPose';
 import { VoiceGuide } from '../components/VoiceGuide';
@@ -175,6 +177,9 @@ export function UltronPage() {
   const [phase, setPhase] = useState<Phase>('idle');
   const [log, setLog] = useState<Line[]>([]);
   const [draft, setDraft] = useState('');
+  const dictating = useRef(false);
+  const [dictation, setDictation] = useState<string | null>(null);
+  const [dictationIssue, setDictationIssue] = useState('');
   const [diagnostics, setDiagnostics] = useState<string[]>([]);
   const [showGuide, setShowGuide] = useState(false);
   const [showProjects, setShowProjects] = useState(false);
@@ -568,7 +573,7 @@ export function UltronPage() {
             say({ role: 'system', text: d.suggestion });
           }
           for (const ev of d?.events ?? []) {
-            if (canAnnounceEvent(ev) && !document.hidden && tourRef.current === null
+            if (!dictating.current && canAnnounceEvent(ev) && !document.hidden && tourRef.current === null
                 && capture.beginAnnouncement(phaseRef.current, vadRef.current, awakeRef.current)) {
               void announce(ev.text);
             } else say({ role: 'system', text: ev.text });
@@ -609,9 +614,26 @@ export function UltronPage() {
     go('idle');
   }, [go, interrupt, stopMic, stopSession]);
 
+  const beginDictation = useCallback((text: string) => {
+    dictating.current = true;
+    stopSession();
+    interrupt();
+    capture.discard();
+    setDictation(text);
+    setDictationIssue('');
+    resume();
+  }, [capture, interrupt, resume, stopSession]);
+
   /** Shared by both ears: filter noise, apply the wake word, then answer. */
   const handleHeard = useCallback(
     async (raw: string) => {
+      const literal = dictationInput(raw, dictating.current);
+      if (literal?.type === 'pause') return shutdown();
+      if (literal?.type === 'append') {
+        setDictationIssue('');
+        setDictation((previous) => previous === null ? null : appendDictation(previous, literal.text));
+        return resume();
+      }
       let said = raw.trim();
       // Always listening: speaking over Ultron interrupts it (echo of its own
       // voice was already filtered out by the recognizer).
@@ -649,9 +671,11 @@ export function UltronPage() {
         say({ role: 'system', text: 'Voice window microphone off. Tray listening is controlled separately.' });
         return;
       }
+      const command = dictationInput(said, false);
+      if (command?.type === 'start') return beginDictation(command.text);
       await respond(said);
     },
-    [interrupt, orbBeat, respond, resume, say, shutdown, stopSession],
+    [beginDictation, interrupt, orbBeat, respond, resume, say, shutdown, stopSession],
   );
   const finishUtterance = useCallback(async () => {
     const run = ++runIdRef.current;
@@ -667,6 +691,7 @@ export function UltronPage() {
       const { text, ignored } = await transcribeAudio(blob, 'utterance.webm');
       if (run !== runIdRef.current || !streamRef.current) return;
       if (ignored) {
+        if (dictating.current) setDictationIssue('Voice not verified. Please repeat.');
         say({ role: 'system', text: 'Could not verify your voice. Repeat a longer phrase or type your command.' });
         return resume();
       }
@@ -674,6 +699,7 @@ export function UltronPage() {
       if (!text?.trim()) return resume();
       const said = filterPlayback(text, playback, onset, ended);
       if (said === null) {
+        if (dictating.current) setDictationIssue('Possible speaker echo. Please repeat.');
         say({ role: 'system', text: 'Possible speaker echo. Pause and repeat your request or type it.' });
         return resume();
       }
@@ -681,6 +707,7 @@ export function UltronPage() {
     } catch {
       if (run !== runIdRef.current || !streamRef.current) return;
       orbBeat('errorAt');
+      if (dictating.current) setDictationIssue('Transcription failed. Check Whisper and try again.');
       say({ role: 'system', text: 'Local transcription failed. Check Whisper or type your command.' });
       resume();
     }
@@ -708,12 +735,14 @@ export function UltronPage() {
         if (micRequest.current !== controller) return;
         shutdown();
         orbBeat('errorAt');
+        if (dictating.current) setDictationIssue('Microphone disconnected. Check the input and resume.');
         say({ role: 'system', text: 'Microphone disconnected or changed. Check your input and start listening again.' });
       });
     } catch (e) {
       if (controller.signal.aborted) return;
       shutdown();
       orbBeat('errorAt');
+      if (dictating.current) setDictationIssue('Microphone unavailable. Check device permissions and resume.');
       say({ role: 'system', text: `Microphone unavailable: ${(e as Error).message}` });
     } finally {
       if (micRequest.current === controller) setRequestingMic(false);
@@ -734,9 +763,15 @@ export function UltronPage() {
 
   const sendTyped = (e: React.FormEvent) => {
     e.preventDefault();
+    if (dictating.current) return;
     const t = draft.trim();
     if (!t) return;
     setDraft('');
+    const literal = dictationInput(t, false);
+    if (literal?.type === 'start') {
+      beginDictation(literal.text);
+      return;
+    }
     if (requestsMicOff(t)) {
       shutdown();
       say({ role: 'system', text: 'Voice window microphone off. Tray listening is controlled separately.' });
@@ -751,7 +786,7 @@ export function UltronPage() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (showGuide) return;
+      if (showGuide || dictating.current) return;
       const typing = (e.target as HTMLElement)?.closest('input, textarea, select, button, [role=dialog]');
       if (e.code === 'Space' && !typing) {
         e.preventDefault();
@@ -1074,12 +1109,25 @@ export function UltronPage() {
         </button>
         <label className="sr-only" htmlFor="jv-input">Message KIM</label>
         <input id="jv-input" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Type a command…" autoComplete="off" />
+        <button type="button" className="jv-guide-open" aria-haspopup="dialog" onClick={() => {
+          beginDictation('');
+          if (!micRequest.current) void startMic();
+        }}>Dictate</button>
         <button type="button" className="jv-guide-open" aria-haspopup="dialog" onClick={() => setShowGuide(true)}>Commands</button>
         <button type="submit" className="jv-icon" aria-label="Send" disabled={!draft.trim()}>
           <Send size={18} />
         </button>
       </form>
 
+      {dictation !== null && (
+        <LocalDictation text={dictation} active={requestingMic || listening}
+          status={(requestingMic ? 'Waiting for microphone access' : listening
+            ? (phase === 'thinking' ? 'Transcribing locally' : 'Listening · Whisper on this PC')
+            : 'Microphone paused') + (dictationIssue ? ' · ' + dictationIssue : '')}
+          edit={setDictation} pause={shutdown}
+          start={() => { setDictationIssue(''); void startMic(); }}
+          close={() => { shutdown(); dictating.current = false; setDictation(null); }} />
+      )}
       {actions && (
         <div className="jv-scrim" onClick={() => setActions(null)}>
           <aside className="jv-drawer jv-actions" role="dialog" aria-label="Activity log" onClick={(e) => e.stopPropagation()}>
@@ -1379,6 +1427,14 @@ const CSS = `
 .jv-mic.on{background:var(--acc);color:#001018;border-color:var(--acc);box-shadow:0 0 18px color-mix(in srgb,var(--acc) 60%,transparent)}
 .jv-scrim{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;justify-content:flex-end;z-index:10;animation:jv-fade .2s ease-out}
 .jv-drawer{width:min(380px,100%);height:100%;overflow-y:auto;display:flex;flex-direction:column;gap:18px;padding:20px 22px;background:#061118;border-left:1px solid var(--line);animation:jv-slide .25s ease-out}
+.jv-dictation{margin:auto;padding:24px;width:min(560px,94vw);border:1px solid var(--line);border-radius:18px;background:#061118;color:var(--text)}
+.jv-dictation::backdrop{background:#000a}
+.jv-dictation h2,.jv-dictation [role=status]{color:var(--acc)}
+.jv-dictation p{margin:10px 0;font-size:14px}
+.jv-dictation textarea{width:100%;min-height:32vh;background:#0a1a22;color:var(--text);padding:12px;line-height:1.5;border:1px solid var(--line);border-radius:10px}
+.jv-dictation div{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.jv-dictation button{padding:8px 12px;border:1px solid var(--line);border-radius:10px;color:var(--acc);cursor:pointer}
+.jv-dictation button:disabled{opacity:.5;cursor:default}
 .jv-guide-open{color:var(--acc);background:transparent;border:0;cursor:pointer;padding:8px 4px;font-size:13px}
 .jv-guide{margin:0 0 0 auto;max-height:100%;max-width:100%;color:var(--text);border:0;border-left:1px solid var(--line)}
 .jv-guide::backdrop{background:rgba(0,0,0,.6)}
