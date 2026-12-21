@@ -21,7 +21,7 @@ from urllib.parse import quote_plus, urlparse
 
 import psutil
 
-from ultron.server import voice_health, windows_apps
+from ultron.server import voice_health, window_close, windows_apps
 
 TOOLS = [
     {
@@ -64,7 +64,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "close_app",
-            "description": "Close a running app by name (asks the user to confirm first; unsaved work may be lost).",
+            "description": "Request normal closure of one reviewed foreground window.",
             "parameters": {
                 "type": "object",
                 "properties": {"name": {"type": "string"}},
@@ -162,23 +162,6 @@ _ALIASES = {
 
 
 # -- helpers -------------------------------------------------------------------
-
-
-def _match_processes(name: str) -> list[psutil.Process]:
-    """Running user apps whose exe or friendly name matches *name*."""
-    from ultron.server.app_tracker import _NAMES
-
-    want = name.lower().strip().removesuffix(".exe")
-    exe_targets = {k for k, v in _NAMES.items() if want in v.lower() or want == k}
-    exe_targets.add(_ALIASES.get(want, want))
-    procs = []
-    for p in psutil.process_iter(["name", "username"]):
-        exe = (p.info["name"] or "").lower().removesuffix(".exe")
-        if exe in _PROTECTED or not p.info.get("username"):
-            continue
-        if exe in exe_targets or (len(want) >= 4 and want in exe):
-            procs.append(p)
-    return procs
 
 
 def _dir_size(path: Path, older_than: float) -> tuple[int, int]:
@@ -294,17 +277,7 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         }
 
     if name == "close_app":
-        target = str(args.get("name", "")).strip()
-        procs = _match_processes(target)
-        if not procs:
-            return f"{target} isn't running (or it's a protected system app I won't close)."
-        exe = procs[0].info["name"].removesuffix(".exe")
-        return {
-            "confirm": f"I'm about to close {exe} ({len(procs)} process{'es' if len(procs) > 1 else ''}). "
-            "Unsaved work there may be lost. Say yes to close it, or cancel.",
-            "action": "close_app",
-            "args": {"name": target},
-        }
+        return window_close.preview(said)
 
     if name == "clean_temp_files":
         cutoff = time.time() - 86400
@@ -383,18 +356,9 @@ def execute(action: str, args: dict[str, Any]) -> str:
         return f"Opened {urlparse(args['url']).hostname}."
 
     if action == "close_app":
-        procs = _match_processes(args["name"])
-        for p in procs:
-            try:
-                p.terminate()
-            except psutil.Error:
-                pass
-        _gone, alive = psutil.wait_procs(procs, timeout=5)
-        return (
-            f"Closed {args['name']}."
-            if not alive
-            else f"Asked {args['name']} to close; {len(alive)} process(es) are still running."
-        )
+        if set(args) != {"label", "target", "stop", "allowed"}:
+            return "Request a fresh close preview."
+        return window_close.execute(**args)
 
     if action == "clean_temp":
         cutoff = time.time() - 86400
@@ -429,12 +393,6 @@ if __name__ == "__main__":  # read-only self-check
 
     print(json.dumps(run("system_status", {}, ""), indent=1)[:600])
     print(run("startup_apps", {}, ""))
-    print(
-        "chrome procs:",
-        len(_match_processes("chrome")),
-        "| explorer protected:",
-        _match_processes("explorer") == [],
-    )
     print(
         "unnamed site:",
         run(
