@@ -1650,3 +1650,118 @@ def test_expiry_prevents_renewing_a_conversion_review(home, monkeypatch, stage):
     assert "files" not in ultron_brain._DRAFTS
     assert not source.with_suffix(".proposal.json").exists()
     start.assert_not_called()
+
+
+def test_single_rename_keeps_extension_and_undo(batch):
+    say, file, second = batch
+    say("find files named report in Documents")
+    question, pending = say("rename file one to Spring report")
+    target = file.with_name("Spring report.txt")
+    assert pending and target.name in question and file.name in question
+    say("cancel")
+    assert file.exists() and not target.exists()
+    assert say("rename file 1 as Spring report")[1]
+    assert "File renamed" in say("confirm")[0]
+    assert target.read_text() == "initial" and second.read_text() == "budget"
+    assert not say("undo file change", "other")[1]
+    assert say("undo last file change")[1]
+    assert "Undid 1" in say("yes")[0]
+    assert file.read_text() == "initial" and not target.exists()
+    assert target.name not in str(ultron_safety.recent_actions())
+
+
+@pytest.mark.parametrize(
+    "name", ["con", "LPT1", "A:B", "../outside", "run.exe", "secrets", "budget"]
+)
+def test_refuse_unsafe_single_rename(batch, name):
+    say, file, _ = batch
+    say("find files named report in Documents")
+    assert not say("rename file one to " + name)[1]
+    assert file.exists()
+
+
+def test_move_refuses_replaced_folder(batch, tmp_path):
+    say, file, _ = batch
+    assert say("move file one to Downloads")[1]
+    folder = tmp_path / "Downloads"
+    folder.rename(tmp_path / "Previous")
+    folder.mkdir()
+    assert "changed" in say("confirm")[0]
+    assert not list(folder.iterdir()) and file.exists()
+
+
+@pytest.mark.parametrize(
+    "failure", ["locked", "denied", "expired", "permission", "unverified"]
+)
+def test_single_move_fails_closed(batch, tmp_path, monkeypatch, failure):
+    say, file, _ = batch
+    say("find files named report in Documents")
+    assert say("move file 1 to Downloads")[1]
+    calls = []
+
+    def fail(*args):
+        calls.append(args)
+        if failure == "unverified":
+            return
+        error = PermissionError()
+        if failure == "locked":
+            error.winerror = 32
+        raise error
+
+    monkeypatch.setattr(voice_files, "_rename", fail)
+    if failure == "expired":
+        voice_files._recent["files"] = (0, voice_files._recent["files"][1])
+    if failure == "permission":
+        monkeypatch.setattr(ultron_brain.voice_modes, "allows", lambda *_: False)
+    reply = say("confirm")[0]
+    assert "File moved" not in reply
+    if failure == "locked":
+        assert "locked" in reply
+    if failure == "denied":
+        assert "denied" in reply
+    assert len(calls) == int(failure not in ("permission", "expired"))
+    assert file.exists() and not list((tmp_path / "Downloads").iterdir())
+
+
+def test_batch_rechecks_permission_between_files(batch, monkeypatch):
+    say, file, second = batch
+    original = voice_files._rename
+
+    def revoke(source, target):
+        original(source, target)
+        patch.setattr(ultron_brain.voice_modes, "allows", lambda *_: False)
+
+    assert say("move listed files to Downloads")[1]
+    with monkeypatch.context() as patch:
+        patch.setattr(voice_files, "_rename", revoke)
+        assert "Stopped after 1 of 2" in say("yes")[0]
+    assert file.exists() != second.exists()
+    assert say("undo file change")[1]
+    assert "Undid 1" in say("confirm")[0]
+    assert file.exists() and second.exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows sharing modes")
+def test_locked_file_must_be_reviewed_again_after_close(home, tmp_path):
+    import ctypes
+    from ctypes import wintypes
+
+    say, file, _ = home
+    say("find files named report in Documents")
+    assert say("move file one to Downloads")[1]
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateFileW.restype = wintypes.HANDLE
+    # GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING. No delete sharing.
+    handle = kernel.CreateFileW(str(file), 0x80000000, 1, None, 3, 0, None)
+    assert handle != wintypes.HANDLE(-1).value
+    try:
+        answer = say("yes")[0].lower()
+        assert "locked" in answer or "denied" in answer
+        assert file.exists() and not list((tmp_path / "Downloads").iterdir())
+    finally:
+        kernel.CloseHandle(wintypes.HANDLE(handle))
+    assert say("move file one to Downloads")[1]
+    assert "File moved" in say("confirm")[0]
+    assert say("undo file change")[1]
+    assert "Undid 1" in say("yes")[0]
+    assert file.read_text() == "initial"

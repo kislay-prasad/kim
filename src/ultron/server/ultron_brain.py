@@ -751,6 +751,15 @@ def _approved(
                             "expires": time.monotonic() + _APPROVAL_TTL,
                         }
                         return prompt
+                if draft["action"] == "local_files" and "plan" in args:
+
+                    def allowed() -> bool:
+                        return (
+                            voice_modes.allows(conv, "local_files")
+                            and _approval_interrupted(conv, draft) is None
+                        )
+
+                    args = {**args, "session": conv, "allowed": allowed}
                 if draft["action"] == "local_files" and "sources" in args:
                     if not voice_modes.allows(conv, "local_files"):
                         return voice_modes.DENIED
