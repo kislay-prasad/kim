@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DONE_MS, ERROR_MS, ORB_PARAMS, OrbParams, PARAM_NAMES, WAKE_MS, demoFrame, resolveOrbState, splitStatusFrames,
+  DONE_MS, ERROR_MS, FRAME_MARK, ORB_PARAMS, OrbParams, PARAM_NAMES, WAKE_MS, demoFrame, resolveOrbState, splitStatusFrames,
   type OrbInputs,
 } from './orbStates';
 
@@ -88,5 +88,26 @@ describe('demoFrame', () => {
     expect(demoFrame(17.5).amp).toBeGreaterThan(0);
     expect(demoFrame(23.0).state).toBe('error');
     expect(demoFrame(24.2 + 0.5).state).toBe('idle');
+  });
+});
+
+describe('approval preview receipt', () => {
+  const id = '1a'.repeat(16);
+  const receipt = FRAME_MARK + JSON.stringify({ type: 'approval_preview', id }) + '\n';
+
+  it('requires the complete frame and keeps the identifier out of speech', () => {
+    for (let i = 1; i < receipt.length; i++) {
+      const first = splitStatusFrames('Confirm?' + receipt.slice(0, i));
+      expect(first.text).toBe('Confirm?');
+      expect(first.events).toEqual([]);
+      const last = splitStatusFrames(first.rest + receipt.slice(i));
+      expect(last).toEqual({ text: '', rest: '', events: [{ type: 'approval_preview', id }] });
+    }
+  });
+
+  it('rejects malformed, duplicate or nonterminal receipts', () => {
+    for (const chunk of [receipt + receipt, receipt + 'yes', receipt.replace(id, 'unknown')]) {
+      expect(() => splitStatusFrames(chunk)).toThrow();
+    }
   });
 });

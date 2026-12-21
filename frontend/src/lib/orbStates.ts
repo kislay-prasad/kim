@@ -84,6 +84,7 @@ export class OrbParams {
 export type OrbEvent =
   | { type: 'effort'; level: Effort; round?: number }
   | { type: 'tool'; name: string; phase: 'start' | 'end' }
+  | { type: 'approval_preview'; id: string }
   | { type: 'chat_complete' }
   | { type: 'error' };
 
@@ -106,12 +107,17 @@ export function splitStatusFrames(chunk: string): { text: string; events: OrbEve
     text += chunk.slice(i, at);
     const end = chunk.indexOf('\n', at);
     if (end < 0) return { text, events, rest: chunk.slice(at) };
+    let ev: OrbEvent | undefined;
     try {
-      const ev = JSON.parse(chunk.slice(at + 1, end));
-      if (ev && typeof ev.type === 'string') events.push(ev as OrbEvent);
+      ev = JSON.parse(chunk.slice(at + 1, end));
     } catch {
       /* a malformed frame is dropped, never shown or spoken */
     }
+    if (ev?.type === 'approval_preview' && (end !== chunk.length - 1
+        || typeof ev.id !== 'string' || !/^[a-f0-9]{32}$/.test(ev.id))) {
+      throw new Error('Invalid terminal approval preview');
+    }
+    if (ev && typeof ev.type === 'string') events.push(ev);
     i = end + 1;
   }
 }

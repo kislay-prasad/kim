@@ -436,6 +436,7 @@ class Brain:
 
     def reset_session(self) -> None:
         self.conversation_id = uuid.uuid4().hex
+        self.preview_id: str | None = None
         self.history: list[dict] = []
 
     def cancel(self) -> threading.Thread:
@@ -458,15 +459,24 @@ class Brain:
         return worker
 
     def ask(
-        self, text: str, on_text=None, *, expected: tuple[str, int] | None = None
+        self,
+        text: str,
+        on_text=None,
+        *,
+        expected: tuple[str, int] | tuple[str, int, str | None] | None = None,
     ) -> str:
         # A delayed microphone worker must never submit an old utterance
         # (including "yes") under a replacement conversation or audio generation.
         session = self.conversation_id
         gen = self.mouth.gen
         history = self.history
-        if expected is not None and expected != (session, gen):
-            return ""
+        preview = self.preview_id
+        if expected is not None:
+            captured = expected[2] if len(expected) == 3 else None
+            if expected[:2] != (session, gen) or captured != preview:
+                return ""
+        self.preview_id = None
+        next_preview = None
         user = {"role": "user", "content": text}
         messages = [
             {"role": "system", "content": self.SYSTEM},
@@ -484,6 +494,7 @@ class Brain:
                 follow_redirects=False,
                 json={
                     "conversation_id": session,
+                    "preview_id": preview,
                     "messages": messages,
                     "local_only": True,
                     "events": True,
@@ -493,10 +504,21 @@ class Brain:
                 for delta in _tray_parts(r.iter_text()):
                     if gen != self.mouth.gen or session != self.conversation_id:
                         return full
+                    if next_preview is not None:
+                        raise ValueError("Unexpected data after approval preview")
                     if complete:
                         excluded = True
                     if isinstance(delta, dict):
-                        if delta == {"type": "chat_complete"}:
+                        if delta.get("type") == "approval_preview":
+                            if (
+                                not full.strip()
+                                or not isinstance(delta.get("id"), str)
+                                or not re.fullmatch(r"[0-9a-f]{32}", delta["id"])
+                            ):
+                                raise ValueError("Invalid preview receipt")
+                            next_preview = delta["id"]
+                            excluded = True
+                        elif delta == {"type": "chat_complete"}:
                             complete = True
                         else:
                             excluded = True
@@ -510,6 +532,7 @@ class Brain:
                         pending = pending[m.end() :]
         except Exception as exc:
             excluded = True
+            next_preview = None
             log.warning("Brain request failed: %s", type(exc).__name__)
             pending = "I couldn't finish the reply. Check the local service."
             full = full or pending
@@ -517,6 +540,7 @@ class Brain:
             self.mouth.say(_persona(pending), generation=gen)
             if gen != self.mouth.gen or session != self.conversation_id:
                 return full
+            self.preview_id = next_preview
             # Only a complete, tool-free local chat may inform the next turn.
             if complete and not excluded and full.strip():
                 history.extend([user, {"role": "assistant", "content": full.strip()}])
@@ -802,7 +826,11 @@ class Ears:
 
     def _hear(self, stream, stt, frames, noise, wake_word: bool) -> None:
         s = self.app.s
-        expected = (self.app.brain.conversation_id, self.app.mouth.gen)
+        expected = (
+            self.app.brain.conversation_id,
+            self.app.mouth.gen,
+            self.app.brain.preview_id,
+        )
         start = last_voice = time.time()
         voiced = bool(frames)
         while time.time() - start < 20:

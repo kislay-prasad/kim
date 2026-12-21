@@ -209,3 +209,128 @@ def test_current_tray_approval_keeps_original_session(tray_chat):
     response.iter_text.return_value = ["Confirmed"]
     assert tray.ask("yes", expected=captured) == "Confirmed"
     assert stream.call_args.kwargs["json"]["conversation_id"] == captured[0]
+
+
+@pytest.fixture
+def voice_api(tmp_path, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from ultron.server import assistant_tools, ultron_safety
+
+    monkeypatch.setattr(ultron_safety, "DB_PATH", tmp_path / "voice.sqlite")
+    monkeypatch.setattr(brain, "_modules", lambda: (assistant_tools,))
+    monkeypatch.setattr(brain, "_DRAFTS", {})
+    monkeypatch.setattr(brain, "_STOPPED", {})
+    app = FastAPI()
+    app.include_router(brain.ultron_router)
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        yield client
+
+
+def _voice_request(client, text, preview_id=None, *, events=True):
+    response = client.post(
+        "/v1/ultron/reply/stream",
+        json={
+            "conversation_id": "voice",
+            "messages": [{"role": "user", "content": text}],
+            "events": events,
+            "preview_id": preview_id,
+        },
+    )
+    assert response.status_code == 200
+    return list(desktop._tray_parts([response.text]))
+
+
+@pytest.mark.parametrize("reason", ["missing", "replaced", "plain", "nonstream"])
+def test_only_matching_stream_preview_can_authorize(voice_api, reason):
+    from ultron.server import assistant_tools
+
+    first = _voice_request(voice_api, "Remember that I like tea")
+    assert first[-1]["type"] == "approval_preview"
+    receipt = first[-1]["id"]
+    if reason == "replaced":
+        other = _voice_request(voice_api, "Remember that I like coffee")
+        assert other[-1]["id"] != receipt
+    if reason == "nonstream":
+        answer, pending = brain.reply("voice", [{"role": "user", "content": "yes"}])
+        assert not pending
+    else:
+        (answer,) = _voice_request(
+            voice_api,
+            "yes",
+            None if reason == "missing" else receipt,
+            events=reason != "plain",
+        )
+    assert "Nothing was approved" in answer
+    assert not brain._DRAFTS and not assistant_tools.memory_facts()
+
+
+def test_disconnected_stream_discards_pending_preview(voice_api):
+    items = brain.reply_events(
+        "voice",
+        [{"role": "user", "content": "Remember that I like tea"}],
+        bind_preview=True,
+    )
+    assert "Say yes" in next(items)
+    items.close()
+    assert "voice" not in brain._DRAFTS and "voice" not in brain._ACTIVE
+
+
+def test_tray_confirmation_matches_only_the_received_preview(voice_api, monkeypatch):
+    from ultron.server import assistant_tools, ultron_safety
+
+    def serve(method, url, **kwargs):
+        return voice_api.stream(method, url, json=kwargs["json"])
+
+    monkeypatch.setattr(desktop.httpx, "stream", serve)
+    tray = desktop.Brain(MagicMock(gen=1))
+    assert "Say yes" in tray.ask("Remember that I like tea")
+    receipt = tray.preview_id
+    assert receipt and receipt not in str(tray.mouth.say.call_args_list)
+    captured = (tray.conversation_id, tray.mouth.gen, receipt)
+    assert "Say yes" in tray.ask("Remember that I like coffee")
+    assert tray.preview_id and tray.preview_id != receipt
+    assert tray.ask("yes", expected=captured) == ""
+    assert not assistant_tools.memory_facts()
+    current = (tray.conversation_id, tray.mouth.gen, tray.preview_id)
+    assert "Remembered" in tray.ask("yes", expected=current)
+    assert tray.ask("yes", expected=current) == ""
+    assert tray.preview_id is None and not tray.history
+    assert assistant_tools.memory_facts() == ["I like coffee"]
+    assert receipt not in str(ultron_safety.recent_actions())
+
+
+@pytest.mark.parametrize("fault", ["broken", "extra", "reset", "malformed"])
+def test_tray_rejects_incomplete_preview_delivery(tray_chat, fault):
+    tray, _, response = tray_chat
+
+    def packets():
+        yield "Read the clipboard?"
+        yield brain.event_frame(
+            {
+                "type": "approval_preview",
+                "id": "bad" if fault == "malformed" else "a" * 32,
+            }
+        )
+        if fault == "broken":
+            raise desktop.httpx.ReadError("disconnected")
+        if fault == "extra":
+            yield "more"
+        if fault == "reset":
+            tray.reset_session()
+
+    response.iter_text.return_value = packets()
+    tray.ask("read my clipboard")
+    assert tray.preview_id is None
+    assert not tray.history
+
+
+def test_rich_confirmation_cannot_authorize_plain_draft(voice_api):
+    from ultron.server import assistant_tools
+
+    (prompt,) = _voice_request(voice_api, "Remember that I like tea", events=False)
+    assert "Say yes" in prompt
+    (answer,) = _voice_request(voice_api, "yes")
+    assert "Nothing was approved" in answer
+    assert not brain._DRAFTS and not assistant_tools.memory_facts()

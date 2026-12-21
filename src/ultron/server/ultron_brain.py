@@ -1322,6 +1322,8 @@ def reply_events(
     *,
     local_only: bool = True,
     local_model: str | None = None,
+    bind_preview: bool = False,
+    preview_id: str | None = None,
 ):
     with _TURN_LOCK:
         now = time.monotonic()
@@ -1333,21 +1335,31 @@ def reply_events(
     if unavailable:
         yield "That conversation is busy or stopped. No new request was started."
         return
+    completed = False
     try:
         for item in _turn(
             conv,
             messages,
             local_only=local_only,
             cancelled=cancelled,
+            # Empty is never a valid receipt. Rich clients cannot approve plain drafts.
+            preview_id=(preview_id or "") if bind_preview else None,
             local_model=local_model or LOCAL_MODEL,
         ):
             if cancelled.is_set():
                 return
             yield item
+        # Issue a receipt only after the preview, while this turn owns the session.
+        if bind_preview and not cancelled.is_set() and (draft := _DRAFTS.get(conv)):
+            draft["preview_id"] = uuid.uuid4().hex
+            yield {"type": "approval_preview", "id": draft["preview_id"]}
+        completed = True
     finally:
         with _TURN_LOCK:
             if cancelled.is_set():
                 _discard(conv)
+            elif not completed:
+                _DRAFTS.pop(conv, None)
             _ACTIVE.pop(conv, None)
 
 
@@ -1357,6 +1369,7 @@ def _turn(
     *,
     local_only: bool,
     cancelled: threading.Event,
+    preview_id: str | None,
     local_model: str,
 ):
     """Like reply_stream, but also yields small status dicts for the HUD orb.
@@ -1384,6 +1397,9 @@ def _turn(
         draft = None
     if draft is not None:
         if cancelled.is_set():
+            return
+        if _YES.match(last) and draft.get("preview_id") != preview_id:
+            yield "The preview did not match. Nothing was approved. Ask again."
             return
         done = _approved(conv, draft, last, local_model=local_model)
         if done is not None:
@@ -1625,6 +1641,7 @@ class _ReplyRequest(BaseModel):
     messages: list[dict[str, Any]]
     # The HUD asks for status frames (effort, tool use) mixed into the stream.
     events: bool = False
+    preview_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
     local_only: bool = True
 
 
@@ -1758,6 +1775,8 @@ def ultron_reply_stream(req: _ReplyRequest, request: Request) -> StreamingRespon
                 req.messages,
                 local_only=req.local_only,
                 local_model=_server_model(request),
+                bind_preview=req.events,
+                preview_id=req.preview_id if req.events else None,
             ):
                 if isinstance(item, str):
                     # Only status frames emitted by the server may mark a chat complete.

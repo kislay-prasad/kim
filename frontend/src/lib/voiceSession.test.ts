@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { canAnnounceEvent, rememberTurn, voiceCommand } from './voiceSession';
+import { canAnnounceEvent, PreviewPlayback, rememberTurn, voiceCommand } from './voiceSession';
 
 it('accepts KIM and the legacy wake word at the beginning', () => {
   expect(voiceCommand('Hey Kim, what time is it?', false)).toBe('what time is it?');
@@ -32,4 +32,18 @@ it('keeps overdue and invalid reminders in the transcript without speech', () =>
   expect(canAnnounceEvent(reminder, 99_999)).toBe(false);
   expect(canAnnounceEvent({ kind: 'reminder' })).toBe(false);
   expect(canAnnounceEvent({ kind: 'brief' })).toBe(true);
+});
+
+it('withholds approvals for silent, partial and interrupted playback', () => {
+  const prompt = new PreviewPlayback();
+  const id = 'b'.repeat(32);
+  expect(prompt.receipt(id, true)).toBeNull();
+  prompt.schedule();
+  prompt.schedule();
+  prompt.played();
+  expect(prompt.receipt(id, true)).toBeNull();
+  prompt.played();
+  expect(prompt.receipt(id, false)).toBeNull();
+  expect(prompt.receipt(id, true)).toBe(id);
+  expect(prompt.receipt(null, true)).toBeNull();
 });

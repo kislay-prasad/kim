@@ -20,3 +20,16 @@ export function canAnnounceEvent(event: { kind: string; ts?: number }, now = Dat
   const age = now - event.ts * 1000;
   return age >= 0 && age < 600_000;
 }
+
+// Track the whole prompt. A final successful sentence cannot repair a missing one.
+export class PreviewPlayback {
+  private scheduled = 0;
+  private delivered = 0;
+
+  schedule() { this.scheduled++; }
+  played() { this.delivered++; }
+
+  receipt(id: string | null, streamComplete: boolean): string | null {
+    return streamComplete && this.scheduled > 0 && this.delivered === this.scheduled ? id : null;
+  }
+}
