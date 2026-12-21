@@ -1743,10 +1743,14 @@ def _check(request: Request, json_body: bool = False) -> None:
     log, reminders or app usage.
     """
     origin = request.headers.get("origin")
-    if origin == _DESKTOP_ORIGIN and _DESKTOP_SESSION:
+    # The launcher determines the policy. A caller cannot opt into the
+    # standalone tray policy by omitting Origin or claiming a dev HUD port.
+    if _DESKTOP_SESSION or _DESKTOP_ORIGIN in request.headers.getlist("origin"):
         supplied = request.headers.get("x-kim-voice-session", "")
         if (
-            not request.client
+            request.headers.getlist("origin") != [_DESKTOP_ORIGIN]
+            or len(request.headers.getlist("x-kim-voice-session")) != 1
+            or not request.client
             or request.client.host not in {"127.0.0.1", "::1"}
             or (
                 ("ULTRON_ALLOWED_ORIGINS" in os.environ or _HUD_PORT)
@@ -1756,7 +1760,11 @@ def _check(request: Request, json_body: bool = False) -> None:
             or not re.fullmatch(r"[0-9a-f]{64}", supplied)
             or not secrets.compare_digest(supplied, _DESKTOP_SESSION)
         ):
-            raise HTTPException(status_code=403, detail="Desktop session unavailable")
+            raise HTTPException(
+                status_code=403,
+                detail="Desktop session unavailable",
+                headers={"X-KIM-Voice-Access": "desktop", "Cache-Control": "no-store"},
+            )
     elif origin is not None and origin not in _ALLOWED_ORIGINS:
         raise HTTPException(status_code=403, detail="Origin not allowed")
     host = (request.headers.get("host") or "").lower()

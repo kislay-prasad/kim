@@ -27,9 +27,10 @@ async def check_webview(token: str) -> None:
         headers = {"origin": "http://tauri.localhost"}
         path = "/v1/ultron/stop"
         body = {"conversation_id": "webview-probe"}
-        denied = await client.post(path, headers=headers, json=body)
-        if denied.status_code != 403:
-            raise SystemExit("Uncredentialed WebView request was not refused")
+        for source in (headers, {}, {"origin": "http://localhost:5173"}):
+            denied = await client.post(path, headers=source, json=body)
+            if denied.status_code != 403:
+                raise SystemExit("Uncredentialed voice request was not refused")
         headers["x-kim-voice-session"] = token
         response = await client.post(path, headers=headers, json=body)
         if response.status_code != 200 or response.json() != {"stopped": True}:

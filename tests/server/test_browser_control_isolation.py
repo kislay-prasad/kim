@@ -165,12 +165,14 @@ def test_ultron_brain_can_disable_desktop_control_and_bugbounty(monkeypatch) -> 
 
 def test_ultron_bugbounty_route_respects_disable_flag(monkeypatch) -> None:
     """GET /v1/ultron/bugbounty returns disabled state when opted out."""
+    from starlette.datastructures import Headers
+
     from ultron.server import ultron_brain
 
     monkeypatch.setenv("ULTRON_DISABLE_BUGBOUNTY", "1")
     monkeypatch.setitem(sys.modules, "ultron.server.bugbounty", None)
     fake_request = SimpleNamespace(
-        headers={"host": "127.0.0.1:8000", "origin": "http://localhost:5173"}
+        headers=Headers({"host": "127.0.0.1:8000", "origin": "http://localhost:5173"})
     )
     payload = ultron_brain.ultron_bugbounty(fake_request)
     assert payload == {"active": None, "disabled": True}
