@@ -1,7 +1,7 @@
 """Exercise live lookup consent without any remote calls."""
 
 import json
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 
 import pytest
 
@@ -18,9 +18,12 @@ def online(tmp_path, monkeypatch):
     monkeypatch.setattr(brain, "_chat_stream", lambda *_: pytest.fail("Gemini called"))
     monkeypatch.setattr(brain, "_local", lambda *_: pytest.fail("Ollama called"))
     network = Mock()
-    monkeypatch.setattr(voice_lookup, "HTTPSConnection", network)
-    response = network.return_value.getresponse.return_value
-    response.status = 200
+    transport = MagicMock()
+    transport.return_value.__enter__.return_value.handle_request = network
+    monkeypatch.setattr(voice_lookup.httpx, "HTTPTransport", transport)
+    response = network.return_value
+    response.status_code = 200
+    response.iter_raw.side_effect = lambda: [response.read()]
     response.read.return_value = (
         b"<rss><channel><item><title>Fixture headline</title>"
         b"<link>https://example.org/story</link></item></channel></rss>"
@@ -41,10 +44,18 @@ def test_live_search_only_sends_reviewed_query_once(online):
     network.assert_not_called()
     reply, pending = say("confirm")
     assert not pending and "example.org" in reply and "Fixture headline" in reply
-    network.assert_called_once_with("www.bing.com", timeout=8)
-    network.return_value.request.assert_called_once_with(
-        "GET", "/search?format=rss&q=latest+cricket+results"
+    network.assert_called_once()
+    voice_lookup.httpx.HTTPTransport.assert_called_once_with(
+        verify=True, trust_env=False, retries=0
     )
+    request = network.call_args.args[0]
+    assert request.method == "GET"
+    assert (
+        str(request.url)
+        == "https://www.bing.com/search?format=rss&q=latest+cricket+results"
+    )
+    assert request.extensions["timeout"]["read"] == 8
+    network.return_value.close.assert_called_once()
     assert "online" not in brain._DRAFTS
     assert "cricket" not in str(ultron_safety.recent_actions())
     assert "headline" not in str(ultron_safety.recent_actions())
@@ -107,7 +118,7 @@ def test_hidden_or_sensitive_arguments_never_become_a_preview(online, query):
 @pytest.mark.parametrize("status", [302, 429, 500, 200])
 def test_no_redirect_or_fallback_and_new_review_after_failure(online, status):
     say, network, response = online
-    response.status = status
+    response.status_code = status
     response.read.return_value = b"not a feed"
     assert say("latest cricket news")[1]
     assert "Could not verify" in say("confirm")[0]
@@ -120,8 +131,7 @@ def test_no_redirect_or_fallback_and_new_review_after_failure(online, status):
 def test_weather_rechecks_between_geocoding_and_forecast(online, revoke):
     say, network, response = online
 
-    def read(limit):
-        assert limit == 256001
+    def read():
         if network.call_count == 1:
             if revoke:
                 voice_modes.command("online", "companion mode")
@@ -163,7 +173,7 @@ def test_changed_query_needs_new_review(online):
 def test_stop_after_geocoding_never_dispatches_forecast(online):
     say, network, response = online
 
-    def stop(limit):
+    def stop():
         brain.stop_session("online")
         return b'{"results":[{"name":"Delhi","latitude":28,"longitude":77}]}'
 
@@ -171,7 +181,7 @@ def test_stop_after_geocoding_never_dispatches_forecast(online):
     assert say("weather in Delhi")[1]
     say("confirm")
     assert network.call_count == 1
-    network.return_value.request.assert_called_once()
+    assert network.call_args.args[0].url.host == "geocoding-api.open-meteo.com"
 
 
 def test_live_approval_requires_matching_receipt(online):
@@ -189,4 +199,20 @@ def test_live_approval_requires_matching_receipt(online):
 
     assert turn("latest cricket news")[-1]["type"] == "approval_preview"
     assert "did not match" in turn("confirm")[0]
+    network.assert_not_called()
+
+
+def test_body_limit_is_cumulative_and_closes_response(online):
+    say, network, response = online
+    response.iter_raw.side_effect = lambda: [b"x" * 200000, b"y" * 60000]
+    assert say("latest cricket news")[1]
+    assert "Could not verify" in say("confirm")[0]
+    network.assert_called_once()
+    response.close.assert_called_once()
+
+
+def test_unknown_endpoint_never_reaches_transport(online):
+    _, network, _ = online
+    with pytest.raises(ValueError):
+        voice_lookup._read("example.org", "/search", {}, lambda: True)
     network.assert_not_called()

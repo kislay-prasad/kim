@@ -5,9 +5,10 @@ from __future__ import annotations
 import json
 import math
 import re
-from http.client import HTTPSConnection
 from typing import Any, Callable
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlsplit
+
+import httpx
 
 from ultron.server.ultron_safety import looks_secret, redact
 
@@ -83,20 +84,35 @@ def preview(name: str, query: str) -> str:
 
 def _read(host: str, path: str, params: dict, allowed: Callable[[], bool]) -> bytes:
     # Fixed HTTPS endpoints, no redirects, proxies, URL logging or retries.
-    connection = HTTPSConnection(host, timeout=8)
-    try:
+    if (host, path) not in {
+        ("www.bing.com", "/search"),
+        ("geocoding-api.open-meteo.com", "/v1/search"),
+        ("api.open-meteo.com", "/v1/forecast"),
+    }:
+        raise ValueError
+    request = httpx.Request(
+        "GET",
+        f"https://{host}{path}",
+        params=params,
+        headers={"Accept-Encoding": "identity", "User-Agent": "KIM/1.0"},
+        extensions={"timeout": httpx.Timeout(8).as_dict()},
+    )
+    # The transport does not follow redirects or log the full request URL.
+    with httpx.HTTPTransport(verify=True, trust_env=False, retries=0) as transport:
         if not allowed():
             raise PermissionError
-        connection.request("GET", path + "?" + urlencode(params))
-        response = connection.getresponse()
-        if response.status != 200:
-            raise ValueError
-        raw = response.read(256001)
-        if len(raw) > 256000 or not allowed():
-            raise ValueError
-        return raw
-    finally:
-        connection.close()
+        response = transport.handle_request(request)
+        try:
+            if response.status_code != 200:
+                raise ValueError
+            data = bytearray()
+            for chunk in response.iter_raw():
+                if len(data) + len(chunk) > 256000 or not allowed():
+                    raise ValueError
+                data.extend(chunk)
+            return bytes(data)
+        finally:
+            response.close()
 
 
 def _number(value: Any, low: float, high: float) -> float:
