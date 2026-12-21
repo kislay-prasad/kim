@@ -696,6 +696,41 @@ def _approved(
                 args = draft["args"]
                 if draft["action"] == "read_clipboard":
                     args = {**args, "session": conv, "stop": _ACTIVE[conv]}
+                    if args.get("operation") in {"review_paste", "paste"}:
+                        from ultron.server import clipboard_paste
+
+                        def allowed() -> bool:
+                            return (
+                                tool == "read_clipboard"
+                                and desktop_control_enabled()
+                                and voice_modes.allows(conv, "read_clipboard")
+                                and voice_modes.allows(conv, "paste_clipboard")
+                                and not _approval_interrupted(conv, draft)
+                            )
+
+                        if not allowed():
+                            return voice_modes.DENIED
+                        if args["operation"] == "paste":
+                            if not re.fullmatch(r"confirm[.!]?", last.strip(), re.I):
+                                return "Paste cancelled. Say confirm after review."
+                            log_action(conv, "approved:paste_clipboard", {}, "Approved")
+                            return clipboard_paste.paste(
+                                conv, args, _ACTIVE[conv], allowed
+                            )
+                        reviewed = clipboard_paste.review(conv, args, _ACTIVE[conv])
+                        if not allowed():
+                            return "Paste review interrupted. Ask again."
+                        if isinstance(reviewed, str):
+                            return reviewed
+                        prompt, next_args = reviewed
+                        log_action(conv, "approved:review_paste", {}, "Reviewed")
+                        _DRAFTS[conv] = {
+                            **draft,
+                            "args": next_args,
+                            "say": "Paste reviewed text?",
+                            "expires": min(draft["expires"], time.monotonic() + 30),
+                        }
+                        return prompt
                 if draft["action"] == "local_notifications":
                     args = {**args, "session": conv}
                 if (

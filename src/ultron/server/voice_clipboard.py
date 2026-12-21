@@ -28,7 +28,12 @@ _BEFORE = re.compile(
     r"(?:the |that )?(?:email )?(address|link|list)",
     re.I,
 )
-_HISTORY = (_SAVE, _CLEAR, _FIND, _BEFORE)
+_PASTE = re.compile(
+    r"paste (?:what i copied|the item|the text) before "
+    r"(?:the |that )?(?:email )?(address|link|list)",
+    re.I,
+)
+_HISTORY = (_SAVE, _CLEAR, _FIND, _BEFORE, _PASTE)
 
 _REQUEST = re.compile(
     r"(?:read|check|show)(?: me)? (?:my |the )?clipboard(?: aloud)?"
@@ -73,6 +78,21 @@ def preview(text: str) -> dict[str, Any] | str:
         )
     if desktop_control_disabled():
         return "Windows desktop access is disabled."
+    if match := _PASTE.fullmatch(text):
+        from ultron.server import voice_highlight
+
+        try:
+            window = voice_highlight._active()
+        except (AttributeError, OSError):
+            return "Focus an empty Windows Notepad editor first."
+        key = match[1].casefold()
+        return _preview(
+            "review_paste",
+            f"Read aloud the saved item before the {key} and check this Notepad "
+            "editor? Pasting requires a second confirmation.",
+            query=key,
+            window=window,
+        )
     if match := _BEFORE.fullmatch(text):
         key = match[1].casefold()
         return _preview(
