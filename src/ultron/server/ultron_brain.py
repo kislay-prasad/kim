@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import smtplib
 import ssl
 import threading
@@ -1685,6 +1686,9 @@ _ALLOWED_ORIGINS = {
 }
 
 
+# Consume the launcher secret once. Never pass it on to subprocesses.
+_DESKTOP_SESSION = os.environ.pop("KIM_DESKTOP_VOICE_TOKEN", "")
+_DESKTOP_ORIGIN = "http://tauri.localhost"
 _LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
 
 
@@ -1697,7 +1701,21 @@ def _check(request: Request, json_body: bool = False) -> None:
     log, reminders or app usage.
     """
     origin = request.headers.get("origin")
-    if origin is not None and origin not in _ALLOWED_ORIGINS:
+    if origin == _DESKTOP_ORIGIN and _DESKTOP_SESSION:
+        supplied = request.headers.get("x-kim-voice-session", "")
+        if (
+            not request.client
+            or request.client.host not in {"127.0.0.1", "::1"}
+            or (
+                ("ULTRON_ALLOWED_ORIGINS" in os.environ or _HUD_PORT)
+                and origin not in _ALLOWED_ORIGINS
+            )
+            or not re.fullmatch(r"[0-9a-f]{64}", _DESKTOP_SESSION)
+            or not re.fullmatch(r"[0-9a-f]{64}", supplied)
+            or not secrets.compare_digest(supplied, _DESKTOP_SESSION)
+        ):
+            raise HTTPException(status_code=403, detail="Desktop session unavailable")
+    elif origin is not None and origin not in _ALLOWED_ORIGINS:
         raise HTTPException(status_code=403, detail="Origin not allowed")
     host = (request.headers.get("host") or "").lower()
     host = host[: host.find("]") + 1] if host.startswith("[") else host.split(":")[0]

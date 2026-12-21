@@ -10,7 +10,22 @@ export function voiceUrl(path: string, base: string): string {
 }
 
 export async function voiceFetch(path: string, init: RequestInit = {}) {
-  return fetch(voiceUrl(path, getBase()), { ...init, redirect: 'error', cache: 'no-store' });
+  const url = voiceUrl(path, getBase());
+  if (typeof window !== 'undefined' && window.location.origin === 'http://tauri.localhost') {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const [base, token] = await invoke<[string, string]>('desktop_voice_session');
+    const destination = new URL(url);
+    if (destination.origin !== base || !/^[0-9a-f]{64}$/.test(token)
+        || !/^\/v1\/(ultron|speech)\//.test(destination.pathname)) {
+      throw new Error('KIM voice requires this desktop’s local backend.');
+    }
+    if (destination.pathname.startsWith('/v1/ultron/')) {
+      const headers = new Headers(init.headers);
+      headers.set('X-KIM-Voice-Session', token);
+      init = { ...init, headers };
+    }
+  }
+  return fetch(url, { ...init, redirect: 'error', cache: 'no-store' });
 }
 
 export async function transcribeAudio(blob: Blob, filename: string): Promise<{ text: string; ignored?: string }> {

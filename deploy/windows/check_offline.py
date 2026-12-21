@@ -3,12 +3,41 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import os
+import secrets
 import sys
 from pathlib import Path
 
 
-def check(profile: Path, phase: str) -> None:
+async def check_webview(token: str) -> None:
+    import httpx
+    from fastapi import FastAPI
+
+    from ultron.server import ultron_brain
+
+    app = FastAPI()
+    app.include_router(ultron_brain.ultron_router)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://127.0.0.1",
+        trust_env=False,
+        follow_redirects=False,
+    ) as client:
+        headers = {"origin": "http://tauri.localhost"}
+        path = "/v1/ultron/stop"
+        body = {"conversation_id": "webview-probe"}
+        denied = await client.post(path, headers=headers, json=body)
+        if denied.status_code != 403:
+            raise SystemExit("Uncredentialed WebView request was not refused")
+        headers["x-kim-voice-session"] = token
+        response = await client.post(path, headers=headers, json=body)
+        if response.status_code != 200 or response.json() != {"stopped": True}:
+            raise SystemExit("WebView session probe failed")
+        print("Offline WebView session check passed")
+
+
+def check(profile: Path, phase: str, runner: asyncio.Runner) -> None:
     if phase == "create":
         profile.mkdir()
     elif not (profile / "ultron.db").is_file():
@@ -23,8 +52,13 @@ def check(profile: Path, phase: str) -> None:
             raise RuntimeError("Unexpected network access")
 
     sys.addaudithook(deny_network)
+    token = secrets.token_hex(32)
+    os.environ["KIM_DESKTOP_VOICE_TOKEN"] = token
     from ultron.server import assistant_tools, ultron_brain, ultron_safety, voice_files
 
+    if "KIM_DESKTOP_VOICE_TOKEN" in os.environ:
+        raise SystemExit("Unexpected inherited WebView credential")
+    runner.run(check_webview(token))
     if ultron_safety.DB_PATH != profile / "ultron.db":
         raise SystemExit("Probe profile was ignored")
 
@@ -99,4 +133,8 @@ if __name__ == "__main__":
     parser.add_argument("phase", choices=("create", "verify"))
     parser.add_argument("profile", type=Path)
     options = parser.parse_args()
-    check(options.profile.resolve(), options.phase)
+    # On Windows the event loop builds its wakeup pipe via socketpair over
+    # loopback. Initialize only stdlib infrastructure before the deny-all
+    # audit hook. All KIM imports and requests run under the same guard.
+    with asyncio.Runner() as runner:
+        check(options.profile.resolve(), options.phase, runner)

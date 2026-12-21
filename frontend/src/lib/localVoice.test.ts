@@ -25,3 +25,34 @@ it('requires local audio without redirects or retrying another service', async (
     vi.unstubAllGlobals();
   }
 });
+
+const invoke = vi.hoisted(() => vi.fn());
+vi.mock('@tauri-apps/api/core', () => ({ invoke }));
+
+it('binds packaged voice requests to the live child and preserves ordinary auth', async () => {
+  const { voiceFetch } = await import('./localVoice');
+  const send = vi.fn().mockResolvedValue({ ok: true });
+  vi.stubGlobal('window', { location: { origin: 'http://tauri.localhost' } });
+  vi.stubGlobal('fetch', send);
+  const key = 'a'.repeat(64);
+  try {
+    invoke.mockResolvedValueOnce(['http://localhost:8000', key]);
+    await voiceFetch('/v1/ultron/stop', { headers: { Authorization: 'Bearer local' } });
+    const headers = send.mock.calls[0][1].headers;
+    expect(headers.get('X-KIM-Voice-Session')).toBe(key);
+    expect(headers.get('Authorization')).toBe('Bearer local');
+    expect(send.mock.calls[0][1].redirect).toBe('error');
+    invoke.mockResolvedValueOnce(['http://localhost:8001', key]);
+    await expect(voiceFetch('/v1/ultron/stop')).rejects.toThrow();
+    invoke.mockRejectedValueOnce(new Error('child stopped'));
+    await expect(voiceFetch('/v1/ultron/stop')).rejects.toThrow('child stopped');
+    invoke.mockResolvedValueOnce(['http://localhost:8000', key]);
+    await expect(voiceFetch('/v1/ultron/../other')).rejects.toThrow();
+    expect(send).toHaveBeenCalledTimes(1);
+    invoke.mockResolvedValueOnce(['http://localhost:8000', key]);
+    await voiceFetch('/v1/speech/transcribe');
+    expect(send.mock.calls[1][1].headers).toBeUndefined();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

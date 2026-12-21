@@ -439,6 +439,7 @@ const STDERR_TAIL_LIMIT: usize = 16 * 1024;
 struct BackendManager {
     ollama: Option<ChildHandle>,
     ultron: Option<ChildHandle>,
+    voice_session: Option<String>,
     ultron_stderr_tail: StderrTail,
     boot_task: Option<tauri::async_runtime::JoinHandle<()>>,
 }
@@ -448,6 +449,7 @@ impl Default for BackendManager {
         Self {
             ollama: None,
             ultron: None,
+            voice_session: None,
             ultron_stderr_tail: Arc::new(Mutex::new(Vec::new())),
             boot_task: None,
         }
@@ -467,6 +469,7 @@ impl BackendManager {
             h.kill().await;
         }
         self.ultron = None;
+        self.voice_session = None;
         if let Some(ref mut h) = self.ollama {
             h.kill().await;
         }
@@ -1542,6 +1545,21 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
     for (key, value) in cloud_keys_for_inference(&cfg) {
         cmd.env(&key, &value);
     }
+    // Only this instance's bundled child and main Windows WebView share
+    // the launch credential. Never copy it to a pre-existing HTTP service.
+    cmd.env_remove("KIM_DESKTOP_VOICE_TOKEN");
+    let voice_session = if BUNDLED_RUNTIME && cfg!(target_os = "windows") {
+        let mut bytes = [0_u8; 32];
+        if getrandom::fill(&mut bytes).is_err() {
+            status.lock().await.error = Some("Unable to initialize private voice access.".into());
+            return;
+        }
+        let key: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+        cmd.env("KIM_DESKTOP_VOICE_TOKEN", &key);
+        Some(key)
+    } else {
+        None
+    };
     let ultron_child = spawn_owned_child(&mut cmd);
 
     match ultron_child {
@@ -1554,6 +1572,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
             let mut mgr = backend.lock().await;
             let tail = mgr.ultron_stderr_tail.clone();
             mgr.ultron = Some(ChildHandle { child });
+            mgr.voice_session = voice_session;
             drop(mgr);
             if let Some(stderr) = stderr_handle {
                 spawn_ultron_stderr_drainer(stderr, tail);
@@ -1674,6 +1693,30 @@ async fn get_setup_status(state: tauri::State<'_, SharedStatus>) -> Result<Setup
 #[tauri::command]
 fn get_api_base() -> String {
     api_base()
+}
+
+fn main_voice_window(label: &str, url: &tauri::Url) -> bool {
+    label == "main" && url.origin().ascii_serialization() == "http://tauri.localhost"
+}
+
+#[tauri::command]
+async fn desktop_voice_session(
+    window: tauri::WebviewWindow,
+    backend: tauri::State<'_, SharedBackend>,
+) -> Result<(String, String), String> {
+    let denied = "A running KIM desktop backend is required.";
+    let url = window.url().map_err(|_| denied)?;
+    if !main_voice_window(window.label(), &url) {
+        return Err(denied.into());
+    }
+    let mut manager = backend.lock().await;
+    let owned = manager.ultron.as_mut().ok_or(denied)?;
+    if owned.child.try_wait().map_err(|_| denied)?.is_some() {
+        manager.voice_session = None;
+        return Err(denied.into());
+    }
+    let token = manager.voice_session.clone().ok_or(denied)?;
+    Ok((api_base(), token))
 }
 
 #[tauri::command]
@@ -3319,6 +3362,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_setup_status,
             get_api_base,
+            desktop_voice_session,
             start_backend,
             stop_backend,
             reset_inference_source,
@@ -4166,6 +4210,16 @@ mod tests {
             Some("existing-key")
         );
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn voice_session_only_for_the_packaged_main_window() {
+        let app = tauri::Url::parse("http://tauri.localhost/ultron").unwrap();
+        assert!(super::main_voice_window("main", &app));
+        assert!(!super::main_voice_window("other", &app));
+        for url in ["http://tauri.localhost:5173", "http://tauri.localhost.example", "https://example.org"] {
+            assert!(!super::main_voice_window("main", &tauri::Url::parse(url).unwrap()));
+        }
     }
 
     #[test]
