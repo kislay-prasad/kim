@@ -1,4 +1,4 @@
-# KIM progress report · 20 December 2026
+# KIM progress report · 21 December 2026
 
 **No feature has evidence of full engineering completion. No feature has recorded acceptance on the target laptop.** KIM can already handle parts of many spoken requests. For example, it can preview a backup restore and check for a changed destination. It can also search local files, exported email subjects and message transcripts alongside saved app totals in one approved request.
 
@@ -13,7 +13,7 @@ Physical acceptance is a separate measure. **0 verified, 43 unverified** means t
 
 ## Scope and traceability
 
-I compared the supplied product register with [the merge of #155](https://github.com/kislay-prasad/kim/commit/a9914859a5c055a42d5ac7ab42a5e20424a8ebbd) on `kim/desktop-local-policy`. This is the integrated development branch. [Main at audit time](https://github.com/kislay-prasad/kim/commit/44fb4f31f37fa3a54d7cb042fb1ebc2a2e6d07f0) is a separate snapshot. The original register's SHA-256 is `fcda3eb611690369423ea2ba98b9a98c6840f79deee8c749503e09b8352d3070`.
+I compared the supplied product register with [the merge of #161](https://github.com/kislay-prasad/kim/commit/f0faf5df306682cb51a217e3a40921d271141ee0) on `kim/desktop-local-policy`. This is the integrated development branch. [Main at audit time](https://github.com/kislay-prasad/kim/commit/44fb4f31f37fa3a54d7cb042fb1ebc2a2e6d07f0) is a separate snapshot. The original register's SHA-256 is `fcda3eb611690369423ea2ba98b9a98c6840f79deee8c749503e09b8352d3070`.
 
 All 43 titles, tiers and acceptance targets match the supplied register. Each ID links to its evidence, gap, next engineering step and original acceptance target. The audit follows the KIM user path. Inherited OpenUltron utilities, test doubles and proposed changes alone cannot establish a working integration. PR references are selected history. Source links establish what was present at audit time.
 
@@ -83,25 +83,59 @@ All 43 titles, tiers and acceptance targets match the supplied register. Each ID
 - **F25** · [Source selection](https://github.com/kislay-prasad/kim/pull/144) separates “Review Windows notifications” from “Review queued reminders.” Confirm each independently and revoke access during review. [Later pages](https://github.com/kislay-prasad/kim/pull/151) require a fresh approval. “Read notifications page two” reviews the combined ranking. A new alert can move an item to a different page.
 - **F12** · [Slowdown checks](https://github.com/kislay-prasad/kim/pull/152) compare three CPU and memory readings. Ask “Why is my laptop slow?” during a known workload. Compare readings with Task Manager and repeat after the workload ends.
 - **F24 and F29** · [Rescheduling](https://github.com/kislay-prasad/kim/pull/154) preserves the original duration. Say “Reschedule appointment one to tomorrow at ten fifteen AM.” Cancel first and verify nothing moved. On a second attempt, change the original appointment before confirming and check that KIM refuses the stale request.
-- **F29** · [Guest availability](https://github.com/kislay-prasad/kim/pull/155) narrows a draft using local times in one request. Try “Draft a meeting proposal tomorrow for thirty minutes, they are free from ten AM to noon.” The result leaves the calendar unchanged and sends nothing. At this revision a period before “they are free” returns usage help.
+- **F29** · [Guest availability](https://github.com/kislay-prasad/kim/pull/155) narrows a draft using local times in one request. Try “Draft a meeting proposal tomorrow for thirty minutes, they are free from ten AM to noon.” The result leaves the calendar unchanged and sends nothing. A period before “they are free” is supported since [#156](https://github.com/kislay-prasad/kim/pull/156).
+
+## Approval and packaging work since the #157 audit
+
+[Tool and action rechecks](https://github.com/kislay-prasad/kim/pull/158) and [stop and expiry checks](https://github.com/kislay-prasad/kim/pull/159) are integrated. Verify a mode change during approval and a stop during permission lookup. Neither should dispatch a pending action.
+
+The integration now includes #160, #163 and #161 in that order. GitHub closed #164 and #167 automatically when the #163 base branch was removed. Their unchanged heads are now under review as #168 and #169. Pending code is excluded from the integrated results.
+
+| Change and status | Local evidence and remaining boundary |
+|---|---|
+| Integrated [#160 Windows x64](https://github.com/kislay-prasad/kim/pull/160) | 23 deployment checks passed locally. Hosted installation and removal passed on both the PR and the integrated build. Physical acceptance and independent build reproducibility remain open. |
+| Integrated [#161 Reminder audio](https://github.com/kislay-prasad/kim/pull/161) | 201 frontend tests passed with simulated recording boundaries. Real speaker echo remains unverified. |
+| Pending [#162 Preview receipts](https://github.com/kislay-prasad/kim/pull/162) | 207 Python and 196 frontend tests passed. In-process HTTP and synthetic audio clients cover replaced previews and stale confirmations. Physical interruption remains open. |
+| Integrated [#163 Screen privacy](https://github.com/kislay-prasad/kim/pull/163) | 201 Python tests passed, one User32 case skipped. Simulated revocation and window changes. Changes between samples can go undetected. |
+| Pending [#168 Focused controls](https://github.com/kislay-prasad/kim/pull/168) | 217 Python tests passed, one User32 case skipped. Simulated accessibility controls and selections. Real application coverage, task context and grounded follow-ups remain open. |
+| Pending [#166 Tray playback](https://github.com/kislay-prasad/kim/pull/166) | 88 Python tests passed, one SAPI case skipped. Retires pending turns on input overflow or speech failure. The 1.5 second guard can reject early replies. Measure on physical speakers. |
+| Pending [#169 Clipboard recall](https://github.com/kislay-prasad/kim/pull/169) | 176 Python tests passed. Explicit saves expire after ten minutes or session stop. Approved search and relative recall refuse ambiguity. Clipboard I/O was simulated. Secret detection is heuristic. Passive monitoring and confirmed paste remain open. |
+| Pending [#170 Local tray services](https://github.com/kislay-prasad/kim/pull/170) | 250 Python tests passed with three Windows-only skips. Checks startup, port collisions and proxy isolation. Compatibility checks do not authenticate a local service. |
+| Pending [#171 Window questions](https://github.com/kislay-prasad/kim/pull/171) | 219 focused Python tests passed, one User32 skip. The initial question and window identity expire after one minute. Each follow-up needs a fresh approved image. Synthetic vision results cannot establish real answer quality. |
+| Pending [#172 Packaged WebView](https://github.com/kislay-prasad/kim/pull/172) | 156 focused Python and 202 frontend tests passed. The launch credential is scoped to the main Windows WebView and a running managed backend. In-process HTTP probes cover stale credentials and incorrect origins. Actual WebView2 remains unverified. |
+
+An isolated checkout applied the seven implementation changes over #161 without merging. The tested heads for #162, #166, #168, #169, #170, #171 and #172 were `2a44d0d`, `0045c6c`, `b1d63e3`, `1f7cfa6`, `075d7f5`, `82f791e` and `39055db`. The selected Linux suite passed 2,201 tests with 117 skipped and 928 warnings. TypeScript and 205 frontend tests passed. These tests include synthetic devices and injected transcripts. Hosted checks are separate.
+
+[The earlier #167 Windows run](https://github.com/kislay-prasad/kim/actions/runs/50698368964/job/156441320080) timed out during the PowerShell Store alias test. [Replacement #169](https://github.com/kislay-prasad/kim/actions/runs/50698866242) passed with the same head. No timeouts or test gates changed.
+
+### Verified x64 test installer
+
+[Download the unsigned test artifact](https://github.com/kislay-prasad/kim/actions/runs/50698821974/artifacts/17395953477) before its scheduled expiry on 28 December 2026. The [Windows run](https://github.com/kislay-prasad/kim/actions/runs/50698821974) built integration commit `f0faf5df306682cb51a217e3a40921d271141ee0`. Later pending functionality, including the WebView session changes, is absent.
+
+| File | SHA-256 |
+|---|---|
+| KIM_1.0.1_x64-setup.exe | `7518d0f82936569b9666b5be5662c2910754722190dec773857b117cc2cd309d` |
+| Artifact ZIP | `6e9fb9f6551e9e7e9ecbf5ac5c32a1a03cefdf613128316125675ef3d9145922` |
+
+The [archive check](https://github.com/kislay-prasad/kim/actions/runs/50698821974/job/156442722541) matched 14,612 runtime files and verified AMD64 binaries. The [download check](https://github.com/kislay-prasad/kim/actions/runs/50698821974/job/156450806145) verified both hashes. A [fresh hosted Windows runner](https://github.com/kislay-prasad/kim/actions/runs/50698821974/job/156451045973) installed the package, checked the launcher and runtime, ran isolated offline memory and backup probes across a process restart, uninstalled and verified the test database remained unchanged. This covers one build, without signing, independent rebuild comparison or a physical laptop test.
 
 ## What the tests establish
 
-The local and integrated CI rows cover the pinned revision. The package checks identify their own earlier builds. Tests with simulated desktop APIs and injected transcripts cannot establish physical presence, audible delivery or microphone performance.
+The local and hosted CI rows cover the pinned revision. Package checks have separate build identifiers. The package checks identify their own earlier builds. Tests with simulated desktop APIs and injected transcripts cannot establish physical presence, audible delivery or microphone performance.
 
 | Evidence | Observed result | Boundary |
 |---|---|---|
-| Fresh Linux Python 3.12 run | 2,089 passed, 117 skipped, 928 warnings, zero failures or errors | Selected server, security, local startup and KIM deployment tests including temporary files and databases. Device, model and transport fixtures simulate many dependencies. |
-| Fresh frontend run on Node 24.22.3 | 193 passed, zero skipped | TypeScript checking also passed. Tests include simulated microphone loss and playback echo. No physical microphone or WebView session. |
-| [Integrated CI](https://github.com/kislay-prasad/kim/actions/runs/50677102486) | All 13 jobs succeeded, including lint, Rust and security | Integration through #155. |
-| Hosted Linux [3.11](https://github.com/kislay-prasad/kim/actions/runs/50677102486/job/156374178710) and [3.12](https://github.com/kislay-prasad/kim/actions/runs/50677102486/job/156374178436) | Each reported 10,962 passed, 85 skipped | Suites overlap across versions and with the local run. |
-| Hosted Windows [3.12](https://github.com/kislay-prasad/kim/actions/runs/50677102486/job/156374178815) and [3.13](https://github.com/kislay-prasad/kim/actions/runs/50677102486/job/156374178762) | Primary suite on each reported 808 passed, 1 skipped | Additional subsets overlap. Hosted runners cannot establish target hardware behavior. |
-| [Full Semgrep](https://github.com/kislay-prasad/kim/actions/runs/50677102486/job/156374178725), [differential](https://github.com/kislay-prasad/kim/actions/runs/50677102486/job/156374178905) and [blocking control](https://github.com/kislay-prasad/kim/actions/runs/50677102486/job/156374178938) | Full scan covered 1,133 files with zero findings, including [all 132 tracked TypeScript and TSX sources](https://github.com/kislay-prasad/kim/pull/149) under `frontend/src`. Differential checked two files with zero findings. The control detected the expected Python and TSX violations. | Rule results cannot establish provider isolation or authorization correctness. |
+| Fresh Linux Python 3.12 run | 2,116 passed, 117 skipped, 928 warnings, zero failures or errors | Selected server, security, local startup and KIM deployment tests including temporary files and databases. Device, model and transport fixtures simulate many dependencies. |
+| Fresh frontend run on Node 24.22.3 | 201 passed, zero skipped | TypeScript checking also passed. Tests include simulated microphone loss and playback echo. No physical microphone or WebView session. |
+| [Integrated CI](https://github.com/kislay-prasad/kim/actions/runs/50698821982) | All 13 jobs succeeded, including lint, Rust and security | Integration through #161. |
+| Hosted Linux [3.11](https://github.com/kislay-prasad/kim/actions/runs/50698821982/job/156446123253) and [3.12](https://github.com/kislay-prasad/kim/actions/runs/50698821982/job/156446123223) | Each reported 10,989 passed, 85 skipped | Suites overlap across versions and with the local run. |
+| Hosted Windows [3.12](https://github.com/kislay-prasad/kim/actions/runs/50698821982/job/156446123171) and [3.13](https://github.com/kislay-prasad/kim/actions/runs/50698821982/job/156446122805) | Primary suite on each reported 835 passed, 1 skipped | Additional subsets overlap. Hosted runners cannot establish target hardware behavior. |
+| [Full Semgrep](https://github.com/kislay-prasad/kim/actions/runs/50698821982/job/156446123174), [differential](https://github.com/kislay-prasad/kim/actions/runs/50698821982/job/156446123163) and [blocking control](https://github.com/kislay-prasad/kim/actions/runs/50698821982/job/156446123444) | Full scan covered 1,135 files with zero findings, including [all 134 tracked TypeScript and TSX sources](https://github.com/kislay-prasad/kim/pull/149) under `frontend/src`. Differential checked three files with zero findings. The control detected the expected Python and TSX violations. | Rule results cannot establish provider isolation or authorization correctness. |
 | [Windows x64 package probe](https://github.com/kislay-prasad/kim/actions/runs/50522587729/job/155891032233) and [download check](https://github.com/kislay-prasad/kim/actions/runs/50522587729/job/155897320022) | 14,610 extracted files, AMD64 launcher and interpreter, simulated approval and persisted memory, backup and restore across process restart. Linux verified both downloaded checksums. | [PR #126 head](https://github.com/kislay-prasad/kim/commit/12940901619a949533c58e077ca757f00b4b3450) and the earlier #126 merge share tree `ea1af3d3f7b3db1a7261129a4cccb3be316bf725`. This does not establish installer execution, signing, ARM64 operation or physical device acceptance. |
 
-The [#154 ARM64 test build](https://github.com/kislay-prasad/kim/actions/runs/50673577075/job/156362923950) verified the desktop, Ollama and llama-server binary architectures and uploaded an unsigned installer. The ARM64 check ran on a PR build. The x64 check used an earlier revision. Neither establishes a clean install on the target laptop.
+The [#154 ARM64 test build](https://github.com/kislay-prasad/kim/actions/runs/50673577075/job/156362923950) verified the desktop, Ollama and llama-server binary architectures and uploaded an unsigned installer. The ARM64 check ran on a PR build. The historical #126 check above predates the integrated #161 installer. Neither establishes a clean install on the target laptop.
 
-Reproduce the local suites from the pinned checkout with Python and frontend dependencies installed. The register's Python results come from matching the named cases in JUnit, including parameter variants. The audit checked 202 Python test citations and six frontend file counts against these results. Do not sum per-feature counts because several tests support multiple areas.
+Reproduce the local suites from the pinned checkout with Python and frontend dependencies installed. The register's Python results come from matching the named cases in JUnit, including parameter variants. The audit checked 207 Python test citations and seven frontend file counts against these results. Do not sum per-feature counts because several tests support multiple areas.
 
 ```bash
 PYTHONPATH="$PWD/src" PYTHONDONTWRITEBYTECODE=1 python -m pytest tests/server tests/security tests/deployment/test_kim* tests/cli/test_serve_local_selection.py -m 'not live and not cloud and not hub' -q --tb=short --junitxml=../audit43.xml
@@ -115,6 +149,18 @@ PYTHONPATH="$PWD/src" PYTHONDONTWRITEBYTECODE=1 python -m pytest tests/server te
 3. **Prove the independent Windows installation and daily voice loop.** Install on a clean Windows 11 account without developer tools. Test offline launch, wake, microphone changes, interruption, speech output, reboot, recovery and uninstall. Exercise F08, F09, F14, F21, F24 and F31 against real files, windows and reminders.
 4. **Resolve product decisions before enabling sensitive integrations.** F27 and F28 need participant consent and withdrawal rules. F32 references a section 7b absent from the supplied architecture review, which goes from section 7 to 8. Recover the test-contact criteria before sign-off. F33 needs a licensed, approved model path within the existing provider policy. F40 needs publisher trust governance. Keep F42 and F43 disabled until pairing, revocation and reduced privileges pass review.
 
+## Owner decisions before enabling new access
+
+| Area | Recommended default | Alternative and trade-off |
+|---|---|---|
+| F27 and F28 | Keep capture off. Require reviewed jurisdiction rules, explicit all-party consent per session, immediate withdrawal and deletion controls. Use synthetic fixtures only pending agreement. | A policy for specific jurisdictions requires legal review and clear retention limits. |
+| F33 | Keep generation off. Evaluate a licensed local model within the memory budget before any installation. | A separately approved direct Gemini image capability could reduce local GPU demand but sends content off-device. No cloud image path is approved here. |
+| F32 | Obtain the original section 7b contact tests. | Approve replacement criteria covering recipient identity, preview changes, cancellation and independently confirmed delivery. |
+| F40 | Begin with an owner-maintained trust list and offline catalog. | A managed registry adds publisher review, incident response and hosting obligations. |
+| F42 and F43 | Keep networking disabled pending approval of paired devices on a private LAN, with revocation and independent confirmation on the laptop. | An owner-managed private VPN enables off-site access with additional administration and key management. No public listener or deployment. |
+
 ## Physical acceptance record required per feature
+
+Follow the [43 individual procedures](windows-acceptance.md) and common installation, offline, microphone and resource checks.
 
 Use the Windows 11 Ryzen 9 8945H laptop with 16 GB RAM and an RTX 4070 Laptop GPU with 8 GB VRAM. Record the feature ID, build SHA and installer hash, OS and driver versions, model, connectivity, preconditions, spoken request where applicable, expected outcome, observed result and redacted evidence. Measure latency and resource use for the timed or GPU-sensitive criteria. Include denial, interruption and stale-approval attempts for consequential actions. Use only approved test accounts and contacts. Record the tester and date, then change the device column independently of the engineering assessment.
