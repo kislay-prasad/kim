@@ -48,9 +48,33 @@ export class VoiceCapture {
     if (!capture || capture.recorder.state === 'inactive') return Promise.resolve(null);
     const { recorder, chunks } = capture;
     return new Promise((resolve) => {
-      recorder.onerror = () => resolve(null);
-      recorder.onstop = () => resolve(new Blob(chunks, { type: recorder.mimeType || 'audio/webm' }));
-      recorder.stop();
+      const until = Date.now() + 2000;
+      const finish = (result: Blob | null) => {
+        clearTimeout(timeout);
+        recorder.onerror = recorder.onstop = recorder.ondataavailable = null;
+        chunks.length = 0;
+        resolve(Date.now() >= until ? null : result);
+      };
+      const timeout = setTimeout(() => finish(null), 2000);
+      recorder.onerror = () => finish(null);
+      recorder.onstop = () => finish(new Blob(chunks, { type: recorder.mimeType || 'audio/webm' }));
+      try { recorder.stop(); } catch { finish(null); }
     });
+  }
+}
+
+/** A delayed timer after sleep must never turn an old recording into consent. */
+export async function freshTranscript<T>(controller: AbortController, read: (signal: AbortSignal) => Promise<T>) {
+  const end = Date.now() + 15000;
+  const started = performance.now();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  try {
+    controller.signal.throwIfAborted();
+    const value = await read(controller.signal);
+    controller.signal.throwIfAborted();
+    if (Date.now() >= end || performance.now() - started >= 15000) throw new Error('Stale recording');
+    return value;
+  } finally {
+    clearTimeout(timer);
   }
 }

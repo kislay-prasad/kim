@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { VoiceCapture } from './voiceCapture';
+import { freshTranscript, VoiceCapture } from './voiceCapture';
 
 const stream = {} as MediaStream;
 const quiet = { speech: false, aboveSince: 0 };
@@ -25,6 +25,7 @@ function listening() {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   Recorder.instances = [];
 });
@@ -77,4 +78,42 @@ it('drops a failed recording and can start again without duplicate recorders', a
   expect(Recorder.instances[1].stop).toHaveBeenCalledOnce();
   expect(await capture.finish()).toBeNull();
   expect(capture.beginAnnouncement('idle', quiet, 100, 100)).toBe(true);
+});
+
+it('discards a recorder that never stops and detaches late callbacks', async () => {
+  vi.useFakeTimers();
+  const capture = listening();
+  const [recorder] = Recorder.instances;
+  const result = capture.finish();
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(await result).toBeNull();
+  expect(recorder.ondataavailable).toBeNull();
+  expect(recorder.onstop).toBeNull();
+  capture.start(stream);
+  expect(capture.active).toBe(true);
+  capture.discard();
+});
+
+it('rejects late transcripts even if the timeout was suspended', async () => {
+  vi.useFakeTimers();
+  const controller = new AbortController();
+  await expect(freshTranscript(controller, async () => {
+    vi.setSystemTime(Date.now() + 15001);
+    return 'yes';
+  })).rejects.toThrow('Stale recording');
+  expect(await freshTranscript(new AbortController(), async () => 'fresh')).toBe('fresh');
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it.each([true, false])('rejects an ignored cancellation or timeout, explicit=%s', async (cancel) => {
+  vi.useFakeTimers();
+  const controller = new AbortController();
+  const pending = freshTranscript(controller, async (signal) => {
+    if (cancel) controller.abort();
+    else await vi.advanceTimersByTimeAsync(15000);
+    expect(signal.aborted).toBe(true);
+    return 'confirm';
+  });
+  await expect(pending).rejects.toThrow();
+  expect(vi.getTimerCount()).toBe(0);
 });

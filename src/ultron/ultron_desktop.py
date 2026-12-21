@@ -886,6 +886,14 @@ class Ears:
                     "speaking" if mouth.speaking else "follow" if follow else "idle"
                 )
 
+    def _reject_partial_input(self) -> None:
+        self.app.set_listening(False)
+        if self.app.icon is not None and not self.app.done:
+            self.app.icon.notify(
+                "Input timed out. Enable listening and repeat a shorter request.",
+                "KIM microphone paused",
+            )
+
     def _hear(
         self,
         stream,
@@ -903,27 +911,35 @@ class Ears:
             self.app.mouth.gen,
             self.app.brain.preview_id,
         )
-        start = last_voice = time.time()
+        start = last_voice = time.monotonic()
         voiced = bool(frames)
-        while time.time() - start < 20:
+        while time.monotonic() - start < 20:
             if not self.active():
                 return
             chunk = self._read_chunk(stream)
             if chunk is None or not self.active():
                 return
+            if time.monotonic() - start >= 20:
+                self._reject_partial_input()
+                return
             frames.append(chunk)
             if float(np.sqrt(np.mean(chunk.astype(np.float32) ** 2))) > max(
                 noise * 2.5, 400
             ):
-                last_voice, voiced = time.time(), True
-            if voiced and time.time() - last_voice > s["pause_s"]:
+                last_voice, voiced = time.monotonic(), True
+            if voiced and time.monotonic() - last_voice > s["pause_s"]:
                 break
-            if not voiced and time.time() - start > 5:
+            if not voiced and time.monotonic() - start > 5:
                 self.app.set_state("idle")
                 if wake_word:
                     self.app.mouth.say("Yes, sir?")
                     self.app.conversing = True
                 return
+        else:
+            # A truncated utterance can omit a trailing refusal. Never decode it.
+            self._reject_partial_input()
+            return
+        deadline = time.monotonic() + 15
         audio = np.concatenate(frames).astype(np.float32) / 32768.0
         self.app.set_state("thinking")
         # beam 5 + the words Ultron hears most: as fast as greedy here, fewer mishearings
@@ -969,6 +985,9 @@ class Ears:
             else:
                 self.app.set_state("follow")
             return
+        if time.monotonic() >= deadline:
+            self._reject_partial_input()
+            return
         if _LEARN.search(text):
             open_hud()
         if self.app.mouth.echo(text):
@@ -978,6 +997,9 @@ class Ears:
 
         def respond() -> None:
             if self.active():
+                if time.monotonic() >= deadline:
+                    self._reject_partial_input()
+                    return
                 self.app.brain.ask(text, expected=expected)
 
         self._reply_thread = threading.Thread(target=respond, daemon=True)
