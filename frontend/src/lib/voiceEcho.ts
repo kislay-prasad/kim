@@ -1,3 +1,4 @@
+import { TAIL_MS } from './voiceCapture';
 import { requestsMicOff } from './voiceMicrophone';
 import { voiceCommand } from './voiceSession';
 
@@ -17,14 +18,21 @@ export function filterPlayback(
   playback: string,
   speechStart: number,
   playbackEnd: number,
+  previewRecordingStart?: number,
 ): string | null {
   const age = speechStart - playbackEnd;
-  if (!playback || age >= 4000) return transcript;
 
   const command = voiceCommand(transcript, true) ?? '';
   // A complete stop or refusal should still work immediately after a prompt.
   if (STOP_WORDS.test(command) || requestsMicOff(transcript)
       || /^(no|nope|cancel|nahi)[.!?]*$/i.test(command)) return transcript;
+
+  if (previewRecordingStart !== undefined && (
+    !Number.isFinite(previewRecordingStart) || !Number.isFinite(playbackEnd)
+    || !Number.isFinite(speechStart) || previewRecordingStart < playbackEnd + TAIL_MS
+    || speechStart < previewRecordingStart
+  )) return null;
+  if (!playback || age >= 4000) return transcript;
 
   const heard = words(transcript);
   const spoken = words(playback);
@@ -38,7 +46,7 @@ export function filterPlayback(
     }
   }
 
-  if (age < 1500) {
+  if (age < TAIL_MS) {
     // Count short replies such as "yes" even after a wake word.
     const tokens = words(command);
     // A trailing courtesy word must not hide an echoed one-word reply.
