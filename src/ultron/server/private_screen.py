@@ -11,7 +11,7 @@ from typing import Any
 
 import httpx
 
-from ultron.server import focused_control, voice_highlight, voice_ollama
+from ultron.server import app_tracker, focused_control, voice_highlight, voice_ollama
 from ultron.server.ultron_safety import desktop_control_disabled, redact
 from ultron.server.voice_diagnostics import local_endpoint
 
@@ -59,11 +59,13 @@ def mode(text: str) -> str | None:
 def preview(text: str) -> str | dict[str, Any]:
     if desktop_control_disabled():
         return "Windows desktop access is disabled."
-    if lookup := focused_control.request(text):
-        return focused_control.preview(lookup)
     task = mode(text)
     if not task:
         return "Only capture the screen on a direct request."
+    if not app_tracker.desktop_active():
+        return "Unlock this PC and use the desktop before asking again."
+    if lookup := focused_control.request(text):
+        return focused_control.preview(lookup, text)
     if not local_endpoint(LOCAL_URL) or "cloud" in VISION_MODEL.casefold():
         return "Select a local Ollama vision model on this PC first."
     purpose = (
@@ -73,14 +75,14 @@ def preview(text: str) -> str | dict[str, Any]:
     confirm = f"Capture the primary screen once and {purpose} locally? "
     args["scope"] = "screen"
     region = _REGION.fullmatch(text)
+    try:
+        window = voice_highlight._active()
+        if not all(window):
+            raise OSError
+    except (AttributeError, OSError):
+        return "I can't identify the active window. No capture requested."
     if region or _WINDOW_READ.fullmatch(text) or _WINDOW_TRANSLATE.fullmatch(text):
-        try:
-            window = voice_highlight._active()
-            if not all(window):
-                raise OSError
-            args["window"] = window
-        except (AttributeError, OSError):
-            return "I can't identify the active window. No capture requested."
+        args["window"] = window
         if region:
             args["scope"] = "region"
             side = args["side"] = region[1].lower()
@@ -94,6 +96,10 @@ def preview(text: str) -> str | dict[str, Any]:
                 f"Capture the entire active window once and {purpose} with "
                 "local Ollama? Keep that window active. "
             )
+    else:
+        # Full-screen consent must also expire when the user changes apps.
+        args["foreground"] = window
+        confirm += "Keep the same window active. "
     return {
         "confirm": confirm + "Hide private information first. Say yes or cancel.",
         "action": "read_screen",
@@ -118,6 +124,7 @@ def _window_image(
         or voice_highlight._active() != window
         or stop.is_set()
         or desktop_control_disabled()
+        or not app_tracker.desktop_active()
     ):
         raise OSError
     # Never fall back to a desktop grab if window capture is unavailable.
@@ -152,12 +159,18 @@ def execute(args: dict[str, Any]) -> str:
     from ultron.server import window_questions
 
     stop = args.get("stop")
+    allowed = args.get("allowed")
     if (
-        not isinstance(stop, threading.Event)
+        not callable(allowed)
+        or not allowed()
+        or not isinstance(stop, threading.Event)
         or stop.is_set()
         or desktop_control_disabled()
+        or not app_tracker.desktop_active()
     ):
         return "No active approval. No screen was captured."
+    if args.get("scope") == "selection_question":
+        return focused_control.answer(args, stop)
     if args.get("scope") == "accessibility":
         return focused_control.read(args, stop)
     if (
@@ -169,7 +182,12 @@ def execute(args: dict[str, Any]) -> str:
         return "Vision settings changed. Ask me again."
     scope = args.get("scope")
     if not (
-        (scope == "screen" and "window" not in args and "side" not in args)
+        (
+            scope == "screen"
+            and "foreground" in args
+            and "window" not in args
+            and "side" not in args
+        )
         or (scope == "window" and "window" in args and "side" not in args)
         or (
             scope == "region"
@@ -178,6 +196,16 @@ def execute(args: dict[str, Any]) -> str:
         )
     ):
         return "Capture scope unavailable. Ask again."
+    foreground = args["foreground"] if scope == "screen" else args["window"]
+
+    def permitted() -> bool:
+        return (
+            allowed()
+            and not stop.is_set()
+            and not desktop_control_disabled()
+            and app_tracker.desktop_active()
+        )
+
     try:
         with (
             voice_ollama.reserve_model(),
@@ -189,7 +217,7 @@ def execute(args: dict[str, Any]) -> str:
             info.raise_for_status()
             if not voice_ollama.supports_local(info.json(), "vision"):
                 return "I couldn't verify a local vision model. No screen was captured."
-            if stop.is_set() or desktop_control_disabled():
+            if not permitted():
                 return "Stopped before capture."
             target = {
                 "screen": "visible screen",
@@ -210,10 +238,12 @@ def execute(args: dict[str, Any]) -> str:
                 if args["task"] in ("english", "tamil"):
                     prompt += " Preserve line breaks and group related labels together."
             else:
+                if voice_highlight._active() != foreground or not permitted():
+                    return "Window changed or desktop unavailable. Ask again."
                 image = _image()
-            if stop.is_set() or desktop_control_disabled():
+            if not permitted():
                 return "Stopped before sending the image to local Ollama."
-            if scope != "screen" and voice_highlight._active() != args["window"]:
+            if voice_highlight._active() != foreground or not permitted():
                 return "Window changed. Ask again."
             if args["task"] == "question" and window_questions.prompt(args) != prompt:
                 return "Window context expired. Ask a new question."
@@ -239,11 +269,13 @@ def execute(args: dict[str, Any]) -> str:
                 },
             )
             result.raise_for_status()
-            if stop.is_set() or desktop_control_disabled():
+            if not permitted():
                 return "Screen reading stopped."
-            if scope != "screen" and voice_highlight._active() != args["window"]:
+            if voice_highlight._active() != foreground or not permitted():
                 return "Window changed. Ask again."
             answer = result.json()["message"]["content"]
+            if not permitted():
+                return "Screen reading stopped."
             if isinstance(answer, str) and answer.strip():
                 if args["task"] == "question" and not window_questions.remember(
                     args, stop

@@ -671,6 +671,22 @@ def _approved(
                             "expires": min(draft["expires"], time.monotonic() + 30),
                         }
                         return prompt
+                if action == "read_screen":
+                    if args.get("scope") == "selection_question":
+                        if (
+                            not local_model
+                            or draft.get("model") != local_model
+                            or draft.get("service") != LOCAL_URL
+                        ):
+                            return "Local model changed. Ask again."
+                        args = {**args, "model": local_model, "service": LOCAL_URL}
+                    args = {
+                        **args,
+                        "allowed": lambda: (
+                            voice_modes.allows(conv, "read_screen")
+                            and _approval_interrupted(conv, draft) is None
+                        ),
+                    }
                 if draft["action"] == "local_notifications":
                     args = {**args, "session": conv}
                 if (
@@ -1531,6 +1547,12 @@ def _turn(
             and pending["args"].get("brief")
         ):
             pending["model"] = local_model
+        if (
+            pending
+            and pending.get("action") == "read_screen"
+            and pending["args"].get("scope") == "selection_question"
+        ):
+            pending.update(model=local_model, service=LOCAL_URL)
         yield quick
         return
 
