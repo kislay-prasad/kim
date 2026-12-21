@@ -1,16 +1,34 @@
-"""One-time Windows text read. No listener, history, persistence or model calls."""
+"""Approved Windows text reads and optional short-lived, local-only recall."""
 
 from __future__ import annotations
 
 import ctypes
 import re
+import threading
 import unicodedata
 from ctypes import wintypes
 from typing import Any
 
 import psutil
 
-from ultron.server.ultron_safety import looks_secret
+from ultron.server import clipboard_history
+from ultron.server.ultron_safety import desktop_control_disabled, looks_secret
+
+_SAVE = re.compile(
+    r"(?:save|keep) (?:my |the )?(?:current )?clipboard"
+    r"(?: item| text)?(?: in history)?",
+    re.I,
+)
+_CLEAR = re.compile(r"clear (?:my |the )?(?:saved )?clipboard history", re.I)
+_FIND = re.compile(
+    r"(?:search|find in) (?:my |the )?clipboard history(?: for)? (.+)", re.I
+)
+_BEFORE = re.compile(
+    r"(?:read|recall|what was) (?:what i copied|the item|the text) before "
+    r"(?:the |that )?(?:email )?(address|link|list)",
+    re.I,
+)
+_HISTORY = (_SAVE, _CLEAR, _FIND, _BEFORE)
 
 _REQUEST = re.compile(
     r"(?:read|check|show)(?: me)? (?:my |the )?clipboard(?: aloud)?"
@@ -37,7 +55,9 @@ _SENSITIVE = re.compile(
 
 
 def requested(text: str) -> bool:
-    return bool(_REQUEST.fullmatch(text) or _CATEGORY.fullmatch(text))
+    return any(p.fullmatch(text) for p in (*_HISTORY, _REQUEST, _CATEGORY)) or (
+        "clipboard history" in text.casefold()
+    )
 
 
 def _sequence() -> int:
@@ -47,12 +67,46 @@ def _sequence() -> int:
 def preview(text: str) -> dict[str, Any] | str:
     if not requested(text):
         return "Only read clipboard text on a direct request."
+    if _CLEAR.fullmatch(text):
+        return _preview(
+            "clear", "Delete all clipboard items saved in this conversation?"
+        )
+    if desktop_control_disabled():
+        return "Windows desktop access is disabled."
+    if match := _BEFORE.fullmatch(text):
+        key = match[1].casefold()
+        return _preview(
+            "before",
+            f"Read aloud the saved item before the {key} in this conversation?",
+            query=key,
+        )
+    if match := _FIND.fullmatch(text):
+        query = match[1].strip().casefold()
+        if not 2 <= len(query) <= 60 or not _safe(query):
+            return "Use a short, non-sensitive search term."
+        return _preview(
+            "find",
+            "Search saved clipboard items here and read one unique match aloud?",
+            query=query,
+        )
+    if not any(p.fullmatch(text) for p in (_SAVE, _REQUEST, _CATEGORY)):
+        return (
+            "Only explicitly saved items are kept. Say save my clipboard, "
+            "search clipboard history for a word, or clear clipboard history."
+        )
     try:
         sequence = _sequence()
     except (AttributeError, OSError):
         sequence = 0
     if not sequence:
         return "Windows clipboard unavailable."
+    if _SAVE.fullmatch(text):
+        return _preview(
+            "save",
+            "Keep this clipboard text in memory for ten minutes here? "
+            "Only approve non-sensitive text.",
+            sequence=sequence,
+        )
     category = bool(_CATEGORY.fullmatch(text))
     return {
         "confirm": (
@@ -66,6 +120,14 @@ def preview(text: str) -> dict[str, Any] | str:
             "sequence": sequence,
             "operation": "category" if category else "aloud",
         },
+    }
+
+
+def _preview(operation: str, prompt: str, **fields: Any) -> dict[str, Any]:
+    return {
+        "confirm": prompt + " Say yes or cancel.",
+        "action": "read_clipboard",
+        "args": {"operation": operation, **fields},
     }
 
 
@@ -141,32 +203,104 @@ def _read(sequence: int) -> str:
 def _category(text: str) -> str:
     """Return fixed labels only. Do not open URLs, paths or applications."""
     if re.fullmatch(r"https?://[^\s/?#@]+(?:[/?#]\S*)?", text, re.I):
-        return "It looks like a web link."
+        return "link"
     if re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", text):
-        return "It looks like an email address."
+        return "address"
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     if len(lines) > 1 and all(re.match(r"(?:[-*•]|\d+[.)])\s+", s) for s in lines):
-        return "It looks like a list."
-    return "It looks like plain text."
+        return "list"
+    return "text"
 
 
-def execute(sequence: int, *, operation: str = "aloud") -> str:
-    if operation not in ("aloud", "category"):
-        return "Please ask again to check the clipboard."
-    try:
-        text = _read(sequence)
-    except (OSError, ValueError, AttributeError):
-        return "Clipboard changed, protected, unavailable or too large."
+def _safe(text: str) -> bool:
     normalized = unicodedata.normalize("NFKC", text)
-    if (
+    return not (
         not text
         or len(text) > 500
         or any(unicodedata.category(ch) == "Cf" for ch in text)
         or re.search(r"(?<!\d)\d(?:[\s-]?\d){3,7}(?!\d)", normalized)
         or re.search(r"https?://[^/?#\s]*@", normalized, re.I)
         or any(_SENSITIVE.search(s) or looks_secret(s) for s in (text, normalized))
+    )
+
+
+def _retainable(text: str) -> bool:
+    """Be stricter for retention than for a one-time read."""
+    value = unicodedata.normalize("NFKC", text)
+    if re.search(
+        r"\b(?:bearer|api[ _-]?key|login|credential|auth|recovery|seed|pwd)\b"
+        r"|[?&#=]|\w{20,}|\d{3,}",
+        value,
+        re.I,
+    ):
+        return False
+    if _category(value) in {"address", "link"}:
+        return True
+    # Reject opaque single values, embedded links and mixed letter/digit tokens.
+    return (
+        len(value.split()) >= 2
+        and "://" not in value
+        and all(
+            not (any(c.isalpha() for c in word) and any(c.isdigit() for c in word))
+            for word in value.split()
+        )
+    )
+
+
+def execute(
+    sequence: int = 0,
+    *,
+    operation: str = "aloud",
+    query: str = "",
+    session: str = "",
+    stop: threading.Event | None = None,
+) -> str:
+    if operation in {"save", "clear", "find", "before"}:
+        if not session or not isinstance(stop, threading.Event) or stop.is_set():
+            return "No active approval."
+        if operation == "clear":
+            clipboard_history.clear(session)
+            return "Cleared this conversation's saved clipboard items."
+        if operation in {"find", "before"}:
+            found = clipboard_history.recall(
+                session, query, operation == "before", stop
+            )
+            if (
+                not found
+                or not _safe(found)
+                or stop.is_set()
+                or desktop_control_disabled()
+            ):
+                return "No unique, safe saved item found in this conversation."
+            return "Saved clipboard text: " + found
+    if (
+        operation not in ("aloud", "category", "save")
+        or not sequence
+        or desktop_control_disabled()
+    ):
+        return "Please ask again to check the clipboard."
+    try:
+        text = _read(sequence)
+    except (OSError, ValueError, AttributeError):
+        return "Clipboard changed, protected, unavailable or too large."
+    if (
+        not _safe(text)
+        or desktop_control_disabled()
+        or (stop is not None and stop.is_set())
     ):
         return "I cannot safely read that clipboard text aloud."
+    if operation == "save" and stop is not None:
+        if not _retainable(text):
+            return "I cannot safely retain this clipboard item."
+        if _sequence() != sequence:
+            return "Clipboard changed. Nothing saved."
+        return clipboard_history.save(session, text, _category(text), stop)
     if operation == "category":
-        return _category(text)
+        label = {
+            "link": "a web link",
+            "address": "an email address",
+            "list": "a list",
+            "text": "plain text",
+        }[_category(text)]
+        return f"It looks like {label}."
     return f"Clipboard text: {text}"

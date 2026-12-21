@@ -30,6 +30,7 @@ from pydantic import BaseModel, Field
 
 from ultron.server import (
     app_tracker,
+    clipboard_history,
     goal_briefing,
     inbox_summary,
     memory_review,
@@ -692,6 +693,8 @@ def _approved(
                     ):
                         return "Workflow or permissions changed. Review again."
                 args = draft["args"]
+                if draft["action"] == "read_clipboard":
+                    args = {**args, "session": conv, "stop": _ACTIVE[conv]}
                 if draft["action"] == "local_notifications":
                     args = {**args, "session": conv}
                 if (
@@ -1309,6 +1312,7 @@ def _discard(conv: str) -> None:
     window_questions.clear(conv)
     voice_modes.clear(conv)
     voice_files.clear(conv)
+    clipboard_history.clear(conv)
 
 
 def stop_session(conv: str) -> None:
