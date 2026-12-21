@@ -6,6 +6,7 @@ import ctypes
 import re
 import threading
 import unicodedata
+from collections.abc import Callable
 from ctypes import wintypes
 from typing import Any
 
@@ -72,6 +73,10 @@ def _sequence() -> int:
 def preview(text: str) -> dict[str, Any] | str:
     if not requested(text):
         return "Only read clipboard text on a direct request."
+    from ultron.server import clipboard_session
+
+    if collection := clipboard_session.preview(text):
+        return collection
     if _CLEAR.fullmatch(text):
         return _preview(
             "clear", "Delete all clipboard items saved in this conversation?"
@@ -111,7 +116,7 @@ def preview(text: str) -> dict[str, Any] | str:
         )
     if not any(p.fullmatch(text) for p in (_SAVE, _REQUEST, _CATEGORY)):
         return (
-            "Only explicitly saved items are kept. Say save my clipboard, "
+            "Say start clipboard history in Notepad, save my clipboard, "
             "search clipboard history for a word, or clear clipboard history."
         )
     try:
@@ -151,7 +156,7 @@ def _preview(operation: str, prompt: str, **fields: Any) -> dict[str, Any]:
     }
 
 
-def _check_owner(user: Any) -> None:
+def _check_owner(user: Any) -> int:
     user.GetClipboardOwner.restype = wintypes.HWND
     window = user.GetClipboardOwner()
     pid = wintypes.DWORD()
@@ -179,9 +184,15 @@ def _check_owner(user: Any) -> None:
         )
     ):
         raise ValueError
+    return pid.value
 
 
-def _read(sequence: int) -> str:
+def _read(
+    sequence: int,
+    *,
+    owner_pid: int | None = None,
+    permitted: Callable[[], bool] | None = None,
+) -> str:
     user = ctypes.windll.user32
     kernel = ctypes.windll.kernel32
     if not user.OpenClipboard(None):
@@ -193,7 +204,11 @@ def _read(sequence: int) -> str:
             fmt = user.RegisterClipboardFormatW(name)
             if not fmt or user.IsClipboardFormatAvailable(fmt):
                 raise ValueError
-        _check_owner(user)
+        actual = _check_owner(user)
+        if owner_pid is not None and (
+            actual != owner_pid or not permitted or not permitted()
+        ):
+            raise ValueError
         user.GetClipboardData.restype = wintypes.HANDLE
         kernel.GlobalSize.argtypes = [wintypes.HANDLE]
         kernel.GlobalSize.restype = ctypes.c_size_t
