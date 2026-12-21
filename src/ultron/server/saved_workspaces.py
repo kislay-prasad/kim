@@ -6,7 +6,7 @@ import re
 import threading
 from typing import Any
 
-from ultron.server import pc_control, window_layout, windows_apps
+from ultron.server import app_tracker, pc_control, window_layout, windows_apps
 from ultron.server.ultron_safety import _lock, db, looks_secret
 
 TOOLS: list[dict[str, Any]] = []
@@ -113,7 +113,11 @@ def run(name: str, args: dict[str, Any], said: str) -> str | dict[str, Any]:
 
 def execute(action: str, args: dict[str, Any]) -> str:
     stop: threading.Event = args["stop"]
-    if action != "saved_workspace" or stop.is_set():
+
+    def allowed() -> bool:
+        return not stop.is_set() and args["allowed"]() and app_tracker.desktop_active()
+
+    if action != "saved_workspace" or not allowed():
         return "Stopped."
     if "save" in args:
         with _lock, db() as con:
@@ -139,7 +143,7 @@ def execute(action: str, args: dict[str, Any]) -> str:
     ):
         return "Setup, apps or display changed. Review again."
     for name, target in zip(names, targets, strict=True):
-        if stop.is_set():
+        if not allowed():
             return "Stopped. Already opened apps may remain."
         if isinstance(target, windows_apps.App):
             message = windows_apps.launch(
@@ -148,7 +152,7 @@ def execute(action: str, args: dict[str, Any]) -> str:
             if not message.startswith("Asked Windows"):
                 return message + " Other requested apps may already be open."
     for _ in range(21):
-        if stop.is_set():
+        if not allowed():
             return "Stopped. Already opened apps may remain."
         windows = window_layout.resolve(names)
         if windows:
@@ -161,5 +165,11 @@ def execute(action: str, args: dict[str, Any]) -> str:
         return "Could not verify both windows. Check opened apps before retrying."
     return window_layout.execute(
         "window_layout",
-        {"stop": stop, "windows": windows, "boxes": args["boxes"], "names": names},
+        {
+            "stop": stop,
+            "allowed": allowed,
+            "windows": windows,
+            "boxes": args["boxes"],
+            "names": names,
+        },
     )
