@@ -88,6 +88,102 @@ def test_unverified_vision_never_captures(screen, metadata):
     assert post.call_count == 1 and post.call_args.args[0].endswith("/api/show")
 
 
+@pytest.fixture
+def window_task(screen, monkeypatch):
+    from ultron.server import window_questions
+
+    say, image, _, post = screen
+    monkeypatch.setattr(ultron_brain, "_STOPPED", {})
+    active = MagicMock(return_value=(10, 20))
+    monkeypatch.setattr(private_screen.voice_highlight, "_active", active)
+    capture = MagicMock(side_effect=["first-image", "second-image"])
+    monkeypatch.setattr(private_screen, "_window_image", capture)
+    post.return_value.json.side_effect = [
+        {"capabilities": ["vision"]},
+        {"message": {"content": "Private answer"}},
+        {"capabilities": ["vision"]},
+        {"message": {"content": "New observation"}},
+    ]
+    yield say, post, active, capture
+    window_questions.clear("screen")
+    image.assert_not_called()
+
+
+def test_window_question_fresh_followup(window_task):
+    from ultron.server import window_questions
+
+    say, post, _, capture = window_task
+    request = "Hey Kim, in this window, why is Save disabled?"
+    prompt, pending = say(request)
+    assert pending and "one minute" in prompt
+    say("cancel")
+    capture.assert_not_called()
+    assert say(request)[1]
+    assert say("yes") == ("Private answer", False)
+    context = window_questions._current("screen")
+    assert context and "Private answer" not in repr(context)
+    assert not window_questions._current("different")
+    prompt, pending = say("And how do I fix it?")
+    assert pending and "fresh image" in prompt
+    assert capture.call_count == 1
+    assert say("yes") == ("New observation", False)
+    assert window_questions._current("screen") is context
+    assert post.call_count == 4
+    payload = post.call_args.kwargs["json"]
+    assert payload["messages"][-1]["images"] == ["second-image"]
+    assert "Save disabled" in str(payload) and "fix it" in str(payload)
+    assert "Private answer" not in str(payload)
+    assert "Save disabled" not in str(ultron_safety.recent_actions())
+    assert "New observation" not in str(ultron_safety.recent_actions())
+    ultron_brain.stop_session("screen")
+    assert window_questions._current("screen") is None
+
+
+@pytest.mark.parametrize(
+    "reason", ["expired", "changed", "revoked", "denied", "cancel"]
+)
+def test_followup_refuses_stale_or_denied_window(window_task, monkeypatch, reason):
+    from types import SimpleNamespace
+
+    from ultron.server import voice_modes, window_questions
+
+    say, post, active, capture = window_task
+    monkeypatch.setattr(voice_modes, "_sessions", {})
+    assert say("How do I export the report in this window?")[1]
+    assert say("yes")[0] == "Private answer"
+    if reason == "changed":
+        active.return_value = (10, 21)
+        assert not say("About that window, which menu should I use?")[1]
+        assert not window_questions._current("screen")
+    else:
+        assert say("What should I do next?")[1]
+        if reason == "expired":
+            deadline = window_questions._current("screen").expires
+            monkeypatch.setattr(
+                window_questions, "time", SimpleNamespace(monotonic=lambda: deadline)
+            )
+        elif reason == "revoked":
+            monkeypatch.setenv("ULTRON_DISABLE_DESKTOP_CONTROL", "yes")
+        elif reason == "denied":
+            voice_modes.command("screen", "companion mode")
+        answer, pending = say("cancel" if reason == "cancel" else "yes")
+        assert not pending and "New observation" not in answer
+    capture.assert_called_once()
+    assert post.call_count <= 3
+
+
+def test_unavailable_context_or_sensitive_question_never_leaves_pc(window_task):
+    from ultron.server import window_questions
+
+    say, post, _, capture = window_task
+    assert not window_questions.requested("screen", "What should I do next")
+    assert not say("About that window, what is the next step?")[1]
+    assert not say("In this window, why is password: private123 visible?")[1]
+    assert not say("In this window, click the submit button")[1]
+    capture.assert_not_called()
+    post.assert_not_called()
+
+
 def test_nonlocal_or_changed_target_never_captures(screen, monkeypatch):
     say, image, factory, _ = screen
     assert say("read my screen")[1]

@@ -53,6 +53,7 @@ from ultron.server import (
     voice_projects,
     voice_workflows,
     window_layout,
+    window_questions,
     windows_apps,
 )
 from ultron.server.ultron_safety import (
@@ -562,7 +563,7 @@ def _run_tool_raw(conv: str, name: str, args: dict[str, Any], said: str = "") ->
             )
         mod = next((m for m in _modules() if name in m.NAMES), None)
         if mod is not None:
-            if name == "local_files":
+            if name in {"local_files", "read_screen"}:
                 args = {"session": conv}
             result = mod.run(name, args, said)
             if isinstance(result, dict) and "page" in result:
@@ -946,9 +947,11 @@ _APPEARANCE = re.compile(
 def _personal_command(conv: str, text: str) -> str | None:
     """Handle common requests locally through the existing tool and approval path."""
     args: dict[str, Any] = {}
-    if help_text := voice_help.respond(conv, text):
+    if window_questions.requested(conv, text):
+        name = "read_screen"
+    elif help_text := voice_help.respond(conv, text):
         return help_text
-    if choice := _APPEARANCE.fullmatch(text):
+    elif choice := _APPEARANCE.fullmatch(text):
         name = "sentinel_mode"
         disable = (choice[1] or "").lower() in {"disable", "hide", "turn off"}
         args = {"on": (choice[2].lower() != "orb") != disable}
@@ -1303,6 +1306,7 @@ _STOPPED: dict[str, float] = {}
 def _discard(conv: str) -> None:
     _DRAFTS.pop(conv, None)
     _FINAL.pop(conv, None)
+    window_questions.clear(conv)
     voice_modes.clear(conv)
     voice_files.clear(conv)
 

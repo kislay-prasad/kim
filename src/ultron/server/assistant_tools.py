@@ -609,6 +609,11 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         return _untrusted("weather and news", brief)
 
     if name == "read_screen":
+        from ultron.server import window_questions
+
+        session = args.get("session", "")
+        if window_questions.requested(session, said):
+            return window_questions.preview(session, said)
         return private_screen.preview(said)
 
     if name in {"media_control", "set_brightness", "lock_pc"}:
