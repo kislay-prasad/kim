@@ -28,11 +28,11 @@ export async function voiceFetch(path: string, init: RequestInit = {}) {
   return fetch(url, { ...init, redirect: 'error', cache: 'no-store' });
 }
 
-export async function transcribeAudio(blob: Blob, filename: string): Promise<{ text: string; ignored?: string }> {
+export async function transcribeAudio(blob: Blob, filename: string, signal?: AbortSignal): Promise<{ text: string; ignored?: string }> {
   const form = new FormData();
   form.append('file', blob, filename);
   const response = await voiceFetch('/v1/speech/transcribe?local_only=true', {
-    method: 'POST', headers: authHeaders(), body: form,
+    method: 'POST', headers: authHeaders(), body: form, signal,
   });
   if (!response.ok) throw new Error('Local transcription unavailable');
   return response.json();

@@ -1,4 +1,4 @@
-import { VoiceCapture } from '../lib/voiceCapture';
+import { freshTranscript, VoiceCapture } from '../lib/voiceCapture';
 import { filterPlayback, STOP_WORDS } from '../lib/voiceEcho';
 import { holdMicrophone, requestMicrophone, requestsMicOff } from '../lib/voiceMicrophone';
 import { installedVoices, localVoice, speakLocal } from '../lib/systemSpeech';
@@ -686,9 +686,17 @@ export function UltronPage() {
     go('thinking');
     const blob = await capture.finish();
     if (run !== runIdRef.current || !streamRef.current) return;
-    if (!blob || blob.size < 2000) return resume();
+    if (!blob || blob.size < 2000) {
+      stopSession();
+      say({ role: 'system', text: 'Recording incomplete. Please repeat the request.' });
+      return resume();
+    }
+    const controller = new AbortController();
+    abortRef.current = controller;
     try {
-      const { text, ignored } = await transcribeAudio(blob, 'utterance.webm');
+      const { text, ignored } = await freshTranscript(controller, (signal) =>
+        transcribeAudio(blob, 'utterance.webm', signal));
+      if (abortRef.current === controller) abortRef.current = null;
       if (run !== runIdRef.current || !streamRef.current) return;
       if (ignored) {
         if (dictating.current) setDictationIssue('Voice not verified. Please repeat.');
@@ -706,12 +714,14 @@ export function UltronPage() {
       await handleHeard(said);
     } catch {
       if (run !== runIdRef.current || !streamRef.current) return;
+      if (abortRef.current === controller) abortRef.current = null;
+      stopSession();
       orbBeat('errorAt');
       if (dictating.current) setDictationIssue('Transcription failed. Check Whisper and try again.');
       say({ role: 'system', text: 'Local transcription failed. Check Whisper or type your command.' });
       resume();
     }
-  }, [capture, go, handleHeard, orbBeat, resume, say]);
+  }, [capture, go, handleHeard, orbBeat, resume, say, stopSession]);
 
   const startMic = useCallback(async () => {
     if (micRequest.current) return;
@@ -896,7 +906,10 @@ export function UltronPage() {
           v.aboveSince = 0;
           if (!v.belowSince) v.belowSince = t;
         }
-        if (v.speech && ((v.belowSince && t - v.belowSince > settingsRef.current.pauseMs) || t - v.speechStart > MAX_UTTERANCE_MS)) {
+        if (v.speech && t - v.speechStart >= MAX_UTTERANCE_MS) {
+          shutdown();
+          say({ role: 'system', text: 'Recording reached 20 seconds. Microphone paused. Repeat a shorter request.' });
+        } else if (v.speech && v.belowSince && t - v.belowSince > settingsRef.current.pauseMs) {
           void finishUtterance();
         } else if (!v.speech && !v.aboveSince && t - v.recStart > IDLE_RECORDER_RESET_MS) {
           capture.discard();
@@ -972,7 +985,7 @@ export function UltronPage() {
       cancelAnimationFrame(raf);
       orb?.dispose();
     };
-  }, [capture, finishUtterance, interrupt, resume, startRecorder, stopSession, settings.orb]);
+  }, [capture, finishUtterance, interrupt, resume, say, shutdown, startRecorder, stopSession, settings.orb]);
 
   // ------------------------------------------------------------------- view
   const accent = ACCENTS[settings.accent].c;

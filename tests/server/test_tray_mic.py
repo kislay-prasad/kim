@@ -25,6 +25,38 @@ def tray(monkeypatch, tmp_path):
     return app
 
 
+@pytest.mark.parametrize("delay", ["capture", "recognition", "verification"])
+def test_incomplete_or_late_input_cannot_approve(tray, monkeypatch, delay):
+    tray.s.update(listening=True, pause_s=-1)
+    tray.mouth.echo.return_value = False
+    clock = [1.0]
+    monkeypatch.setattr(desktop, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+
+    def read(_):
+        if delay == "capture":
+            clock[0] += 20
+        return np.full((desktop.CHUNK, 1), 30000, dtype=np.int16), False
+
+    def transcribe(*args, **kwargs):
+        assert delay != "capture"
+        if delay == "recognition":
+            clock[0] += 15
+        return [SimpleNamespace(text="confirm")], None
+
+    def owner(_):
+        if delay == "verification":
+            clock[0] += 16
+        return True
+
+    monkeypatch.setattr(desktop.voice_id, "is_owner", owner)
+    stream = SimpleNamespace(read=read)
+    tray.ears._hear(stream, SimpleNamespace(transcribe=transcribe), [], 0, False)
+    tray.brain.ask.assert_not_called()
+    tray.brain.cancel.assert_called_once()
+    tray.icon.notify.assert_called_once()
+    assert not tray.s["listening"]
+
+
 def test_mic_requires_session_consent_even_with_legacy_preferences(tray):
     assert not tray.ears.active()
     desktop.SETTINGS.write_text('{"listening": true, "mic": "headset"}')
