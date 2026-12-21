@@ -96,3 +96,35 @@ def test_open_timeout_never_launches_unverified_hud(monkeypatch):
     worker.call_args.kwargs["target"]()
     browser.assert_not_called()
     launch.assert_not_called()
+
+
+def test_ambient_proxy_never_receives_voice_status_or_event_traffic(monkeypatch):
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:1")
+    monkeypatch.setenv("NO_PROXY", "")
+    post, get, worker = Mock(), Mock(), Mock()
+    get.return_value.json.return_value = {"events": []}
+    monkeypatch.setattr(httpx, "post", post)
+    monkeypatch.setattr(httpx, "get", get)
+    monkeypatch.setattr(desktop.threading, "Thread", worker)
+    monkeypatch.setattr(desktop.time, "sleep", Mock(side_effect=StopIteration))
+    desktop.report_state("hearing")
+    worker.call_args.kwargs["target"]()
+    tray = desktop.UltronApp.__new__(desktop.UltronApp)
+    tray.hud_listening = False
+    with pytest.raises(StopIteration):
+        tray._events()
+    for request in (get, post):
+        assert request.call_args.kwargs["trust_env"] is False
+        assert request.call_args.kwargs["follow_redirects"] is False
+    get.return_value.raise_for_status.assert_called_once()
+
+
+def test_status_failure_discards_event_body(monkeypatch):
+    get = Mock()
+    get.return_value.raise_for_status.side_effect = httpx.HTTPError("no service")
+    monkeypatch.setattr(httpx, "get", get)
+    monkeypatch.setattr(desktop.time, "sleep", Mock(side_effect=StopIteration))
+    tray = desktop.UltronApp.__new__(desktop.UltronApp)
+    with pytest.raises(StopIteration):
+        tray._events()
+    get.return_value.json.assert_not_called()
