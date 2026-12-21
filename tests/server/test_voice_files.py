@@ -1765,3 +1765,152 @@ def test_locked_file_must_be_reviewed_again_after_close(home, tmp_path):
     assert say("undo file change")[1]
     assert "Undid 1" in say("yes")[0]
     assert file.read_text() == "initial"
+
+
+@pytest.fixture
+def folders(batch, monkeypatch, tmp_path):
+    from ultron.server import app_tracker, voice_folders
+
+    monkeypatch.setattr(app_tracker, "desktop_active", lambda: True)
+    monkeypatch.setattr(voice_folders, "_known", lambda name: tmp_path / name.title())
+    return batch
+
+
+def test_create_organize_and_undo_with_separate_reviews(folders, tmp_path):
+    say, source, _ = folders
+    path = tmp_path / "Downloads" / "Travel notes"
+    command = "Hey Kim, make a new folder called Travel notes in Downloads"
+    prompt, pending = say(command)
+    assert pending and path.name in prompt and not path.exists()
+    say("cancel")
+    assert not path.exists()
+    assert say(command)[1]
+    assert "Created" in say("yes")[0]
+    assert path.is_dir() and not list(path.iterdir())
+    assert "occupied" in say(command)[0]
+    assert "report.txt" in say("find files named report in Documents")[0]
+    move = "Move file one to folder Travel notes in Downloads"
+    assert say(move)[1]
+    say("cancel")
+    assert source.exists()
+    assert say(move)[1]
+    assert "moved" in say("confirm")[0]
+    assert not source.exists() and (path / "report.txt").read_text() == "initial"
+    assert say("undo file change")[1]
+    assert "Undid" in say("yes")[0]
+    assert source.read_text() == "initial" and not list(path.iterdir())
+    assert path.name not in str(ultron_safety.recent_actions())
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "..",
+        "../Other",
+        "AppData",
+        "NUL",
+        "Lpt1",
+        "passwords",
+        "A:B",
+        "name.exe",
+        "one/two",
+        "秘密",
+        "node_modules",
+    ],
+)
+def test_new_folder_unsafe_name_never_reaches_provider(folders, name):
+    say, _, _ = folders
+    assert not say(f"Create folder {name} in Documents")[1]
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "redirect",
+        "permission",
+        "expired",
+        "replaced",
+        "lock",
+        "mode",
+        "occupied",
+        "failure",
+    ],
+)
+def test_create_folder_rechecks_authority(folders, monkeypatch, tmp_path, fault):
+    from pathlib import Path
+
+    from ultron.server import app_tracker, voice_folders, voice_modes
+
+    say, _, _ = folders
+    monkeypatch.setattr(voice_modes, "_sessions", {})
+    target = tmp_path / "Documents" / "Invoices"
+    assert say("Create a folder Invoices in Documents")[1]
+    if fault == "redirect":
+        monkeypatch.setattr(voice_folders, "_known", lambda _: tmp_path / "Other")
+    if fault == "permission":
+        monkeypatch.setenv("ULTRON_DISABLE_DESKTOP_CONTROL", "1")
+    if fault == "expired":
+        ultron_brain._DRAFTS["files"]["expires"] = 0
+    if fault == "replaced":
+        target.parent.rename(tmp_path / "former")
+        target.parent.mkdir()
+    if fault == "lock":
+        monkeypatch.setattr(app_tracker, "desktop_active", lambda: False)
+    if fault == "mode":
+        voice_modes.command("files", "companion mode")
+    if fault == "occupied":
+        target.write_text("keep")
+    if fault == "failure":
+        original = Path.mkdir
+
+        def mkdir(path, *args, **kwargs):
+            if path == target:
+                raise PermissionError("private")
+            return original(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "mkdir", mkdir)
+    reply, pending = say("confirm")
+    assert not pending and "Created" not in reply and "private" not in reply
+    if fault == "occupied":
+        assert target.read_text() == "keep"
+    else:
+        assert not target.exists()
+
+
+def test_new_move_stops_if_known_folder_changes(folders, monkeypatch, tmp_path):
+    from ultron.server import voice_folders
+
+    say, source, _ = folders
+    destination = tmp_path / "Downloads" / "Travel"
+    destination.mkdir()
+    say("find files named report in Documents")
+    assert say("move file one to folder Travel in Downloads")[1]
+    monkeypatch.setattr(voice_folders, "_known", lambda _: tmp_path / "Other")
+    assert "changed" in say("yes")[0]
+    assert source.exists() and not list(destination.iterdir())
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows known folder API")
+def test_user_downloads_known_folder_lookup_without_creating_files():
+    from ultron.server import voice_folders
+
+    path = voice_folders._known("Downloads")
+    assert path.is_absolute() and path.drive.endswith(":")
+
+
+def test_creation_verification_failure_never_retries(folders, monkeypatch, tmp_path):
+    say, _, _ = folders
+    path = tmp_path / "Documents" / "Travel"
+    assert say("create folder Travel in Documents")[1]
+    original = voice_files.directory_id
+
+    def inspect(target):
+        if target == path:
+            return None
+        return original(target)
+
+    monkeypatch.setattr(voice_files, "directory_id", inspect)
+    reply, pending = say("yes")
+    assert not pending and "could not be verified" in reply
+    assert path.is_dir()
+    assert "occupied" in say("create folder Travel in Documents")[0]

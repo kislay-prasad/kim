@@ -719,7 +719,9 @@ def _approved(
                             "expires": time.monotonic() + _APPROVAL_TTL,
                         }
                         return prompt
-                if draft["action"] == "local_files" and "plan" in args:
+                if draft["action"] == "local_files" and (
+                    "plan" in args or "create_folder" in args
+                ):
 
                     def allowed() -> bool:
                         return (
