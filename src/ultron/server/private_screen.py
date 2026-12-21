@@ -65,7 +65,7 @@ def preview(text: str) -> str | dict[str, Any]:
     if not app_tracker.desktop_active():
         return "Unlock this PC and use the desktop before asking again."
     if lookup := focused_control.request(text):
-        return focused_control.preview(lookup)
+        return focused_control.preview(lookup, text)
     if not local_endpoint(LOCAL_URL) or "cloud" in VISION_MODEL.casefold():
         return "Select a local Ollama vision model on this PC first."
     purpose = (
@@ -169,6 +169,8 @@ def execute(args: dict[str, Any]) -> str:
         or not app_tracker.desktop_active()
     ):
         return "No active approval. No screen was captured."
+    if args.get("scope") == "selection_question":
+        return focused_control.answer(args, stop)
     if args.get("scope") == "accessibility":
         return focused_control.read(args, stop)
     if (

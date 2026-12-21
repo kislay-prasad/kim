@@ -627,6 +627,14 @@ def _approved(
                         }
                         return prompt
                 if action == "read_screen":
+                    if args.get("scope") == "selection_question":
+                        if (
+                            not local_model
+                            or draft.get("model") != local_model
+                            or draft.get("service") != LOCAL_URL
+                        ):
+                            return "Local model changed. Ask again."
+                        args = {**args, "model": local_model, "service": LOCAL_URL}
                     args = {
                         **args,
                         "allowed": lambda: (
@@ -1434,6 +1442,12 @@ def _turn(
             and pending["args"].get("brief")
         ):
             pending["model"] = local_model
+        if (
+            pending
+            and pending.get("action") == "read_screen"
+            and pending["args"].get("scope") == "selection_question"
+        ):
+            pending.update(model=local_model, service=LOCAL_URL)
         yield quick
         return
 
