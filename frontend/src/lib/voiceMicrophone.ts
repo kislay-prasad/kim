@@ -52,3 +52,38 @@ export async function requestMicrophone(
     throw error;
   }
 }
+
+/** Keep tray transcripts invalid while this microphone is in use. */
+export async function holdMicrophone(
+  signal: AbortSignal,
+  claim: (request: AbortSignal) => Promise<boolean>,
+  lost: () => void,
+) {
+  const error = 'Could not coordinate with the tray. Check the local KIM service.';
+  async function renew(first: boolean) {
+    if (signal.aborted) return;
+    const attempt = new AbortController();
+    const stop = () => attempt.abort();
+    signal.addEventListener('abort', stop, { once: true });
+    const deadline = setTimeout(stop, 2500);
+    try {
+      if (!await claim(attempt.signal) || attempt.signal.aborted) throw new Error(error);
+    } catch {
+      if (signal.aborted) return;
+      if (first) throw new Error(error);
+      lost();
+      return;
+    } finally {
+      clearTimeout(deadline);
+      signal.removeEventListener('abort', stop);
+    }
+    if (signal.aborted) return;
+    const cancel = () => clearTimeout(next);
+    const next = setTimeout(() => {
+      signal.removeEventListener('abort', cancel);
+      void renew(false);
+    }, 2000);
+    signal.addEventListener('abort', cancel, { once: true });
+  }
+  await renew(true);
+}

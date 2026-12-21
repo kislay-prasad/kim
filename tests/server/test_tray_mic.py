@@ -350,7 +350,11 @@ def test_hud_takeover_retires_tray_session_once(tray, monkeypatch):
     replies = []
     for active in (True, True, False):
         response = MagicMock()
-        response.json.return_value = {"hud_listening": active, "events": []}
+        response.json.return_value = {
+            "hud_listening": active,
+            "events": [],
+            "tray_epoch": None if active else "a" * 32,
+        }
         replies.append(response)
     monkeypatch.setattr(desktop.httpx, "get", MagicMock(side_effect=replies))
     monkeypatch.setattr(
@@ -489,3 +493,30 @@ def test_overflow_discards_audio_and_retires_pending_approval(tray, stage):
     wake.transcribe.assert_not_called()
     stt.transcribe.assert_not_called()
     tray.brain.ask.assert_not_called()
+
+
+@pytest.mark.parametrize("problem", ["missed", "malformed", "offline"])
+def test_tray_requires_fresh_handoff_after_gap(tray, monkeypatch, problem):
+    tray.brain.tray_epoch = "a" * 32
+    tray.s["listening"] = tray.conversing = True
+    restored = MagicMock()
+    restored.json.return_value = {"hud_listening": False, "tray_epoch": "b" * 32}
+    broken = MagicMock()
+    broken.json.return_value = {"hud_listening": False}
+    replies = {"missed": [], "malformed": [broken], "offline": [OSError()]}[problem]
+    replies.append(restored)
+    monkeypatch.setattr(desktop.httpx, "get", MagicMock(side_effect=replies))
+    states = []
+
+    def wait(seconds):
+        states.append((seconds, tray.hud_listening))
+        if len(states) == len(replies):
+            raise StopIteration
+
+    monkeypatch.setattr(desktop.time, "sleep", wait)
+    with pytest.raises(StopIteration):
+        tray._events()
+    assert states == ([(4, True)] if problem != "missed" else []) + [(4, False)]
+    tray.mouth.stop.assert_called_once()
+    tray.brain.cancel.assert_called_once()
+    assert tray.brain.tray_epoch == "b" * 32 and tray.ears.restart.is_set()

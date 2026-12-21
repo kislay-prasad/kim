@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { requestMicrophone, requestsMicOff } from './voiceMicrophone';
+import { holdMicrophone, requestMicrophone, requestsMicOff } from './voiceMicrophone';
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 function fixture() {
   const tracks = [0, 1].map(() => Object.assign(new EventTarget(), {
@@ -153,4 +153,35 @@ it('does not keep listening after an additional track appears', async () => {
   stream.dispatchEvent(new Event('addtrack'));
   expect(lost).toHaveBeenCalledOnce();
   released();
+});
+
+it('requires local handoff before opening capture and stops when renewal fails', async () => {
+  vi.useFakeTimers();
+  const { controller } = fixture();
+  const lost = vi.fn();
+  const claim = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+  await expect(holdMicrophone(controller.signal, claim, lost)).rejects.toThrow('tray');
+  await holdMicrophone(controller.signal, claim, lost);
+  expect(lost).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(10000);
+  expect(lost).toHaveBeenCalledTimes(1);
+  expect(claim).toHaveBeenCalledTimes(3);
+});
+
+it('aborts a hung renewal and does not continue polling after cancellation', async () => {
+  vi.useFakeTimers();
+  const { controller } = fixture();
+  const lost = vi.fn();
+  const claim = vi.fn().mockResolvedValueOnce(true).mockImplementation((signal: AbortSignal) =>
+    new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error()))));
+  await holdMicrophone(controller.signal, claim, lost);
+  await vi.advanceTimersByTimeAsync(4500);
+  expect(lost).toHaveBeenCalledOnce();
+  claim.mockResolvedValueOnce(true);
+  await holdMicrophone(controller.signal, claim, lost);
+  await vi.advanceTimersByTimeAsync(2000);
+  controller.abort();
+  await vi.advanceTimersByTimeAsync(10000);
+  expect(lost).toHaveBeenCalledOnce();
+  expect(claim).toHaveBeenCalledTimes(4);
 });

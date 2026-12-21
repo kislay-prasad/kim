@@ -161,7 +161,9 @@ def test_tray_reminder_rechecks_presence_and_age(
 ):
     from ultron.server import app_tracker
 
-    app = SimpleNamespace(hud_listening=False, mouth=Mock(), icon=Mock())
+    app = SimpleNamespace(
+        hud_listening=False, mouth=Mock(), icon=Mock(), brain=Mock(tray_epoch="a" * 32)
+    )
     event = {
         "kind": "reminder",
         "ts": 1000 - age,
@@ -169,7 +171,11 @@ def test_tray_reminder_rechecks_presence_and_age(
         "receipt": "token",
     }
     response = Mock()
-    response.json.return_value = {"events": [event]}
+    response.json.return_value = {
+        "events": [event],
+        "hud_listening": False,
+        "tray_epoch": "a" * 32,
+    }
     post = Mock()
     monkeypatch.setattr(desktop.httpx, "get", Mock(return_value=response))
     monkeypatch.setattr(desktop.httpx, "post", post)
