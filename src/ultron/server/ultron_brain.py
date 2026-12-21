@@ -55,7 +55,13 @@ from ultron.server import (
     window_layout,
     windows_apps,
 )
-from ultron.server.ultron_safety import log_action, looks_secret, recent_actions, redact
+from ultron.server.ultron_safety import (
+    desktop_control_disabled,
+    log_action,
+    looks_secret,
+    recent_actions,
+    redact,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -398,15 +404,11 @@ _GUARD_OUTRO = (
 )
 
 
-def _env_disabled(name: str) -> bool:
-    return os.environ.get(name, "").strip().lower() in ("1", "true", "yes", "on")
-
-
 _WINDOWS = os.name == "nt"
 
 
 def desktop_control_enabled() -> bool:
-    return _WINDOWS and not _env_disabled("ULTRON_DISABLE_DESKTOP_CONTROL")
+    return _WINDOWS and not desktop_control_disabled()
 
 
 def _bugbounty_enabled() -> bool:

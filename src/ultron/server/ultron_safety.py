@@ -236,3 +236,9 @@ if __name__ == "__main__":
     ):
         assert redact(safe) == safe, (safe, redact(safe))
     print("redaction ok")
+
+
+def desktop_control_disabled() -> bool:
+    """Honor the desktop kill switch even for tools in always-loaded modules."""
+    value = os.environ.get("ULTRON_DISABLE_DESKTOP_CONTROL", "")
+    return value.strip().lower() in ("1", "true", "yes", "on")
