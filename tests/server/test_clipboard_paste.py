@@ -135,20 +135,30 @@ def test_unknown_paste_outcome_never_retries(editor, error):
 @pytest.mark.skipif(
     sys.platform != "win32", reason="Requires a native Windows edit control"
 )
-def test_hidden_windows_editor_round_trip(monkeypatch):
+@pytest.mark.parametrize("limit", [None, 4])
+def test_hidden_windows_editor_round_trip(monkeypatch, limit):
     from ctypes import wintypes
 
     user = ctypes.WinDLL("user32")
     user.CreateWindowExW.restype = wintypes.HWND
+    # A single-line EDIT without horizontal scrolling clips at its pixel width.
+    # Use a multiline editor like Notepad, then enforce truncation explicitly.
+    style = 0x80000000 | 0x0004 | 0x0040 | 0x0080
     handle = user.CreateWindowExW(
-        0, "EDIT", "", 0x80000000, 0, 0, 80, 24, None, None, None, None
+        0, "EDIT", "", style, 0, 0, 640, 160, None, None, None, None
     )
     assert handle
     try:
         target = clipboard_paste.Target((handle, 1), handle, (1,), 1.0)
         monkeypatch.setattr(clipboard_paste, "_focus", lambda: target)
         assert clipboard_paste._empty_target() == target
-        assert clipboard_paste._insert(target, "Native editor")
+        if limit:
+            clipboard_paste._message(handle, 0xC5, limit)  # EM_SETLIMITTEXT
+        verified = clipboard_paste._insert(target, "Native editor")
+        actual = ctypes.create_unicode_buffer(64)
+        user.GetWindowTextW(wintypes.HWND(handle), actual, len(actual))
+        assert actual.value == "Native editor"[:limit]
+        assert verified is (limit is None)
         with pytest.raises(ValueError):
             clipboard_paste._empty_target()
     finally:
