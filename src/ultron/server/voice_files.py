@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
-from ultron.server import word_comparison
+from ultron.server import voice_folders, word_comparison
 from ultron.server.ultron_safety import looks_secret
 
 _HOME = Path.home()
@@ -40,7 +40,7 @@ _DECK_GUARD = re.compile(
 )
 _DECK = re.compile(_DECK_GUARD.pattern + r" from (?:outline )?file " + _NUMBER, re.I)
 _OPEN = re.compile("open file " + _NUMBER, re.I)
-_MOVE = re.compile("move file " + _NUMBER + r" to (?:my )?([\w ]+)", re.I)
+_MOVE = re.compile("move file " + _NUMBER + r" to (?:my )?([\w -]+)", re.I)
 _RENAME = re.compile(
     "rename file " + _NUMBER + r" (?:to|as) ([a-z0-9][a-z0-9 _-]{0,63})",
     re.I | re.ASCII,
@@ -86,7 +86,8 @@ def matches(text: str) -> bool:
     )
 
     return (
-        local_search.requested(text)
+        voice_folders.requested(text)
+        or local_search.requested(text)
         or wallpaper.requested(text)
         or written_notes.requested(text)
         or signed_skills.requested(text)
@@ -356,8 +357,16 @@ class Change:
     source: File
     target: Path
     parent_id: tuple[int, int]
+    folder_scope: str | None = None
 
     def ready(self) -> bool:
+        if self.folder_scope:
+            dest = voice_folders.destination(self.folder_scope)
+            if dest is None or dest not in {
+                self.source.path.parent,
+                self.target.parent,
+            }:
+                return False
         return (
             inspect_file(self.source.path) == self.source
             and _parent_id(self.target) == self.parent_id
@@ -504,7 +513,7 @@ def _apply(
                     failure = "A file already exists there. Nothing was moved."
                 break
             moved = File(step.target, step.source.version)
-            reverse.append(Change(moved, step.source.path, parent))
+            reverse.append(Change(moved, step.source.path, parent, step.folder_scope))
             if inspect_file(step.target) != moved or os.path.lexists(step.source.path):
                 verified = False
                 break
@@ -599,6 +608,8 @@ def prepare(session: str, text: str) -> str | dict[str, Any]:
         written_notes,
     )
 
+    if voice_folders.requested(text):
+        return voice_folders.prepare(text)
     if local_search.requested(text):
         # Export results are locations only, never actionable file references.
         with _lock:
@@ -671,8 +682,12 @@ def prepare(session: str, text: str) -> str | dict[str, Any]:
     if not entry:
         return "Search again. That file is missing, changed or expired."
     if move or rename:
+        scope = None
         if move:
             folder = _folder(move[2])
+            if folder is None:
+                scope = move[2]
+                folder = voice_folders.destination(scope)
             if folder is None:
                 return "Choose an available folder without a file of that name."
             target = folder / entry.path.name
@@ -697,7 +712,7 @@ def prepare(session: str, text: str) -> str | dict[str, Any]:
             return "The preview is too long. Choose a shorter path."
         args = {
             "session": session,
-            "plan": (Change(entry, target, parent),),
+            "plan": (Change(entry, target, parent, scope),),
             "undo": False,
             "selected": number,
         }
@@ -724,6 +739,10 @@ def execute(args: dict[str, Any]) -> str:
         from ultron.server import signed_skills
 
         return signed_skills.execute(args)
+    if "create_folder" in args:
+        return voice_folders.create(
+            args["create_folder"], args["parent"], args["allowed"]
+        )
     if "plan" in args:
         return _apply(**args)
     entry = args["entry"]
