@@ -56,6 +56,7 @@ from ultron.server import (
     voice_ollama,
     voice_projects,
     voice_workflows,
+    window_close,
     window_layout,
     window_questions,
     windows_apps,
@@ -255,7 +256,7 @@ def send_email(to: str, subject: str, body: str, *, sender: str) -> None:
 
 _GUARD_INTRO = (
     "You have tools for live data (get_weather, web_search), email drafts (draft_email) and "
-    "PC control (open_app, open_website, close_app, "
+    "PC control (open_app, open_website, "
     "clean_temp_files, set_startup_app), and Ultron's own browser (browser_open, browser_read, "
     "browser_click, browser_type, browser_key, browser_devtools) for clicking and typing on websites. "
 )
@@ -342,10 +343,17 @@ def _modules() -> tuple[Any, ...]:
     return tuple(modules)
 
 
-# These results contain personal data that redacting credentials cannot protect.
+# Keep personal reads and window closure out of model dispatch.
 # Direct voice commands still go through _run_tool and the normal mode checks.
-_LOCAL_READS = frozenset(
-    {"recall", "list_reminders", "morning_brief", "system_status", "startup_apps"}
+_DIRECT_ONLY = frozenset(
+    {
+        "recall",
+        "list_reminders",
+        "morning_brief",
+        "system_status",
+        "startup_apps",
+        "close_app",
+    }
 )
 
 
@@ -358,7 +366,7 @@ _MODEL_ALLOWED: ContextVar[frozenset[str] | None] = ContextVar(
 
 def _tools() -> list[dict[str, Any]]:
     tools = TOOLS + [t for m in _modules() for t in m.TOOLS]
-    return [t for t in tools if t["function"]["name"] not in _LOCAL_READS]
+    return [t for t in tools if t["function"]["name"] not in _DIRECT_ONLY]
 
 
 def persona(text: str) -> str:
@@ -393,7 +401,7 @@ def _run_tool(conv: str, name: str, args: dict[str, Any], said: str = "") -> str
     if not voice_modes.allows(conv, name):
         return voice_modes.DENIED
     allowed = _MODEL_ALLOWED.get()
-    if allowed is not None and (name not in allowed or name in _LOCAL_READS):
+    if allowed is not None and (name not in allowed or name in _DIRECT_ONLY):
         return "This tool is unavailable to the model."
     result = _run_tool_raw(conv, name, args, said)
     result = redact(result)
@@ -428,6 +436,7 @@ def _run_tool(conv: str, name: str, args: dict[str, Any], said: str = "") -> str
             "add_calendar_event",
             "reset_voice",
             "open_app",
+            "close_app",
             "read_screen",
             "read_clipboard",
         }:
@@ -587,6 +596,24 @@ def _approved(
                         **args,
                         "allowed": lambda: (
                             voice_modes.allows(conv, action)
+                            and _approval_interrupted(conv, draft) is None
+                        ),
+                    }
+                if action == "close_app":
+                    if (
+                        tool != action
+                        or not desktop_control_enabled()
+                        or not re.fullmatch("confirm[.!]?", last.strip(), re.I)
+                    ):
+                        return (
+                            "Close cancelled. Say confirm after reviewing the window."
+                        )
+                    args = {
+                        **args,
+                        "stop": _ACTIVE[conv],
+                        "allowed": lambda: (
+                            desktop_control_enabled()
+                            and voice_modes.allows(conv, action)
                             and _approval_interrupted(conv, draft) is None
                         ),
                     }
@@ -756,6 +783,7 @@ def _approved(
                 "add_calendar_event",
                 "reset_voice",
                 "open_app",
+                "close_app",
                 "read_screen",
                 "read_clipboard",
             }:
@@ -961,6 +989,10 @@ def _personal_command(conv: str, text: str) -> str | None:
         if not desktop_control_enabled():
             return "Windows desktop access is disabled."
         name = "saved_workspace"
+    elif window_close.requested(text):
+        if not desktop_control_enabled():
+            return "Windows desktop access is disabled."
+        name = "close_app"
     elif window_layout.requested(text):
         if not desktop_control_enabled():
             return "Windows desktop access is disabled."
@@ -1066,6 +1098,7 @@ def _personal_command(conv: str, text: str) -> str | None:
         return result
     if name in {
         "sentinel_mode",
+        "close_app",
         "check_email",
         "set_reminder",
         "cancel_reminder",

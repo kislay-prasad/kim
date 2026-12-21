@@ -86,6 +86,129 @@ def test_alias_launch_waits_for_approval_and_reports_windows_failure(desktop):
     start.assert_called_once_with("calc")
 
 
+@pytest.fixture
+def closing(desktop, monkeypatch):
+    from ultron.server import window_close, window_layout
+
+    say, _, _ = desktop
+    monkeypatch.setattr(ultron_brain, "desktop_control_enabled", lambda: True)
+    monkeypatch.setattr(window_close.app_tracker, "desktop_active", lambda: True)
+    target = window_layout.Window(501, 12, 19.0, "notepad")
+    inventory = [target]
+    user = Mock()
+    user.GetForegroundWindow.return_value = target.hwnd
+    user.GetLastActivePopup.return_value = target.hwnd
+    user.IsWindowEnabled.return_value = True
+    user.PostMessageW.return_value = True
+    user.IsWindow.return_value = False
+    monkeypatch.setattr(window_layout, "_user", lambda: user)
+    monkeypatch.setattr(window_layout, "inventory", lambda: inventory)
+    monkeypatch.setattr(window_layout, "_identity", lambda *_: target)
+    process = Mock()
+    process.username.return_value = "local-owner"
+    monkeypatch.setattr(window_close.psutil, "Process", Mock(return_value=process))
+    yield say, user, inventory, process
+    process.terminate.assert_not_called()
+    process.kill.assert_not_called()
+    user.SendMessageW.assert_not_called()
+
+
+def test_close_direct_only_and_verified_window_disappearance(closing):
+    say, user, _, _ = closing
+    assert all(t["function"]["name"] != "close_app" for t in ultron_brain._tools())
+    prompt, pending = say("Could you close Notepad please?")
+    assert pending and "save prompt" in prompt
+    user.PostMessageW.assert_not_called()
+    assert "window closed" in say("confirm")[0]
+    user.PostMessageW.assert_called_once()
+    handle, *rest = user.PostMessageW.call_args.args
+    assert handle.value == 501 and rest == [0x10, 0, 0]
+    assert "notepad" not in str(ultron_safety.recent_actions()).lower()
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "cancel",
+        "yes",
+        "focus",
+        "changed",
+        "duplicate",
+        "dialog",
+        "owner",
+        "lock",
+        "disabled",
+        "mode",
+        "expired",
+    ],
+)
+def test_refuse_unverified_or_unapproved_close(closing, monkeypatch, fault):
+    from dataclasses import replace
+
+    from ultron.server import app_tracker, voice_modes
+
+    say, user, inventory, process = closing
+    monkeypatch.setattr(voice_modes, "_sessions", {})
+    assert say("Close Notepad")[1]
+    if fault == "focus":
+        user.GetForegroundWindow.return_value = 999
+    if fault == "changed":
+        inventory[0] = replace(inventory[0], created=20.0)
+    if fault == "duplicate":
+        inventory.append(replace(inventory[0], hwnd=502))
+    if fault == "dialog":
+        user.GetLastActivePopup.return_value = 502
+    if fault == "owner":
+        process.username.side_effect = ["other", "local-owner"]
+    if fault == "lock":
+        monkeypatch.setattr(app_tracker, "desktop_active", lambda: False)
+    if fault == "disabled":
+        monkeypatch.setattr(ultron_brain, "desktop_control_enabled", lambda: False)
+    if fault == "mode":
+        voice_modes.command("apps", "companion mode")
+    if fault == "expired":
+        ultron_brain._DRAFTS["apps"]["expires"] = 0
+    say(fault if fault in {"cancel", "yes"} else "confirm")
+    user.PostMessageW.assert_not_called()
+    assert "apps" not in ultron_brain._DRAFTS
+
+
+@pytest.mark.parametrize("fault", ["dialog", "denied", "error"])
+def test_close_never_retries_or_answers_a_dialog(closing, fault):
+    say, user, _, _ = closing
+    assert say("Quit Notepad")[1]
+
+    def request(*_):
+        if fault == "error":
+            raise OSError("private")
+        user.IsWindow.return_value = True
+        user.IsWindowEnabled.return_value = False
+        return fault != "denied"
+
+    user.PostMessageW.side_effect = request
+    reply, pending = say("confirm")
+    assert not pending and "closed" not in reply and "private" not in reply
+    if fault == "dialog":
+        assert "save prompt" in reply
+    user.PostMessageW.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "close note",
+        "close file explorer",
+        "close terminal",
+        "kill Notepad",
+        "force close Notepad",
+    ],
+)
+def test_close_never_matches_process_fragments_or_forces_apps(closing, text):
+    say, user, _, _ = closing
+    assert not say(text)[1]
+    user.PostMessageW.assert_not_called()
+
+
 @pytest.mark.skipif(windows_apps.os.name != "nt", reason="Windows Shell required")
 def test_windows_shell_inventory_is_readable():
     # Windows Server images may have no registered Store packages.
