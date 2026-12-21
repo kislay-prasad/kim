@@ -270,6 +270,14 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         }
 
     if name == "system_status":
+        from ultron.server import health_monitor
+
+        if health_monitor.START.fullmatch(said):
+            return {
+                "confirm": health_monitor.PREVIEW,
+                "action": name,
+                "args": {"monitor": True},
+            }
         disk = shutil.disk_usage("C:\\")
         if voice_health.SLOWDOWN.fullmatch(said):
             return voice_health.sample_pressure(round(disk.free / 2**30, 1))
