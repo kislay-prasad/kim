@@ -186,3 +186,25 @@ def test_tray_reminder_rechecks_presence_and_age(
     assert post.called is received
     if received:
         assert post.call_args.kwargs["json"] == {"receipt": "token"}
+
+
+def test_output_loss_retires_every_turn_even_when_notice_is_suppressed(
+    speaker, monkeypatch
+):
+    _, factory, _, _ = speaker
+    monkeypatch.setitem(sys.modules, "sounddevice", Mock())
+    app = desktop.UltronApp()
+    app.icon = Mock()
+    factory.side_effect = OSError("audio unavailable")
+    for gen in (0, 1):
+        old = app.brain.conversation_id
+        app.conversing = True
+        app.mouth._deliver("Preview. Say yes.", gen)
+        assert app.brain.conversation_id != old
+        assert not app.conversing and app.mouth.gen == gen + 1
+        app.mouth.say("stale prompt", generation=gen)
+        assert app.mouth.q.empty()
+    app.icon.notify.assert_called_once()
+    current = app.brain.conversation_id
+    app.mouth._deliver("stale prompt", 0)
+    assert app.brain.conversation_id == current
