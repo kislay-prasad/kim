@@ -1,10 +1,10 @@
 # KIM feature register
 
-[Progress, test runs and priorities](progress-report.md) · [Integrated snapshot](https://github.com/kislay-prasad/kim/commit/f0faf5df306682cb51a217e3a40921d271141ee0)
+[Progress, test runs and priorities](progress-report.md) · [Integrated snapshot](https://github.com/kislay-prasad/kim/commit/e68738331c60ff26ae188709682906200a5e6dbf)
 
 The numbered titles, tiers and acceptance criteria come from the original product register. Each entry assesses the full scope. The final line gives the target to verify on physical hardware. No device pass is recorded here.
 
-Links point to the audited revision or earlier snapshots with byte-identical files. PR links give development history. Closed, unmerged PRs are labeled explicitly. Test counts cover only the named examples in the local run. Python names omit the common `test_` prefix. Parameter cases count separately. Spoken-command fixtures usually inject recognized text and bypass the microphone.
+The initial evidence links preserve the #161 audit and earlier revisions. The additions below link to integration #165. See the [progress report](progress-report.md) for the pending combined test and device limits. PR links give development history. Closed, unmerged PRs are labeled explicitly. Test counts cover only the named examples in the local run. Python names omit the common `test_` prefix. Parameter cases count separately. Spoken-command fixtures usually inject recognized text and bypass the microphone.
 
 <a id="f01"></a>
 
@@ -19,9 +19,9 @@ Links point to the audited revision or earlier snapshots with byte-identical fil
   - [`tests/server/test_private_screen.py`](https://github.com/kislay-prasad/kim/blob/f0faf5df306682cb51a217e3a40921d271141ee0/tests/server/test_private_screen.py) · `one_local_capture_after_approval` (3 passed), `describe_window_never_widens_scope` (4 passed), `stop_during_foreground_check_prevents_window_grab` (1 passed)
   - [`tests/server/test_private_screen.py`](https://github.com/kislay-prasad/kim/blob/f0faf5df306682cb51a217e3a40921d271141ee0/tests/server/test_private_screen.py) · `unverified_vision_never_captures` (6 passed)
   - [`tests/server/test_private_screen.py`](https://github.com/kislay-prasad/kim/blob/f0faf5df306682cb51a217e3a40921d271141ee0/tests/server/test_private_screen.py) · `desktop_revocation_stops_screen_read` (5 passed), `window_result_discarded_if_user_switches_during_inference` (1 passed)
-- **Missing functionality** — A single description lacks accessible control text, task context and a general question about a selected element.
+- **Missing functionality** — Grounded task reasoning across applications, selected-element questions and real timing data remain open.
 - **Remaining engineering** — Combine UI Automation text with the approved region, isolate untrusted screen instructions and benchmark five applications with warm timings.
-- **Pending review, excluded from integrated scope** — [#168](https://github.com/kislay-prasad/kim/pull/168), [#171](https://github.com/kislay-prasad/kim/pull/171)
+- **Integrated follow-up** — [#168](https://github.com/kislay-prasad/kim/pull/168), [#171](https://github.com/kislay-prasad/kim/pull/171) add approved local control text, one selection and same-window questions with a fresh capture per follow-up. A one-minute reference holds the initial question and window identity. See [`focused_control.py`](https://github.com/kislay-prasad/kim/blob/e68738331c60ff26ae188709682906200a5e6dbf/src/ultron/server/focused_control.py), [`window_questions.py`](https://github.com/kislay-prasad/kim/blob/e68738331c60ff26ae188709682906200a5e6dbf/src/ultron/server/window_questions.py), [`test_private_screen.py`](https://github.com/kislay-prasad/kim/blob/e68738331c60ff26ae188709682906200a5e6dbf/tests/server/test_private_screen.py).
 - **Physical procedure** — [F01](windows-acceptance.md#f01)
 - **Windows 11 device · Unverified** — KIM correctly answers what is on screen in five common apps within 10 seconds warm, and no screenshot leaves the PC without permission.
 
@@ -70,7 +70,8 @@ Links point to the audited revision or earlier snapshots with byte-identical fil
   - [`frontend/src/lib/voiceCapture.test.ts`](https://github.com/kislay-prasad/kim/blob/f0faf5df306682cb51a217e3a40921d271141ee0/frontend/src/lib/voiceCapture.test.ts) · 8 passed
 - **Missing functionality** — A ten-pair buffer does not establish conversation continuity. The tray and window have separate state. Continuity after cancellation, real acoustic echo rejection and the latency budget remain unproven. Interrupted approvals must expire.
 - **Remaining engineering** — Unify turn ownership and cancellation, preserve safe context across view changes and verify barge-in during generation, playback and pending actions. Measure first audio on both approved paths.
-- **Pending review, excluded from integrated scope** — [#162](https://github.com/kislay-prasad/kim/pull/162), [#166](https://github.com/kislay-prasad/kim/pull/166), [#170](https://github.com/kislay-prasad/kim/pull/170), [#172](https://github.com/kislay-prasad/kim/pull/172)
+- **Pending review, excluded from integrated scope** — [#172](https://github.com/kislay-prasad/kim/pull/172), [#175](https://github.com/kislay-prasad/kim/pull/175), [#176](https://github.com/kislay-prasad/kim/pull/176) cover packaged authorization, a local editable draft and microphone handoff on one backend. They do not transfer conversation history.
+- **Integrated follow-up** — [#162](https://github.com/kislay-prasad/kim/pull/162), [#166](https://github.com/kislay-prasad/kim/pull/166), [#170](https://github.com/kislay-prasad/kim/pull/170) bind approvals to preview receipts and reject contaminated follow-ups, interrupted speech and unexpected local services. See [`ultron_desktop.py`](https://github.com/kislay-prasad/kim/blob/e68738331c60ff26ae188709682906200a5e6dbf/src/ultron/ultron_desktop.py), [`ultron_brain.py`](https://github.com/kislay-prasad/kim/blob/e68738331c60ff26ae188709682906200a5e6dbf/src/ultron/server/ultron_brain.py), [`test_voice_sessions.py`](https://github.com/kislay-prasad/kim/blob/e68738331c60ff26ae188709682906200a5e6dbf/tests/server/test_voice_sessions.py), [`test_tray_mic.py`](https://github.com/kislay-prasad/kim/blob/e68738331c60ff26ae188709682906200a5e6dbf/tests/server/test_tray_mic.py).
 - **Physical procedure** — [F03](windows-acceptance.md#f03)
 - **Windows 11 device · Unverified** — first spoken word within about 1.5 seconds of the end of the request on Gemini, barge-in stops speech and pending actions, and a ten-turn conversation keeps context.
 
@@ -130,14 +131,14 @@ Links point to the audited revision or earlier snapshots with byte-identical fil
 
 **Partial** · Core · Understand and organise what you copy, keep a history and help reuse it.
 
-- **Implemented scope** — A single approved clipboard item can be classified or read aloud with owner and sequence checks.
+- **Implemented scope** — [#169](https://github.com/kislay-prasad/kim/pull/169) adds explicit opt-in saves, search, relative lookup and clearing to the existing single-item reader. Up to ten items stay in session memory for ten minutes or until stop. See [`clipboard_history.py`](https://github.com/kislay-prasad/kim/blob/e68738331c60ff26ae188709682906200a5e6dbf/src/ultron/server/clipboard_history.py), [`voice_clipboard.py`](https://github.com/kislay-prasad/kim/blob/e68738331c60ff26ae188709682906200a5e6dbf/src/ultron/server/voice_clipboard.py), [`test_offline_voice_commands.py`](https://github.com/kislay-prasad/kim/blob/e68738331c60ff26ae188709682906200a5e6dbf/tests/server/test_offline_voice_commands.py).
 - **Sources** — [`src/ultron/server/voice_clipboard.py`](https://github.com/kislay-prasad/kim/blob/fdc211c7adae8280df4e375af5d8f2b1c978f075/src/ultron/server/voice_clipboard.py), [`src/ultron/server/ultron_brain.py`](https://github.com/kislay-prasad/kim/blob/f0faf5df306682cb51a217e3a40921d271141ee0/src/ultron/server/ultron_brain.py)
 - **Related PRs** — [#30](https://github.com/kislay-prasad/kim/pull/30) (closed, unmerged), [#91](https://github.com/kislay-prasad/kim/pull/91)
 - **Automated evidence** — Synthetic clipboard tests reject replaced and sensitive text.
   - [`tests/server/test_offline_voice_commands.py`](https://github.com/kislay-prasad/kim/blob/a9914859a5c055a42d5ac7ab42a5e20424a8ebbd/tests/server/test_offline_voice_commands.py) · `one_clipboard_read_only_after_current_consent` (1 passed), `clipboard_blocks_replaced_or_excluded_data` (2 passed), `disguised_secrets_block_both_clipboard_operations` (12 passed)
-- **Missing functionality** — There is no opt-in expiring history, relative lookup or confirmed paste. Pattern matching alone cannot guarantee secret exclusion.
-- **Remaining engineering** — Exclude sensitive sources before capture, add pause, expiry and deletion, then preview both the retrieved item and the paste target.
-- **Pending review, excluded from integrated scope** — [#169](https://github.com/kislay-prasad/kim/pull/169)
+- **Missing functionality** — Continuous opt-in history and verified paste into real applications remain open. Secret detection remains heuristic.
+- **Remaining engineering** — Test source exclusion before every capture and verify item identity, expiry, target focus and text readback at insertion time.
+- **Pending review, excluded from integrated scope** — [#174](https://github.com/kislay-prasad/kim/pull/174) restricts paste to a single safe line in an empty Notepad editor. Native test results and real Notepad acceptance are distinct.
 - **Physical procedure** — [F07](windows-acceptance.md#f07)
 - **Windows 11 device · Unverified** — history is opt-in, secrets are never stored, and "paste what I copied before the address" works.
 
@@ -154,6 +155,7 @@ Links point to the audited revision or earlier snapshots with byte-identical fil
   - [`tests/server/test_voice_files.py`](https://github.com/kislay-prasad/kim/blob/75ef68692729d338c2277937de20ad47d53bfd8a/tests/server/test_voice_files.py) · `batch_preview_move_rename_and_reverse_in_order` (1 passed), `batch_blocks_collisions_outside_and_changes` (1 passed), `undo_refuses_changed_file_and_expiry` (1 passed), `windows_move_only_after_confirmation` (1 skipped)
 - **Missing functionality** — General folder operations and recycle-bin recovery are absent from this path. Redirected known folders and Windows locks need coverage.
 - **Remaining engineering** — Resolve authorized Windows known folders, add reversible folder operations, and verify interruption, collision, system-folder refusal and undo on NTFS.
+- **Pending review, excluded from integrated scope** — [#177](https://github.com/kislay-prasad/kim/pull/177) adds a reviewed single-file rename or move, permission checks per write and verified undo. Redirected folders, folder operations and recycle-bin recovery remain open.
 - **Physical procedure** — [F08](windows-acceptance.md#f08)
 - **Windows 11 device · Unverified** — KIM renames and moves a batch after showing the plan, can undo it, and refuses system folders.
 
@@ -706,7 +708,7 @@ Links point to the audited revision or earlier snapshots with byte-identical fil
   - [`tests/server/test_ollama_voice_stream.py`](https://github.com/kislay-prasad/kim/blob/75ff93d3246f745c943ebd49e499dd04f8310b52/tests/server/test_ollama_voice_stream.py) · `local_model_rechecked_after_successful_diagnostic` (1 passed)
 - **Missing functionality** — No reliable supervisor or durable safe resume after speech or model process death.
 - **Remaining engineering** — Persist minimal task checkpoints, redact diagnostics, explain failures and require renewed approval for uncertain actions. Kill each worker during a real task.
-- **Pending review, excluded from integrated scope** — [#170](https://github.com/kislay-prasad/kim/pull/170)
+- **Integrated follow-up** — [#170](https://github.com/kislay-prasad/kim/pull/170) checks tray startup and refuses a mismatched local service. See [`ultron_desktop.py`](https://github.com/kislay-prasad/kim/blob/e68738331c60ff26ae188709682906200a5e6dbf/src/ultron/ultron_desktop.py), [`test_tray_local_services.py`](https://github.com/kislay-prasad/kim/blob/e68738331c60ff26ae188709682906200a5e6dbf/tests/server/test_tray_local_services.py). Durable recovery remains open.
 - **Physical procedure** — [F41](windows-acceptance.md#f41)
 - **Windows 11 device · Unverified** — killing the speech or model process is detected, explained and recovered without losing the task.
 

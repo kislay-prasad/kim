@@ -13,7 +13,7 @@ Physical acceptance is a separate measure. **0 verified, 43 unverified** means t
 
 ## Scope and traceability
 
-I compared the supplied product register with [the merge of #161](https://github.com/kislay-prasad/kim/commit/f0faf5df306682cb51a217e3a40921d271141ee0) on `kim/desktop-local-policy`. This is the integrated development branch. [Main at audit time](https://github.com/kislay-prasad/kim/commit/44fb4f31f37fa3a54d7cb042fb1ebc2a2e6d07f0) is a separate snapshot. The original register's SHA-256 is `fcda3eb611690369423ea2ba98b9a98c6840f79deee8c749503e09b8352d3070`.
+The latest reviewed integration for this update is [#165 at `e687383`](https://github.com/kislay-prasad/kim/commit/e68738331c60ff26ae188709682906200a5e6dbf). The earlier line-by-line comparison used [the merge of #161](https://github.com/kislay-prasad/kim/commit/f0faf5df306682cb51a217e3a40921d271141ee0) on `kim/desktop-local-policy`. This is the integrated development branch. [Main at audit time](https://github.com/kislay-prasad/kim/commit/44fb4f31f37fa3a54d7cb042fb1ebc2a2e6d07f0) is a separate snapshot. The original register's SHA-256 is `fcda3eb611690369423ea2ba98b9a98c6840f79deee8c749503e09b8352d3070`.
 
 All 43 titles, tiers and acceptance targets match the supplied register. Each ID links to its evidence, gap, next engineering step and original acceptance target. The audit follows the KIM user path. Inherited OpenUltron utilities, test doubles and proposed changes alone cannot establish a working integration. PR references are selected history. Source links establish what was present at audit time.
 
@@ -89,20 +89,34 @@ All 43 titles, tiers and acceptance targets match the supplied register. Each ID
 
 [Tool and action rechecks](https://github.com/kislay-prasad/kim/pull/158) and [stop and expiry checks](https://github.com/kislay-prasad/kim/pull/159) are integrated. Verify a mode change during approval and a stop during permission lookup. Neither should dispatch a pending action.
 
-The integration now includes #160, #163 and #161 in that order. GitHub closed #164 and #167 automatically when the #163 base branch was removed. Their unchanged heads are now under review as #168 and #169. Pending code is excluded from the integrated results.
+After #161 the integration gained #162, #170, #171, #169, #168, #166 and the #165 acceptance procedures. GitHub closed #164, #167 and #173 when their bases disappeared. Reviews continued as #168, #169 and #174 respectively. The table records status at this snapshot.
 
 | Change and status | Local evidence and remaining boundary |
 |---|---|
 | Integrated [#160 Windows x64](https://github.com/kislay-prasad/kim/pull/160) | 23 deployment checks passed locally. Hosted installation and removal passed on both the PR and the integrated build. Physical acceptance and independent build reproducibility remain open. |
 | Integrated [#161 Reminder audio](https://github.com/kislay-prasad/kim/pull/161) | 201 frontend tests passed with simulated recording boundaries. Real speaker echo remains unverified. |
-| Pending [#162 Preview receipts](https://github.com/kislay-prasad/kim/pull/162) | 207 Python and 196 frontend tests passed. In-process HTTP and synthetic audio clients cover replaced previews and stale confirmations. Physical interruption remains open. |
+| Integrated [#162 Preview receipts](https://github.com/kislay-prasad/kim/pull/162) | 207 Python and 196 frontend tests passed. In-process HTTP and synthetic audio clients cover replaced previews and stale confirmations. Physical interruption remains open. |
 | Integrated [#163 Screen privacy](https://github.com/kislay-prasad/kim/pull/163) | 201 Python tests passed, one User32 case skipped. Simulated revocation and window changes. Changes between samples can go undetected. |
-| Pending [#168 Focused controls](https://github.com/kislay-prasad/kim/pull/168) | 217 Python tests passed, one User32 case skipped. Simulated accessibility controls and selections. Real application coverage, task context and grounded follow-ups remain open. |
-| Pending [#166 Tray playback](https://github.com/kislay-prasad/kim/pull/166) | 88 Python tests passed, one SAPI case skipped. Retires pending turns on input overflow or speech failure. The 1.5 second guard can reject early replies. Measure on physical speakers. |
-| Pending [#169 Clipboard recall](https://github.com/kislay-prasad/kim/pull/169) | 176 Python tests passed. Explicit saves expire after ten minutes or session stop. Approved search and relative recall refuse ambiguity. Clipboard I/O was simulated. Secret detection is heuristic. Passive monitoring and confirmed paste remain open. |
-| Pending [#170 Local tray services](https://github.com/kislay-prasad/kim/pull/170) | 250 Python tests passed with three Windows-only skips. Checks startup, port collisions and proxy isolation. Compatibility checks do not authenticate a local service. |
-| Pending [#171 Window questions](https://github.com/kislay-prasad/kim/pull/171) | 219 focused Python tests passed, one User32 skip. The initial question and window identity expire after one minute. Each follow-up needs a fresh approved image. Synthetic vision results cannot establish real answer quality. |
+| Integrated [#168 Focused controls](https://github.com/kislay-prasad/kim/pull/168) | 217 Python tests passed, one User32 case skipped. Simulated accessibility controls and selections. Real application coverage, task context and grounded follow-ups remain open. |
+| Integrated [#166 Tray playback](https://github.com/kislay-prasad/kim/pull/166) | 88 Python tests passed, one SAPI case skipped. Retires pending turns on input overflow or speech failure. The 1.5 second guard can reject early replies. Measure on physical speakers. |
+| Integrated [#169 Clipboard recall](https://github.com/kislay-prasad/kim/pull/169) | 176 Python tests passed. Explicit saves expire after ten minutes or session stop. Approved search and relative recall refuse ambiguity. Clipboard I/O was simulated. Secret detection is heuristic. Passive monitoring and confirmed paste remain open. |
+| Integrated [#170 Local tray services](https://github.com/kislay-prasad/kim/pull/170) | 250 Python tests passed with three Windows-only skips. Checks startup, port collisions and proxy isolation. Compatibility checks do not authenticate a local service. |
+| Integrated [#171 Window questions](https://github.com/kislay-prasad/kim/pull/171) | 219 focused Python tests passed, one User32 skip. The initial question and window identity expire after one minute. Each follow-up needs a fresh approved image. Synthetic vision results cannot establish real answer quality. |
 | Pending [#172 Packaged WebView](https://github.com/kislay-prasad/kim/pull/172) | 156 focused Python and 202 frontend tests passed. The launch credential is scoped to the main Windows WebView and a running managed backend. In-process HTTP probes cover stale credentials and incorrect origins. Actual WebView2 remains unverified. |
+| Pending [#174 Notepad paste](https://github.com/kislay-prasad/kim/pull/174) | Two approvals cover the saved text and the final insertion. The first hosted native test failed on Python 3.12 and 3.13. `fded082` adds independent text readback and explicitly tests truncation. Windows verification is pending. |
+| Pending [#175 Local dictation](https://github.com/kislay-prasad/kim/pull/175) | 195 focused Python and 217 frontend tests passed. A voice-window draft keeps commands literal, supports pause and editing, and discards on close. Real recognition and microphone switching remain open. |
+| Pending [#176 Microphone handoff](https://github.com/kislay-prasad/kim/pull/176) | 245 Python passed, two skipped and 206 frontend passed. Server takeover invalidates old tray audio before its next poll. Independent backend processes and shared chat context remain open. |
+| Pending [#177 File changes](https://github.com/kislay-prasad/kim/pull/177) | 312 Python passed, four skipped. Temporary files and simulated Windows moves cover target replacement, cancellation, lost permission and undo. Verify sharing locks on Windows. A final path swap during the OS call remains possible. |
+
+### Combined verification through #177
+
+An isolated checkout applied #172 `39055db`, #174 `fded082`, #175 `acf1e0e`, #176 `3656453` and #177 `14e1dcf` to `e687383` without merging. The selected Linux suite passed 2,247 tests with 120 skipped and 928 warnings. TypeScript and all 220 frontend tests passed. No physical microphone, installed WebView, real Notepad or target GPU measurement was involved.
+
+[Hosted CI for #172](https://github.com/kislay-prasad/kim/actions/runs/50755449735) passed 10,998 tests with 85 skipped per Linux job and 835 with one skipped per Windows job. Full Semgrep ran 222 rules on 1,135 files. Differential Semgrep ran 221 rules on four files. Both found zero issues. The blocking control detected two intended findings. [ARM64 packaging](https://github.com/kislay-prasad/kim/actions/runs/50755449746/job/156621833138) passed. These results apply only to #172. Check the individual reviews for later CI.
+
+On the laptop, leave an approval pending in the tray, start Dictate in the voice window and speak “yes” and “send it.” Verify literal text, no dispatched action, pause on service loss and no late action after recovery. Next verify an empty Notepad target, a focus change and a locked disposable file. Keep these separate from the [43 individual procedures](windows-acceptance.md).
+
+### Earlier combined verification
 
 An isolated checkout applied the seven implementation changes over #161 without merging. The tested heads for #162, #166, #168, #169, #170, #171 and #172 were `2a44d0d`, `0045c6c`, `b1d63e3`, `1f7cfa6`, `075d7f5`, `82f791e` and `39055db`. The selected Linux suite passed 2,201 tests with 117 skipped and 928 warnings. TypeScript and 205 frontend tests passed. These tests include synthetic devices and injected transcripts. Hosted checks are separate.
 
