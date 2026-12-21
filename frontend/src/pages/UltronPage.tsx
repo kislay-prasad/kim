@@ -1,4 +1,4 @@
-import { freshTranscript, VoiceCapture } from '../lib/voiceCapture';
+import { freshTranscript, rotatePreviewRecording, TAIL_MS, VoiceCapture } from '../lib/voiceCapture';
 import { filterPlayback, STOP_WORDS } from '../lib/voiceEcho';
 import { claimVoiceInput } from '../lib/chatRecording';
 import { holdMicrophone, requestMicrophone, requestsMicOff } from '../lib/voiceMicrophone';
@@ -296,8 +296,9 @@ export function UltronPage() {
   const startRecorder = useCallback(() => {
     const stream = streamRef.current;
     if (!stream) return;
+    const recStart = performance.now();
     capture.start(stream);
-    Object.assign(vadRef.current, { speech: false, aboveSince: 0, belowSince: 0, recStart: performance.now() });
+    Object.assign(vadRef.current, { speech: false, aboveSince: 0, belowSince: 0, recStart });
   }, [capture]);
 
   /** Back to listening if the mic is live, else standby. */
@@ -574,7 +575,7 @@ export function UltronPage() {
             say({ role: 'system', text: d.suggestion });
           }
           for (const ev of d?.events ?? []) {
-            if (!dictating.current && canAnnounceEvent(ev) && !document.hidden && tourRef.current === null
+            if (!previewRef.current && !dictating.current && canAnnounceEvent(ev) && !document.hidden && tourRef.current === null
                 && capture.beginAnnouncement(phaseRef.current, vadRef.current, awakeRef.current)) {
               void announce(ev.text);
             } else say({ role: 'system', text: ev.text });
@@ -684,6 +685,7 @@ export function UltronPage() {
     const onset = vadRef.current.speechStart;
     const playback = spokenRef.current;
     const ended = spokeAtRef.current;
+    const approvalStart = previewRef.current ? vadRef.current.recStart : undefined;
     go('thinking');
     const blob = await capture.finish();
     if (run !== runIdRef.current || !streamRef.current) return;
@@ -706,7 +708,7 @@ export function UltronPage() {
       }
       go('listening');
       if (!text?.trim()) return resume();
-      const said = filterPlayback(text, playback, onset, ended);
+      const said = filterPlayback(text, playback, onset, ended, approvalStart);
       if (said === null) {
         if (dictating.current) setDictationIssue('Possible speaker echo. Please repeat.');
         say({ role: 'system', text: 'Possible speaker echo. Pause and repeat your request or type it.' });
@@ -906,7 +908,8 @@ export function UltronPage() {
           say({ role: 'system', text: 'Recording reached 20 seconds. Microphone paused. Repeat a shorter request.' });
         } else if (v.speech && v.belowSince && t - v.belowSince > settingsRef.current.pauseMs) {
           void finishUtterance();
-        } else if (!v.speech && !v.aboveSince && t - v.recStart > IDLE_RECORDER_RESET_MS) {
+        } else if ((previewRef.current && rotatePreviewRecording(v, spokeAtRef.current, t))
+            || (!v.speech && !v.aboveSince && t - v.recStart > IDLE_RECORDER_RESET_MS)) {
           capture.discard();
           startRecorder();
         }
@@ -1095,7 +1098,8 @@ export function UltronPage() {
           )}
           <div className="jv-status" role="status">
             <span className="jv-dot" />
-            {statusText}
+            {phase === 'listening' && previewRef.current && vadRef.current.recStart < spokeAtRef.current + TAIL_MS
+              ? 'Wait for the prompt to clear before confirming' : statusText}
           </div>
 
         </div>

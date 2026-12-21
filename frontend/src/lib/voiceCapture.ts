@@ -1,3 +1,15 @@
+// A recorder may contain the speaker tail even if the analyser only
+// detects speech later. Require a new recording after the quiet interval.
+export const TAIL_MS = 1500;
+
+export function rotatePreviewRecording(
+  input: { recStart: number; aboveSince: number; belowSince: number; speech: boolean },
+  ended: number, now: number,
+): boolean {
+  return input.recStart < ended + TAIL_MS && now >= ended + TAIL_MS
+    && !input.speech && !input.aboveSince && input.belowSince > 0 && now - input.belowSince >= 350;
+}
+
 /** Only a completed utterance may hand audio to Whisper. Never recycle a
  * recording across a turn, a device change or assistant playback. */
 export class VoiceCapture {
