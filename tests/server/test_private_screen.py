@@ -716,3 +716,136 @@ def test_window_result_discarded_if_user_switches_during_inference(screen, monke
     post.side_effect = model
     assert "Window changed" in say("yes")[0]
     assert post.call_count == 2
+
+
+@pytest.fixture
+def focused(monkeypatch):
+    import sys
+
+    monkeypatch.setattr(ultron_brain, "_STOPPED", {})
+    auto = MagicMock()
+    monkeypatch.setitem(sys.modules, "uiautomation", auto)
+    monkeypatch.setattr(private_screen.voice_highlight, "_active", lambda: (45, 12))
+    item = auto.GetFocusedControl.return_value
+    item.IsPassword = item.IsOffscreen = False
+    item.HasKeyboardFocus = item.IsEnabled = True
+    item.ProcessId = 12
+    item.GetTopLevelControl.return_value.NativeWindowHandle = 45
+    item.GetRuntimeId.return_value = [1, 2]
+    item.Name = "Private button"
+    item.HelpText = "Private explanation"
+    item.ControlTypeName = "ButtonControl"
+    pattern = item.GetTextPattern.return_value
+    span = MagicMock()
+    pattern.GetSelection.return_value = [span]
+    pattern.GetVisibleRanges.return_value = [MagicMock()]
+    span.CompareEndpoints.return_value = 0
+    span.GetText.return_value = "Private selection"
+    return auto, item, span
+
+
+@pytest.mark.parametrize(
+    "question,expected",
+    [
+        ("Hey Kim, what has focus?", "Focused Button: Private button. Enabled."),
+        ("What does this button do?", "App help: Private explanation"),
+        ("What did I select?", "Selected text reads: Private selection"),
+    ],
+)
+def test_accessibility_is_approved_local_and_private(
+    screen, focused, question, expected
+):
+    say, image, factory, _ = screen
+    auto, item, span = focused
+    preview, pending = say(question)
+    assert pending and "no screenshot" in preview
+    say("cancel")
+    auto.GetFocusedControl.assert_not_called()
+    assert say(question)[1]
+    result, pending = say("yes")
+    assert expected in result and not pending
+    assert "Private" not in str(ultron_safety.recent_actions())
+    if "selection" in expected:
+        span.GetText.assert_called_with(501)
+    else:
+        item.GetTextPattern.assert_not_called()
+    image.assert_not_called()
+    factory.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        "password",
+        "offscreen",
+        "other_app",
+        "other_window",
+        "focus",
+        "changed",
+        "hidden",
+        "secret",
+        "long",
+        "provider",
+        "stop",
+        "revoked",
+        "mode",
+    ],
+)
+def test_accessibility_fails_closed_and_recovers(screen, focused, failure, monkeypatch):
+    from ultron.server import voice_modes
+
+    say, image, factory, _ = screen
+    auto, item, span = focused
+    monkeypatch.setattr(voice_modes, "_sessions", {})
+    assert say("Read the selected text")[1]
+    with monkeypatch.context() as patch:
+        if failure == "password":
+            patch.setattr(item, "IsPassword", True)
+        elif failure == "offscreen":
+            patch.setattr(item, "IsOffscreen", True)
+        elif failure == "other_app":
+            patch.setattr(item, "ProcessId", 99)
+        elif failure == "other_window":
+            patch.setattr(
+                item.GetTopLevelControl.return_value, "NativeWindowHandle", 46
+            )
+        elif failure == "focus":
+            patch.setattr(item.GetRuntimeId, "side_effect", [[1], [2]])
+        elif failure == "changed":
+            patch.setattr(span.GetText, "side_effect", ["Private", "changed"])
+        elif failure == "hidden":
+            patch.setattr(span.CompareEndpoints, "return_value", -1)
+        elif failure == "secret":
+            patch.setattr(span.GetText, "return_value", "password: PrivateSecret")
+        elif failure == "long":
+            patch.setattr(span.GetText, "return_value", "Private" * 72)
+        elif failure == "provider":
+            patch.setattr(span.GetText, "side_effect", OSError("Private"))
+        elif failure == "stop":
+            patch.setattr(
+                span.GetText,
+                "side_effect",
+                lambda _: ultron_brain.stop_session("screen") or "Private",
+            )
+        elif failure == "revoked":
+            patch.setenv("ULTRON_DISABLE_DESKTOP_CONTROL", "1")
+        elif failure == "mode":
+            voice_modes.command("screen", "companion mode")
+        result, pending = say("yes")
+        assert "Private" not in result and "Selected text reads" not in result
+        assert not pending
+        if failure in {"revoked", "mode"}:
+            auto.GetFocusedControl.assert_not_called()
+        if failure in {"password", "offscreen", "other_app", "other_window", "hidden"}:
+            span.GetText.assert_not_called()
+        image.assert_not_called()
+        factory.assert_not_called()
+    voice_modes.command("screen", "standard mode")
+    if failure == "stop":
+        assert "stopped" in say("What is focused?")[0]
+
+    def fresh(text):
+        return ultron_brain.reply("fresh", [{"role": "user", "content": text}])
+
+    assert fresh("What is focused?")[1]
+    assert "Private button" in fresh("yes")[0]
