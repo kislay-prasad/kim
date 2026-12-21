@@ -579,34 +579,8 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         }
 
     if name == "morning_brief":
-        from ultron.server import ultron_brain
-
-        brief: dict[str, Any] = {"date": f"{datetime.now():%A %d %B}"}
-        city = str(args.get("city") or os.environ.get("ULTRON_HOME_CITY", "")).strip()
-        parts = {
-            "weather": (lambda: ultron_brain.get_weather(city)) if city else None,
-            "news": lambda: [
-                {"title": n.get("title"), "source": n.get("source")}
-                for n in __import__("ddgs")
-                .DDGS()
-                .news("India top news today", max_results=4)
-            ],
-        }
-        for key, fn in parts.items():
-            try:
-                brief[key] = (
-                    fn()
-                    if fn
-                    else "unknown city: ask the user to say 'remember I live in <city>'"
-                )
-            except Exception as exc:
-                brief[key] = f"unavailable ({exc})"
-        brief["reminders_today"] = [
-            r
-            for r in run("list_reminders", {}, "")["reminders"]
-            if r["when"].endswith("today")
-        ]
-        return _untrusted("weather and news", brief)
+        # The voice router owns the local agenda and separate live previews.
+        return "Ask for your morning briefing, then request weather or news separately."
 
     if name == "read_screen":
         from ultron.server import window_questions
