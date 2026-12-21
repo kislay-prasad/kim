@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from typing import Any
 
@@ -158,7 +158,7 @@ def diagnose(url: str, model: str) -> str:
 
 
 def stream(
-    messages: list[dict[str, Any]],
+    messages: Iterable[dict[str, Any]],
     url: str,
     model: str,
     cancelled: threading.Event,
@@ -190,6 +190,9 @@ def stream(
             "stream": True,
             "options": {"num_predict": 700},
         }
+        # A lazy private source can be interrupted during extraction.
+        if cancelled.is_set():
+            return
         if "thinking" in metadata["capabilities"]:
             payload["think"] = False
         with client.stream(
