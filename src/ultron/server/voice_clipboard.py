@@ -11,7 +11,7 @@ from typing import Any
 
 import psutil
 
-from ultron.server import clipboard_history
+from ultron.server import app_tracker, clipboard_history, voice_modes
 from ultron.server.ultron_safety import desktop_control_disabled, looks_secret
 
 _SAVE = re.compile(
@@ -275,6 +275,16 @@ def execute(
     session: str = "",
     stop: threading.Event | None = None,
 ) -> str:
+    def allowed() -> bool:
+        return (
+            (stop is None or not stop.is_set())
+            and not desktop_control_disabled()
+            and (not session or voice_modes.allows(session, "read_clipboard"))
+            and app_tracker.desktop_active()
+        )
+
+    if operation != "clear" and not allowed():
+        return "Clipboard access unavailable. Check the active desktop and ask again."
     if operation in {"save", "clear", "find", "before"}:
         if not session or not isinstance(stop, threading.Event) or stop.is_set():
             return "No active approval."
@@ -285,12 +295,7 @@ def execute(
             found = clipboard_history.recall(
                 session, query, operation == "before", stop
             )
-            if (
-                not found
-                or not _safe(found)
-                or stop.is_set()
-                or desktop_control_disabled()
-            ):
+            if not found or not _safe(found) or not allowed():
                 return "No unique, safe saved item found in this conversation."
             return "Saved clipboard text: " + found
     if (
@@ -303,16 +308,12 @@ def execute(
         text = _read(sequence)
     except (OSError, ValueError, AttributeError):
         return "Clipboard changed, protected, unavailable or too large."
-    if (
-        not _safe(text)
-        or desktop_control_disabled()
-        or (stop is not None and stop.is_set())
-    ):
+    if not _safe(text) or not allowed():
         return "I cannot safely read that clipboard text aloud."
     if operation == "save" and stop is not None:
         if not _retainable(text):
             return "I cannot safely retain this clipboard item."
-        if _sequence() != sequence:
+        if _sequence() != sequence or not allowed():
             return "Clipboard changed. Nothing saved."
         return clipboard_history.save(session, text, _category(text), stop)
     if operation == "category":

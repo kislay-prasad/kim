@@ -14,8 +14,14 @@ class Entry:
     text: str = field(repr=False)
     category: str
     expires: float
+    saved_at: float
     timeout: threading.Timer = field(repr=False)
     identity: object = field(default_factory=object, repr=False)
+
+    def expired(self, now: float) -> bool:
+        # Some monotonic clocks pause across suspend. A wall-clock rollback
+        # must not extend the lifetime of private content either.
+        return now >= self.expires or not 0 <= time.time() - self.saved_at < 600
 
 
 _lock = threading.Lock()
@@ -25,7 +31,7 @@ _entries: dict[str, list[Entry]] = {}
 def _drop(session: str, now: float) -> list[Entry]:
     kept = []
     for item in _entries.pop(session, []):
-        if item.expires <= now:
+        if item.expired(now):
             item.timeout.cancel()
         else:
             kept.append(item)
@@ -55,7 +61,7 @@ def save(session: str, text: str, category: str, stop: threading.Event) -> str:
         timer = threading.Timer(600, _expire, args=(session,))
         timer.daemon = True
         timer.start()
-        items.append(Entry(text, category, now + 600, timer))
+        items.append(Entry(text, category, now + 600, time.time(), timer))
         _entries[session] = items
         return "Saved in this conversation for ten minutes."
 

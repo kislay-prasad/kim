@@ -197,7 +197,7 @@ def paste(
             or item.identity is not args["item_id"]
             or not app_tracker.desktop_active()
             or not allowed()
-            or time.monotonic() >= item.expires
+            or item.expired(time.monotonic())
             or stop.is_set()
         ):
             return "Paste approval or item expired. Nothing pasted."
