@@ -16,6 +16,7 @@ import { useNavigate } from 'react-router';
 import { FolderKanban, History, Mic, MicOff, Send, Settings2, Square, X } from 'lucide-react';
 import { authHeaders } from '../lib/api';
 import { voiceFetch, synthesizeSpeech, transcribeAudio } from '../lib/localVoice';
+import { OrderedSpeech } from '../lib/orderedSpeech';
 import { drawSphere, fire, makeMesh } from '../lib/neuralSphere';
 import { NeuralOrb } from '../lib/neuralOrb';
 import { UltronTour, VOICE } from '../components/UltronTour';
@@ -318,15 +319,25 @@ export function UltronPage() {
     }
     const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
     if (runId !== runIdRef.current) return;
-    await new Promise<void>((resolve) => {
-      const src = ctx.createBufferSource();
-      src.buffer = buf;
-      src.connect(outAnalyserRef.current!);
-      src.onended = () => resolve();
-      sourceRef.current = src;
-      src.start();
-    });
-    sourceRef.current = null;
+    if (ctx.state !== 'running' || !buf.length) throw new Error('Audio output unavailable');
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(outAnalyserRef.current!);
+    sourceRef.current = src;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await new Promise<void>((resolve, reject) => {
+        src.onended = () => resolve();
+        timer = setTimeout(() => reject(new Error('Playback stalled')), buf.duration * 1000 + 5000);
+        src.start();
+      });
+    } finally {
+      clearTimeout(timer);
+      src.onended = null;
+      try { src.stop(); } catch { /* failed to start */ }
+      src.disconnect();
+      if (sourceRef.current === src) sourceRef.current = null;
+    }
   }, []);
 
   const playBrowser = useCallback(async (text: string, runId: number) => {
@@ -398,32 +409,25 @@ export function UltronPage() {
 
       // Sentences are voiced as soon as they complete, in order, so speech
       // starts long before the whole reply has been generated.
-      let playing: Promise<void> = Promise.resolve();
-      let audioMissing = false;
       const playback = new PreviewPlayback();
+      const speech = new OrderedSpeech<string | Blob>(
+        abort.signal,
+        async (clean, signal) => s.engine === 'browser' ? clean
+          : synthesizeSpeech(clean, { voiceId: s.kokoroVoice, speed: s.rate, signal }),
+        async (value) => {
+          if (runId !== runIdRef.current) throw new Error('Interrupted');
+          if (phaseRef.current !== 'speaking') go('speaking');
+          if (typeof value === 'string') {
+            if (!await playBrowser(value, runId)) throw new Error('Local voice unavailable');
+          } else await playKokoro(value, runId);
+          if (runId === runIdRef.current) playback.played();
+        },
+      );
       const speak = (sentence: string) => {
         const clean = cleanForSpeech(sentence, s.creator);
         if (!/[\p{L}\p{N}]/u.test(clean)) return;
         playback.schedule();
-        const audio =
-          s.engine === 'kokoro'
-            ? synthesizeSpeech(clean, { voiceId: s.kokoroVoice, speed: s.rate, signal: abort.signal }).catch(() => null)
-            : null;
-        playing = playing.then(async () => {
-          if (runId !== runIdRef.current) return;
-          const blob = await audio;
-          if (runId !== runIdRef.current) return;
-          if (phaseRef.current !== 'speaking') go('speaking');
-          if (s.engine === 'browser') {
-            if (await playBrowser(clean, runId)) playback.played();
-          } else if (blob) {
-            try {
-              await playKokoro(blob, runId);
-              playback.played();
-            } catch { audioMissing = true; }
-          }
-          else audioMissing = true;
-        });
+        speech.add(clean);
       };
 
       let full = '';
@@ -491,13 +495,13 @@ export function UltronPage() {
         setLog((l) => [...l.slice(0, -1), { role: 'system', text: 'KIM could not finish the request. Check the local assistant service.' }]);
       }
       speak(pending);
-      await playing;
+      const audioMissing = !await speech.finish();
 
       if (runId !== runIdRef.current) return;
       if (s.engine === 'kokoro' && full) {
         setSpeechIssue(audioMissing ? 'Kokoro is unavailable. Your reply is in the transcript.' : '');
       }
-      previewRef.current = playback.receipt(nextPreview, !!full.trim() && !failed);
+      previewRef.current = playback.receipt(nextPreview, !!full.trim() && !failed && !audioMissing);
       if (nextPreview && !previewRef.current) {
         spokeAtRef.current = performance.now();
         orbRef.current.effort = 'easy';
