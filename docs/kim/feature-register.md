@@ -20,6 +20,7 @@ Links point to the audited revision or earlier snapshots with byte-identical fil
   - [`tests/server/test_private_screen.py`](https://github.com/kislay-prasad/kim/blob/75ff93d3246f745c943ebd49e499dd04f8310b52/tests/server/test_private_screen.py) · `unverified_vision_never_captures` (6 passed)
 - **Missing functionality** — A single description lacks accessible control text, task context and a general question about a selected element.
 - **Remaining engineering** — Combine UI Automation text with the approved region, isolate untrusted screen instructions and benchmark five applications with warm timings.
+- **Pending review, excluded from integrated scope** — [#163](https://github.com/kislay-prasad/kim/pull/163), [#164](https://github.com/kislay-prasad/kim/pull/164)
 - **Physical procedure** — [F01](windows-acceptance.md#f01)
 - **Windows 11 device · Unverified** — KIM correctly answers what is on screen in five common apps within 10 seconds warm, and no screenshot leaves the PC without permission.
 
@@ -67,6 +68,7 @@ Links point to the audited revision or earlier snapshots with byte-identical fil
   - [`tests/server/test_voice_stop.py`](https://github.com/kislay-prasad/kim/blob/75ef68692729d338c2277937de20ad47d53bfd8a/tests/server/test_voice_stop.py) · `interruption_during_permission_check_blocks_dispatch` (4 passed)
 - **Missing functionality** — A ten-pair buffer does not establish conversation continuity. The tray and window have separate state. Continuity after cancellation, real acoustic echo rejection and the latency budget remain unproven. Interrupted approvals must expire.
 - **Remaining engineering** — Unify turn ownership and cancellation, preserve safe context across view changes and verify barge-in during generation, playback and pending actions. Measure first audio on both approved paths.
+- **Pending review, excluded from integrated scope** — [#161](https://github.com/kislay-prasad/kim/pull/161), [#162](https://github.com/kislay-prasad/kim/pull/162), [#166](https://github.com/kislay-prasad/kim/pull/166)
 - **Physical procedure** — [F03](windows-acceptance.md#f03)
 - **Windows 11 device · Unverified** — first spoken word within about 1.5 seconds of the end of the request on Gemini, barge-in stops speech and pending actions, and a ten-turn conversation keeps context.
 
@@ -117,6 +119,7 @@ Links point to the audited revision or earlier snapshots with byte-identical fil
   - [`tests/server/test_private_screen.py`](https://github.com/kislay-prasad/kim/blob/75ff93d3246f745c943ebd49e499dd04f8310b52/tests/server/test_private_screen.py) · `unverified_vision_never_captures` (6 passed)
 - **Missing functionality** — No arbitrary region picker, accessible text and OCR fallback chain, or layout-preserving translation view.
 - **Remaining engineering** — Bind a selection to its window and approval, preserve reading order and verify bilingual text and layout in real applications.
+- **Pending review, excluded from integrated scope** — [#163](https://github.com/kislay-prasad/kim/pull/163)
 - **Physical procedure** — [F06](windows-acceptance.md#f06)
 - **Windows 11 device · Unverified** — KIM translates a selected window region into English or Tamil with readable layout.
 
@@ -133,6 +136,7 @@ Links point to the audited revision or earlier snapshots with byte-identical fil
   - [`tests/server/test_offline_voice_commands.py`](https://github.com/kislay-prasad/kim/blob/a9914859a5c055a42d5ac7ab42a5e20424a8ebbd/tests/server/test_offline_voice_commands.py) · `one_clipboard_read_only_after_current_consent` (1 passed), `clipboard_blocks_replaced_or_excluded_data` (2 passed), `disguised_secrets_block_both_clipboard_operations` (12 passed)
 - **Missing functionality** — There is no opt-in expiring history, relative lookup or confirmed paste. Pattern matching alone cannot guarantee secret exclusion.
 - **Remaining engineering** — Exclude sensitive sources before capture, add pause, expiry and deletion, then preview both the retrieved item and the paste target.
+- **Pending review, excluded from integrated scope** — [#167](https://github.com/kislay-prasad/kim/pull/167)
 - **Physical procedure** — [F07](windows-acceptance.md#f07)
 - **Windows 11 device · Unverified** — history is opt-in, secrets are never stored, and "paste what I copied before the address" works.
 
@@ -417,6 +421,7 @@ Links point to the audited revision or earlier snapshots with byte-identical fil
   - [`tests/server/test_recurring_reminders.py`](https://github.com/kislay-prasad/kim/blob/75ef68692729d338c2277937de20ad47d53bfd8a/tests/server/test_recurring_reminders.py) · `spoken_reschedule_preserves_identity_duration_and_privacy` (1 passed), `reschedule_rechecks_availability_inside_booking_transaction` (1 passed), `reschedule_rejects_stale_source` (4 passed), `reschedule_rechecks_mode_before_commit` (1 passed), `reschedule_refuses_if_original_has_started` (1 passed), `reschedule_rechecks_local_display_time` (1 passed)
 - **Missing functionality** — Sleep, lock transitions and delayed playback still need testing on a physical device. Timely delivery while stopped is unproven. Two-way sync with the chosen calendar is missing.
 - **Remaining engineering** — Implement Windows startup and missed-event reconciliation, credential storage and conflict-aware approved calendar writes. Test sleep, reboot and offline edits.
+- **Pending review, excluded from integrated scope** — [#161](https://github.com/kislay-prasad/kim/pull/161)
 - **Physical procedure** — [F24](windows-acceptance.md#f24)
 - **Windows 11 device · Unverified** — repeating reminders fire on time across restarts.
 

@@ -1,4 +1,4 @@
-# KIM progress report · 20 December 2026
+# KIM progress report · 21 December 2026
 
 **No feature has evidence of full engineering completion. No feature has recorded acceptance on the target laptop.** KIM can already handle parts of many spoken requests. For example, it can preview a backup restore and check for a changed destination. It can also search local files, exported email subjects and message transcripts alongside saved app totals in one approved request.
 
@@ -93,11 +93,26 @@ Pending review at this snapshot, excluded from engineering totals and integrated
 
 | Change | Local evidence and remaining boundary |
 |---|---|
-| [#160 Windows x64](https://github.com/kislay-prasad/kim/pull/160) | 23 deployment checks passed locally. Adds hosted installation and removal checks. Physical acceptance and independent build reproducibility remain open. |
+| [#160 Windows x64](https://github.com/kislay-prasad/kim/pull/160) | 23 deployment checks passed locally. Hosted installation and removal passed on the PR test build. Physical acceptance and independent build reproducibility remain open. |
 | [#161 Reminder audio](https://github.com/kislay-prasad/kim/pull/161) | 201 frontend tests passed with simulated recording boundaries. Real speaker echo remains unverified. |
-| [#162 Preview receipts](https://github.com/kislay-prasad/kim/pull/162) | 207 Python and 195 frontend tests passed. In-process HTTP and synthetic audio clients cover replaced previews and stale confirmations. Physical interruption remains open. |
+| [#162 Preview receipts](https://github.com/kislay-prasad/kim/pull/162) | 207 Python and 196 frontend tests passed. In-process HTTP and synthetic audio clients cover replaced previews and stale confirmations. Physical interruption remains open. |
 | [#163 Screen privacy](https://github.com/kislay-prasad/kim/pull/163) | 201 Python tests passed, one User32 case skipped. Simulated revocation and window changes. Changes between samples can go undetected. |
 | [#164 Focused controls](https://github.com/kislay-prasad/kim/pull/164) | Depends on #163. 217 Python tests passed, one User32 case skipped. Simulated accessibility controls and selections. Real application coverage, task context and grounded follow-ups remain open. |
+| [#166 Tray playback](https://github.com/kislay-prasad/kim/pull/166) | 88 Python tests passed, one SAPI case skipped. Retires pending turns on input overflow or speech failure. The 1.5 second guard can reject early replies. Measure on physical speakers. |
+| [#167 Clipboard recall](https://github.com/kislay-prasad/kim/pull/167) | Depends on #163. 176 Python tests passed. Explicit saves expire after ten minutes or session stop. Approved search and relative recall refuse ambiguity. Clipboard I/O was simulated. Secret detection is heuristic. Passive monitoring and confirmed paste remain open. |
+
+An isolated Linux checkout applied #160–#164, #166 and #167 together over #159 without merging. The evaluated heads in that order were `45e71a4`, `37a2054`, `2a44d0d`, `78cdb57`, `b1d63e3`, `0045c6c` and `1f7cfa6`. The selected Python suite below passed 2,169 tests with 117 skipped and 928 warnings. TypeScript and 204 frontend tests passed before applying the Python-only clipboard change. These results include synthetic devices and injected transcripts. Hosted PR checks remain separate.
+
+### Latest x64 test installer
+
+[Download the unsigned test artifact](https://github.com/kislay-prasad/kim/actions/runs/50696074208/artifacts/17394828662) before its scheduled expiry on 28 December 2026. The [Windows run](https://github.com/kislay-prasad/kim/actions/runs/50696074208) built PR test commit `26a83948e838ff6f6dff06f3ed9a6e9728f1ad6e`. Its tree matches [#160 head](https://github.com/kislay-prasad/kim/commit/45e71a476082749caaf940f6f8135afe1511c9cd). It covers the integration through #159 and packaging checks. Later pending functionality is absent.
+
+| File | SHA-256 |
+|---|---|
+| KIM_1.0.1_x64-setup.exe | `d179caa9a416e74ed2bf4764881f22a1ebd89880a562cdf0ecb37b4eeb0f5c9b` |
+| Artifact ZIP | `46e767b27347868dd77a56735abe10bbc29b4c2ee60c5b9076ef2ed70a491d8b` |
+
+The [archive check](https://github.com/kislay-prasad/kim/actions/runs/50696074208/job/156434033540) matched 14,612 runtime files and verified AMD64 binaries. The [download check](https://github.com/kislay-prasad/kim/actions/runs/50696074208/job/156440334572) verified both hashes. A [fresh hosted Windows runner](https://github.com/kislay-prasad/kim/actions/runs/50696074208/job/156440452703) installed the package, checked the launcher and runtime, ran isolated offline memory and backup probes across a process restart, uninstalled and verified the test database remained unchanged. This covers one build, without signing, independent rebuild comparison or a physical laptop test.
 
 ## What the tests establish
 
