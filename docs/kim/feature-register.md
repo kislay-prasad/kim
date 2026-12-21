@@ -70,7 +70,7 @@ Links point to the audited revision or earlier snapshots with byte-identical fil
   - [`frontend/src/lib/voiceCapture.test.ts`](https://github.com/kislay-prasad/kim/blob/f0faf5df306682cb51a217e3a40921d271141ee0/frontend/src/lib/voiceCapture.test.ts) · 8 passed
 - **Missing functionality** — A ten-pair buffer does not establish conversation continuity. The tray and window have separate state. Continuity after cancellation, real acoustic echo rejection and the latency budget remain unproven. Interrupted approvals must expire.
 - **Remaining engineering** — Unify turn ownership and cancellation, preserve safe context across view changes and verify barge-in during generation, playback and pending actions. Measure first audio on both approved paths.
-- **Pending review, excluded from integrated scope** — [#162](https://github.com/kislay-prasad/kim/pull/162), [#166](https://github.com/kislay-prasad/kim/pull/166), [#170](https://github.com/kislay-prasad/kim/pull/170)
+- **Pending review, excluded from integrated scope** — [#162](https://github.com/kislay-prasad/kim/pull/162), [#166](https://github.com/kislay-prasad/kim/pull/166), [#170](https://github.com/kislay-prasad/kim/pull/170), [#172](https://github.com/kislay-prasad/kim/pull/172)
 - **Physical procedure** — [F03](windows-acceptance.md#f03)
 - **Windows 11 device · Unverified** — first spoken word within about 1.5 seconds of the end of the request on Gemini, barge-in stops speech and pending actions, and a ten-turn conversation keeps context.
 
