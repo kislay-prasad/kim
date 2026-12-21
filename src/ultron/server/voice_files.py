@@ -10,7 +10,7 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from ultron.server import word_comparison
 from ultron.server.ultron_safety import looks_secret
@@ -41,8 +41,14 @@ _DECK_GUARD = re.compile(
 _DECK = re.compile(_DECK_GUARD.pattern + r" from (?:outline )?file " + _NUMBER, re.I)
 _OPEN = re.compile("open file " + _NUMBER, re.I)
 _MOVE = re.compile("move file " + _NUMBER + r" to (?:my )?([\w ]+)", re.I)
+_RENAME = re.compile(
+    "rename file " + _NUMBER + r" (?:to|as) ([a-z0-9][a-z0-9 _-]{0,63})",
+    re.I | re.ASCII,
+)
+_DEVICE = re.compile(r"(?:con|prn|aux|nul|com[0-9]|lpt[0-9])", re.I)
 _GUARD = re.compile(
-    r"(?:compare files?\b|find (?:my )?(?:\w+ )?files?|(?:open|move) file)\b", re.I
+    r"(?:compare files?\b|find (?:my )?(?:\w+ )?files?|(?:open|move|rename) file)\b",
+    re.I,
 )
 _HELP = "Try find files named report in Documents, then open file 1."
 _TTL = 300
@@ -334,14 +340,15 @@ def _compare(first: File, second: File) -> str:
 
 
 _BATCH = re.compile(
-    r"(?:(?:move|rename) (?:the )?listed files|undo (?:the )?(?:last )?file batch)\b",
+    r"(?:(?:move|rename) (?:the )?listed files|"
+    r"undo (?:the )?(?:last )?file (?:batch|change))\b",
     re.I,
 )
 _PREFIX = re.compile(
     r"rename (?:the )?listed files with prefix ([a-z0-9][a-z0-9 -]{0,23})", re.I
 )
 _DEST = re.compile(r"move (?:the )?listed files to (?:my )?(\w+)", re.I)
-_UNDO = re.compile(r"undo (?:the )?(?:last )?file batch", re.I)
+_UNDO = re.compile(r"undo (?:the )?(?:last )?file (?:batch|change)", re.I)
 
 
 @dataclass(frozen=True)
@@ -442,7 +449,13 @@ def _rename(source: Path, target: Path) -> None:
     source.rename(target)
 
 
-def _apply(session: str, plan: Plan, undo: bool) -> str:
+def _apply(
+    session: str,
+    plan: Plan,
+    undo: bool,
+    allowed: Callable[[], bool],
+    selected: int | None = None,
+) -> str:
     with _batch_lock:
         with _lock:
             expiry, history = _history.get(session, (0, []))
@@ -452,15 +465,22 @@ def _apply(session: str, plan: Plan, undo: bool) -> str:
                     return "Undo expired. Nothing moved."
             else:
                 expires, entries = _recent.get(session, (0, []))
+                if selected is not None:
+                    entries = entries[selected - 1 : selected]
                 if expires <= now or entries != [step.source for step in plan]:
                     return "Search expired. Nothing moved."
                 if session not in _history and len(_history) >= 128:
                     return "Undo history full. Nothing moved."
         if not all(step.ready() for step in plan):
-            return "A file changed or a destination is occupied. Nothing moved."
+            if selected and os.path.lexists(plan[0].target):
+                return "A file already exists there. Nothing was moved."
+            return (
+                "A file or folder changed or a destination is occupied. Nothing moved."
+            )
         verified = True
         reverse = []
         active_store = _history if undo else _recent
+        failure = "Windows could not apply the change. Check the folders."
         for step in plan:
             with _lock:
                 if session not in active_store:
@@ -468,17 +488,28 @@ def _apply(session: str, plan: Plan, undo: bool) -> str:
             parent = _parent_id(step.source.path)
             if parent is None or not step.ready():
                 break
+            if not allowed() or time.monotonic() >= (expiry if undo else expires):
+                failure = "Approval, permission or search expired. Nothing moved."
+                break
             try:
                 _rename(step.source.path, step.target)
-            except OSError:
+            except OSError as exc:
+                if getattr(exc, "winerror", None) in {32, 33}:
+                    failure = "File locked. Close the app using it and search again."
+                elif isinstance(exc, PermissionError):
+                    failure = (
+                        "Access denied. Check folder permissions and search again."
+                    )
+                elif isinstance(exc, FileExistsError):
+                    failure = "A file already exists there. Nothing was moved."
                 break
             moved = File(step.target, step.source.version)
             reverse.append(Change(moved, step.source.path, parent))
-            if inspect_file(step.target) != moved:
+            if inspect_file(step.target) != moved or os.path.lexists(step.source.path):
                 verified = False
                 break
         if not reverse:
-            return "Windows could not apply the batch. Nothing moved."
+            return failure
         count = len(reverse)
         with _lock:
             if session not in active_store:
@@ -494,9 +525,15 @@ def _apply(session: str, plan: Plan, undo: bool) -> str:
         if not verified:
             return f"Stopped after {count} changes. Check the last file manually."
         if count < len(plan):
+            if undo:
+                return f"Undid {count} of {len(plan)} changes. Say undo file batch."
             return f"Stopped after {count} of {len(plan)} changes. Say undo file batch."
         if undo:
-            return f"Undid {count} changes."
+            return "Undid 1 change." if count == 1 else f"Undid {count} changes."
+        if selected:
+            renamed = plan[0].source.path.parent == plan[0].target.parent
+            verb = "renamed" if renamed else "moved"
+            return f"File {verb}. Say undo file change within five minutes."
         return f"Applied {count} changes. Say undo file batch within five minutes."
 
 
@@ -625,23 +662,52 @@ def prepare(session: str, text: str) -> str | dict[str, Any]:
             _recent[session] = (now + _TTL, hits)
         return ". ".join(f"File {i}, {f.label}" for i, f in enumerate(hits, 1))
     move = _MOVE.fullmatch(text)
-    match = move or _OPEN.fullmatch(text)
+    rename = _RENAME.fullmatch(text)
+    match = move or rename or _OPEN.fullmatch(text)
     if not match:
         return _HELP
-    entry = lookup(session, _number(match[1]))
+    number = _number(match[1])
+    entry = lookup(session, number)
     if not entry:
         return "Search again. That file is missing, changed or expired."
-    if move:
-        target = _folder(move[2])
-        if target is None or (target / entry.path.name).exists():
-            return "Choose an available folder without a file of that name."
-        question = f"Move {entry.label} to {target.name}?"
+    if move or rename:
+        if move:
+            folder = _folder(move[2])
+            if folder is None:
+                return "Choose an available folder without a file of that name."
+            target = folder / entry.path.name
+            verb = "Move"
+        else:
+            stem = match[2].strip()
+            name = stem + entry.path.suffix
+            if (
+                _DEVICE.fullmatch(stem)
+                or _SECRET_FILE.search(name)
+                or looks_secret(stem)
+                or looks_secret(name)
+            ):
+                return "Choose a non-sensitive name without an extension."
+            target = entry.path.with_name(name)
+            verb = "Rename"
+        parent = _parent_id(target)
+        if not parent or os.path.lexists(target):
+            return "Choose an available folder or a different file name."
+        question = f"{verb} {entry.label} to {target.relative_to(_HOME)}?"
+        if len(question) > 1200:
+            return "The preview is too long. Choose a shorter path."
+        args = {
+            "session": session,
+            "plan": (Change(entry, target, parent),),
+            "undo": False,
+            "selected": number,
+        }
     else:
         question = f"Open {entry.label} with Windows? Programs and scripts can run."
+        args = {"entry": entry, "open": True}
     return {
         "confirm": question + " Say yes or cancel.",
         "action": "local_files",
-        "args": {"entry": entry, "destination": target.name if move else None},
+        "args": args,
     }
 
 
@@ -690,19 +756,9 @@ def execute(args: dict[str, Any]) -> str:
     if "compare" in args:
         return _compare(entry, args["compare"])
     try:
-        if args["destination"] is None:
-            os.startfile(str(entry.path))
-            return "Asked Windows to open the file."
-        folder = _folder(args["destination"])
-        if folder is None:
-            return "The destination is unavailable."
-        destination = folder / entry.path.name
-        if destination.exists() or destination.is_symlink():
-            return "A file already exists there. Nothing was moved."
-        if os.name != "nt":
-            return "Moving files requires Windows."
-        # Windows rename refuses an existing destination, even if it just appeared.
-        entry.path.rename(destination)
-        return "File moved."
+        if args.get("open") is not True:
+            return "Request a fresh file preview."
+        os.startfile(str(entry.path))
+        return "Asked Windows to open the file."
     except (AttributeError, OSError):
         return "Windows could not complete that file action."
