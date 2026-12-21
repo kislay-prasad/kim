@@ -33,6 +33,7 @@ from ultron.server import (
     app_tracker,
     clipboard_history,
     goal_briefing,
+    health_monitor,
     inbox_summary,
     memory_review,
     private_screen,
@@ -712,6 +713,17 @@ def _approved(
                     )
                 if reason := _approval_interrupted(conv, draft):
                     return reason
+                if action == "system_status":
+                    if (
+                        tool != action
+                        or args != {"monitor": True}
+                        or not re.fullmatch(r"confirm[.!]?", last.strip(), re.I)
+                    ):
+                        return "Monitoring cancelled. Review and say confirm to start."
+                    log_action(conv, "approved:system_status", {}, "Approved")
+                    if reason := _approval_interrupted(conv, draft):
+                        return reason
+                    return health_monitor.start(conv, _ACTIVE[conv])
                 result = mod.execute(draft["action"], args)
             except Exception as exc:
                 logger.warning(
@@ -890,7 +902,17 @@ _APPEARANCE = re.compile(
 def _personal_command(conv: str, text: str) -> str | None:
     """Handle common requests locally through the existing tool and approval path."""
     args: dict[str, Any] = {}
-    if window_questions.requested(conv, text):
+    if health_monitor.STOP.fullmatch(text):
+        health_monitor.clear(conv)
+        return "Health monitoring off. Session readings cleared."
+    if health_monitor.READ.fullmatch(text):
+        if not voice_modes.allows(conv, "system_status"):
+            health_monitor.clear(conv)
+            return voice_modes.DENIED
+        return health_monitor.read(conv)
+    if health_monitor.START.fullmatch(text):
+        name = "system_status"
+    elif window_questions.requested(conv, text):
         name = "read_screen"
     elif help_text := voice_help.respond(conv, text):
         return help_text
@@ -1026,7 +1048,7 @@ def _personal_command(conv: str, text: str) -> str | None:
         name = "system_status"
     elif re.fullmatch(r"what can (?:you|kim) do offline|voice commands", text, re.I):
         return (
-            "Try: What time is it? Check my laptop health. Remember that I prefer tea. "
+            "Try: What time is it? Check my laptop health. Monitor my laptop health for one minute. Remember that I prefer tea. "
             "Remind me in ten minutes to stretch. List my reminders. Add a goal to learn Spanish. Read my morning brief. "
             "Remind me about the next step for goal one tomorrow at nine AM. "
             "I ask before saving a memory or reminder. Say switch to secretary, developer, researcher or companion mode. "
@@ -1270,6 +1292,7 @@ def _microphone_state(claim: bool) -> tuple[bool, str | None]:
 
 
 def _discard(conv: str) -> None:
+    health_monitor.clear(conv)
     _TRAY_SESSIONS.discard(conv)
     _DRAFTS.pop(conv, None)
     _FINAL.pop(conv, None)
@@ -1344,6 +1367,7 @@ def reply_events(
                 _discard(conv)
             elif not completed:
                 _DRAFTS.pop(conv, None)
+                health_monitor.clear(conv)
             _ACTIVE.pop(conv, None)
 
 
@@ -1417,7 +1441,10 @@ def _turn(
     ):
         yield voice_diagnostics.speech_models()
         return
+    previous_mode = voice_modes.current(conv)
     quick = _instant(conv, last)
+    if voice_modes.current(conv) != previous_mode:
+        health_monitor.clear(conv)
     if quick is not None:
         pending = _DRAFTS.get(conv)
         if (

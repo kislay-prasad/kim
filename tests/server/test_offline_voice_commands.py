@@ -106,6 +106,140 @@ def test_local_only_uses_command_then_loopback_ollama(say, monkeypatch):
         assert calls == ["tell me a story"]
 
 
+@pytest.fixture
+def monitor(monkeypatch):
+    from ultron.server import health_monitor, voice_modes
+
+    monkeypatch.setattr(health_monitor.app_tracker, "desktop_active", lambda: True)
+    monkeypatch.setattr(health_monitor, "_PERIOD", 0.15)
+    monkeypatch.setattr(health_monitor, "_COUNT", 6)
+    monkeypatch.setattr(ultron_brain, "_STOPPED", {})
+    monkeypatch.setattr(voice_modes, "_sessions", {})
+    yield health_monitor
+    health_monitor.clear("voice-test")
+
+
+def _wait_for_health(say, expected):
+    import time
+
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline:
+        result = say("read my health report")[0]
+        if expected in result:
+            return result
+        time.sleep(0.01)
+    pytest.fail(result)
+
+
+def test_health_monitor_review_and_report(say, monitor, monkeypatch):
+    calls = []
+
+    def sample():
+        calls.append(1)
+        i = len(calls)
+        return {
+            "CPU": 97,
+            "memory": 95 if i == 1 else 21,
+            "free": 3,
+            "time": i,
+            "bytes": i * 2**20,
+            "battery": 9,
+            "AC": 0,
+            "GPU": 22,
+            "GPU temperature": 93,
+            "slowdown threshold": 92,
+        }
+
+    monkeypatch.setattr(monitor, "_sample", sample)
+    request = "Hey Kim, monitor my laptop health for one minute."
+    assert say(request) == (monitor.PREVIEW, True)
+    assert not say("cancel")[1]
+    assert say(request)[1]
+    assert "cancelled" in say("yes")[0]
+    assert not calls
+    assert say(request)[1]
+    assert "started" in say("confirm")[0]
+    result = _wait_for_health(say, "peaked")
+    assert len(calls) == 6
+    assert "Repeated high CPU" in result
+    assert "Repeated high memory" not in result
+    assert "1.0 MiB" in result and "Review storage" in result
+    assert "connect power" in result and "threshold of 92" in result
+    assert "CPU temperature unavailable" in result
+    assert "No current" in monitor.read("different")
+    assert "peaked" not in str(ultron_safety.recent_actions())
+    assert "cleared" in say("stop health monitoring")[0]
+    assert "No current" in say("health monitor status")[0]
+
+
+@pytest.mark.parametrize(
+    "stop", ["lock", "stop", "mode", "retire", "expiry", "rollback"]
+)
+def test_monitor_discards_inflight_samples(say, monitor, monkeypatch, stop):
+    import threading
+
+    entered, release = threading.Event(), threading.Event()
+    monkeypatch.setattr(monitor, "_PERIOD", 5)
+
+    def sample():
+        entered.set()
+        release.wait(2)
+        return {"CPU": 92, "memory": 24}
+
+    monkeypatch.setattr(monitor, "_sample", sample)
+    assert say("track my PC health")[1]
+    assert "started" in say("confirm")[0]
+    assert entered.wait(1)
+    run = monitor._current
+    try:
+        assert say("monitor my laptop health")[1]
+        assert "busy" in say("confirm")[0]
+        if stop == "lock":
+            monkeypatch.setattr(monitor.app_tracker, "desktop_active", lambda: False)
+        elif stop == "stop":
+            say("clear health report")
+        elif stop == "mode":
+            say("switch to secretary mode")
+            assert "unavailable" in say("monitor laptop health")[0]
+        elif stop == "retire":
+            ultron_brain.stop_session("voice-test")
+        elif stop == "expiry":
+            run.start -= 125
+            run.wall -= 125
+        else:
+            run.wall += 10
+        assert "No current" in monitor.read("voice-test")
+    finally:
+        release.set()
+    assert run.stop.is_set() and not run.rows
+
+
+def test_monitor_denial_and_retry_after_failure(say, monitor, monkeypatch):
+    def fail():
+        raise OSError("private device detail")
+
+    monkeypatch.setattr(monitor, "_sample", fail)
+    request = "Start monitoring my computer health"
+    assert say(request)[1]
+    monkeypatch.setattr(monitor.app_tracker, "desktop_active", lambda: False)
+    assert "unavailable" in say("confirm")[0]
+    assert monitor._current is None
+    monkeypatch.setattr(monitor.app_tracker, "desktop_active", lambda: True)
+    assert say(request)[1]
+    assert "started" in say("confirm")[0]
+    assert "private" not in _wait_for_health(say, "sampling failed")
+    monkeypatch.setattr(monitor, "_sample", lambda: {"CPU": 10, "memory": 61})
+    assert say(request)[1]
+    say("confirm")
+    result = _wait_for_health(say, "peaked")
+    assert "GPU unavailable" in result and "Battery unavailable" in result
+
+
+def test_monitor_does_not_infer_disk_rates_on_counter_reset(monitor):
+    result = monitor._report([{"bytes": 23, "time": 1}, {"bytes": 0, "time": 2}])
+    assert "rate unavailable" in result
+
+
 def test_slow_laptop_reports_evidence_without_logging_processes(say, monkeypatch):
     from types import SimpleNamespace
 
