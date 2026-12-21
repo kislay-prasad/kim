@@ -120,6 +120,24 @@ An isolated checkout containing the integrated application code plus [#182](http
 
 On Windows, test dictation while the tray has an approval pending, interrupt during transcription and repeat after sleep. For chat, switch conversation before a transcript arrives and verify the destination draft stays unchanged. Stop playback if the shared service disconnects. For online lookups use disposable text, cancel the preview and verify no query leaves the computer. Any live transmission needs separate permission.
 
+### Pending screen and voice changes through #188
+
+These reviews target the integration above. [#185](https://github.com/kislay-prasad/kim/pull/185) depends on [#184](https://github.com/kislay-prasad/kim/pull/184). No test installer for the combined changes has been verified.
+
+| Review | Change and local verification |
+|---|---|
+| [#184](https://github.com/kislay-prasad/kim/pull/184) `44e1c18` | Recheck foreground handle, process, unlocked desktop and permission around screen access. 279 passed and one skipped. |
+| [#185](https://github.com/kislay-prasad/kim/pull/185) `ee90a38` | Answer questions about one approved selection using local Ollama. Recheck the selection and control identity before returning the answer. 330 passed and one skipped. |
+| [#186](https://github.com/kislay-prasad/kim/pull/186) `aecb63a` | Require the packaged WebView credential even when callers omit Origin or claim a development port. A standalone tray encountering the private service stops. Offline probes passed across two Linux processes. An older test used a dictionary without duplicate-header support. Switching the fixture to Starlette Headers preserved its assertion. The expanded focused suite passed 221 tests. |
+| [#187](https://github.com/kislay-prasad/kim/pull/187) `f3a7ffc` | Require fresh recording after the 1.5-second playback tail. Rotate only in quiet and allow immediate stop or refusal. Incoming notices stay silent during approval. TypeScript and 236 frontend tests passed. |
+| [#188](https://github.com/kislay-prasad/kim/pull/188) `721323c` | Bound microphone handoff even during a stalled desktop credential request. Recheck the eight-second reservation against elapsed and wall time. TypeScript and 230 frontend tests passed. |
+
+**Hosted CI.** [#182](https://github.com/kislay-prasad/kim/pull/182) passed all 13 [CI jobs](https://github.com/kislay-prasad/kim/actions/runs/50814949842). Each Linux job passed 11,147 tests with 88 skips. Each Windows job passed 939 with one skip. Full Semgrep checked 1,145 files and differential checked 10 with zero findings. The control caught both violations.
+
+**Local combined verification.** Applied #182 through #187 to `69105cb` in a disposable checkout. After the fixture correction, 2,316 selected Python tests passed with 120 skipped and 928 warnings. TypeScript and 245 frontend tests passed. A full scan timed out on one voice page rule in the first run. The unchanged blocking policy passed on rerun with zero findings from 222 rules on 1,145 files, including all 139 tracked frontend TypeScript and TSX files. Differential Semgrep checked 18 files with zero findings. The negative control blocked both fixtures. Adding frontend-only #188 to the combined checkout passed TypeScript and 251 frontend tests. These checks use simulated devices and services. They do not measure speech quality or timing on the laptop.
+
+**Windows follow-up.** Select disposable text, ask for a summary, switch windows before confirmation and verify refusal. Change the selection during inference and check that the answer is withheld. Repeat with a password field and a locked desktop. With a harmless action pending, play back a recording of the prompt, try an immediate “sure,” then cancel and check the action log. Test a fresh confirmation after silence. Suspend during capture, then verify the previous audio cannot authorize an action. Measure speech end, transcription, first reply and audible playback separately.
+
 ### Earlier combined verification through #177
 
 An isolated checkout applied #172 `db72977`, #174 `fded082`, #175 `acf1e0e`, #176 `3656453` and #177 `14e1dcf` to `e687383` without merging. The selected Linux suite passed 2,248 tests with 120 skipped and 928 warnings. TypeScript and all 220 frontend tests passed. No physical microphone, installed WebView, real Notepad or target GPU measurement was involved.
