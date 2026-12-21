@@ -173,6 +173,7 @@ def test_tray_and_server_agree_on_chat_boundary(monkeypatch):
         lambda _, text: "private result" if text == "action" else None,
     )
     tray = desktop.Brain(MagicMock(gen=1))
+    tray.tray_epoch = brain._TRAY_EPOCH
     with TestClient(app) as client:
 
         def serve(method, url, **kwargs):
@@ -222,6 +223,10 @@ def voice_api(tmp_path, monkeypatch):
     monkeypatch.setattr(brain, "_modules", lambda: (assistant_tools,))
     monkeypatch.setattr(brain, "_DRAFTS", {})
     monkeypatch.setattr(brain, "_STOPPED", {})
+    monkeypatch.setattr(brain, "_TRAY_SESSIONS", set())
+    monkeypatch.setattr(brain, "_TRAY_EPOCH", "1" * 32)
+    monkeypatch.setattr(assistant_tools, "_HUD_LISTENING", {"at": 0})
+    monkeypatch.setattr(assistant_tools, "pop_events", lambda: [])
     app = FastAPI()
     app.include_router(brain.ultron_router)
     with TestClient(app, base_url="http://127.0.0.1") as client:
@@ -285,6 +290,9 @@ def test_tray_confirmation_matches_only_the_received_preview(voice_api, monkeypa
 
     monkeypatch.setattr(desktop.httpx, "stream", serve)
     tray = desktop.Brain(MagicMock(gen=1))
+    tray.tray_epoch = voice_api.get("/v1/ultron/events?client=desktop").json()[
+        "tray_epoch"
+    ]
     assert "Say yes" in tray.ask("Remember that I like tea")
     receipt = tray.preview_id
     assert receipt and receipt not in str(tray.mouth.say.call_args_list)
@@ -334,3 +342,56 @@ def test_rich_confirmation_cannot_authorize_plain_draft(voice_api):
     (answer,) = _voice_request(voice_api, "yes")
     assert "Nothing was approved" in answer
     assert not brain._DRAFTS and not assistant_tools.memory_facts()
+
+
+def test_hud_invalidates_tray_even_if_it_misses_both_polls(voice_api):
+    from ultron.server import assistant_tools
+
+    path = "/v1/ultron/events?client=desktop"
+    epoch = voice_api.get(path).json()["tray_epoch"]
+    assert epoch
+    body = {"conversation_id": "old", "events": True, "tray_epoch": epoch}
+
+    def send(text):
+        body["messages"] = [{"role": "user", "content": text}]
+        return voice_api.post("/v1/ultron/reply/stream", json=body).text
+
+    assert "Say yes" in send("Remember that I like tea")
+    body["preview_id"] = brain._DRAFTS["old"]["preview_id"]
+    claim = "/v1/ultron/microphone"
+    assert (
+        voice_api.post(
+            claim, json={}, headers={"origin": "https://invalid.example"}
+        ).status_code
+        == 403
+    )
+    assert "old" in brain._DRAFTS
+    assert voice_api.post(claim, json={}).json()["listening"]
+    assert "old" not in brain._DRAFTS
+    assert voice_api.get(path).json()["tray_epoch"] is None
+    assert "stopped" in send("yes")
+    assert not assistant_tools.memory_facts()
+    assistant_tools._HUD_LISTENING["at"] -= 9
+    fresh = voice_api.get(path).json()["tray_epoch"]
+    assert fresh and fresh != epoch
+    body.update(conversation_id="fresh", preview_id=None)
+    assert "stopped" in send("Remember that I like tea")
+    body.update(tray_epoch=fresh)
+    assert "Say yes" in send("Remember that I like tea")
+    assert "fresh" in brain._DRAFTS
+
+
+def test_hud_cancels_active_tray_before_issuing_receipt(voice_api):
+    stream = brain.reply_events(
+        "live",
+        [{"role": "user", "content": "Remember that I like tea"}],
+        bind_preview=True,
+        tray_epoch=brain._TRAY_EPOCH,
+    )
+    assert "Say yes" in next(stream)
+    assert voice_api.get("/v1/ultron/events?client=hud&listening=true").json()[
+        "hud_listening"
+    ]
+    assert brain._ACTIVE["live"].is_set()
+    assert not list(stream)
+    assert "live" not in brain._DRAFTS

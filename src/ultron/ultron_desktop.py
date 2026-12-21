@@ -460,6 +460,8 @@ class Brain:
 
     def __init__(self, mouth: Mouth):
         self.mouth = mouth
+        # An unregistered tray cannot submit audio, even before its first poll.
+        self.tray_epoch = uuid.uuid4().hex
         self.reset_session()
 
     def reset_session(self) -> None:
@@ -496,6 +498,7 @@ class Brain:
     ) -> str:
         # A delayed microphone worker must never submit an old utterance
         # (including "yes") under a replacement conversation or audio generation.
+        epoch = self.tray_epoch
         session = self.conversation_id
         gen = self.mouth.gen
         history = self.history
@@ -523,6 +526,7 @@ class Brain:
                 follow_redirects=False,
                 json={
                     "conversation_id": session,
+                    "tray_epoch": epoch,
                     "preview_id": preview,
                     "messages": messages,
                     "local_only": True,
@@ -1229,7 +1233,7 @@ class UltronApp:
         self.mouth = Mouth(self.s, self._speech_failed, self.interrupt)
         self.brain = Brain(self.mouth)
         self.ears = Ears(self)
-        self.hud_listening = False
+        self.hud_listening = True
         self.conversing = False
         self.services_ready = False
         self.state = ""
@@ -1266,16 +1270,36 @@ class UltronApp:
         """Speak reminders / morning brief and pause while the HUD listens."""
         while True:
             try:
-                d = _local_get(
-                    f"{API}/v1/ultron/events", params={"client": "desktop"}, timeout=5
-                ).json()
-                hud = bool(d.get("hud_listening"))
-                if hud != self.hud_listening:
-                    self.hud_listening = hud
-                    self.ears.restart.set()
-                    if hud:
+                try:
+                    d = _local_get(
+                        f"{API}/v1/ultron/events",
+                        params={"client": "desktop"},
+                        timeout=5,
+                    ).json()
+                    if not isinstance(d, dict):
+                        d = {}
+                except Exception:
+                    # Unknown ownership pauses input until a valid poll succeeds.
+                    d = {}
+                epoch = d.get("tray_epoch")
+                hud = d.get("hud_listening") is not False or not (
+                    isinstance(epoch, str) and re.fullmatch(r"[0-9a-f]{32}", epoch)
+                )
+                if hud:
+                    if not self.hud_listening:
+                        self.hud_listening = True
+                        self.ears.restart.set()
                         self.interrupt()
-                for ev in d.get("events", []):
+                elif self.hud_listening or self.brain.tray_epoch != epoch:
+                    if not self.hud_listening:
+                        # Missed the entire HUD interval, or backend restarted.
+                        self.hud_listening = True
+                        self.ears.restart.set()
+                        self.interrupt()
+                    self.brain.tray_epoch = epoch
+                    self.hud_listening = False
+                    self.ears.restart.set()
+                for ev in [] if hud else d.get("events", []):
                     if ev.get("kind") == "reminder" and ev.get("receipt"):
                         from ultron.server import app_tracker
 

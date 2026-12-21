@@ -1304,9 +1304,29 @@ def reply_stream(
 _TURN_LOCK = threading.Lock()
 _ACTIVE: dict[str, threading.Event] = {}
 _STOPPED: dict[str, float] = {}
+_TRAY_EPOCH = uuid.uuid4().hex
+_TRAY_SESSIONS: set[str] = set()
+
+
+def _microphone_state(claim: bool) -> tuple[bool, str | None]:
+    """Serialize HUD takeover with tray turn admission, including delayed ASR."""
+    global _TRAY_EPOCH
+    from ultron.server import assistant_tools
+
+    with _TURN_LOCK:
+        now = time.monotonic()
+        if claim:
+            assistant_tools._HUD_LISTENING["at"] = now
+            _TRAY_EPOCH = uuid.uuid4().hex
+            for conv in tuple(_TRAY_SESSIONS):
+                _retire(conv)
+        since = assistant_tools._HUD_LISTENING["at"]
+        active = bool(since and now - since < 8)
+        return active, None if active else _TRAY_EPOCH
 
 
 def _discard(conv: str) -> None:
+    _TRAY_SESSIONS.discard(conv)
     _DRAFTS.pop(conv, None)
     _FINAL.pop(conv, None)
     window_questions.clear(conv)
@@ -1315,13 +1335,17 @@ def _discard(conv: str) -> None:
     clipboard_history.clear(conv)
 
 
+def _retire(conv: str) -> None:
+    if active := _ACTIVE.get(conv):
+        active.set()
+    _STOPPED[conv] = time.monotonic() + _APPROVAL_TTL
+    _discard(conv)
+
+
 def stop_session(conv: str) -> None:
     """Retire the session, including a request still on its way to the server."""
     with _TURN_LOCK:
-        if active := _ACTIVE.get(conv):
-            active.set()
-        _STOPPED[conv] = time.monotonic() + _APPROVAL_TTL
-        _discard(conv)
+        _retire(conv)
 
 
 def reply_events(
@@ -1332,12 +1356,20 @@ def reply_events(
     local_model: str | None = None,
     bind_preview: bool = False,
     preview_id: str | None = None,
+    tray_epoch: str | None = None,
 ):
     with _TURN_LOCK:
         now = time.monotonic()
         for key in [k for k, expiry in _STOPPED.items() if expiry <= now]:
             _STOPPED.pop(key)
-        unavailable = conv in _ACTIVE or conv in _STOPPED
+        unavailable = (
+            conv in _ACTIVE
+            or conv in _STOPPED
+            or (tray_epoch is not None and tray_epoch != _TRAY_EPOCH)
+            or (tray_epoch is None and conv in _TRAY_SESSIONS)
+        )
+        if not unavailable and tray_epoch is not None:
+            _TRAY_SESSIONS.add(conv)
         if not unavailable:
             cancelled = _ACTIVE[conv] = threading.Event()
     if unavailable:
@@ -1650,6 +1682,7 @@ class _ReplyRequest(BaseModel):
     # The HUD asks for status frames (effort, tool use) mixed into the stream.
     events: bool = False
     preview_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+    tray_epoch: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
     local_only: bool = True
 
 
@@ -1766,6 +1799,8 @@ def ultron_stop(req: _StopRequest, request: Request) -> dict[str, bool]:
 @ultron_router.post("/v1/ultron/reply")
 def ultron_reply(req: _ReplyRequest, request: Request) -> dict[str, Any]:
     _check(request, json_body=True)
+    if req.tray_epoch is not None:
+        raise HTTPException(status_code=400, detail="Tray requires streaming")
     text, pending = reply(
         req.conversation_id,
         req.messages,
@@ -1792,6 +1827,7 @@ def ultron_reply_stream(req: _ReplyRequest, request: Request) -> StreamingRespon
                 local_only=req.local_only,
                 local_model=_server_model(request),
                 bind_preview=req.events,
+                tray_epoch=req.tray_epoch,
                 preview_id=req.preview_id if req.events else None,
             ):
                 if isinstance(item, str):
@@ -1979,6 +2015,13 @@ def reminder_received(req: _ReminderReceipt, request: Request) -> dict[str, bool
     return {"received": reminder_schedule.acknowledge(req.receipt)}
 
 
+@ultron_router.post("/v1/ultron/microphone")
+def claim_microphone(request: Request) -> dict[str, bool]:
+    """Claim input before recording without consuming queued reminders."""
+    _check(request, json_body=True)
+    return {"listening": _microphone_state(True)[0]}
+
+
 @ultron_router.get("/v1/ultron/events")
 def ultron_events(
     request: Request, client: str = "hud", listening: bool = False, tips: bool = False
@@ -1986,14 +2029,10 @@ def ultron_events(
     """Reminders / morning brief waiting to be spoken. The HUD reports when it
     is listening so the background desktop app pauses its own mic (no double answers)."""
     _check(request)
-    import time as _time
-
     from ultron.server import assistant_tools
 
-    if client == "hud" and listening:
-        assistant_tools._HUD_LISTENING["at"] = _time.time()
+    hud_active, epoch = _microphone_state(client == "hud" and listening)
     # A HUD tab that isn't listening leaves events for the desktop app to speak.
-    hud_active = _time.time() - assistant_tools._HUD_LISTENING["at"] < 8
     take = (client == "hud" and listening) or (client == "desktop" and not hud_active)
     from ultron.server import sentinel_mode
 
@@ -2004,7 +2043,8 @@ def ultron_events(
     return {
         "suggestion": tip,
         "events": events,
-        "hud_listening": _time.time() - assistant_tools._HUD_LISTENING["at"] < 8,
+        "hud_listening": hud_active,
+        "tray_epoch": epoch if client == "desktop" else None,
         "look": sentinel_mode.look(),
         "voice_setup_at": _VOICE_SETUP["at"],
     }
