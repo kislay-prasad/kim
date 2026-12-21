@@ -1,5 +1,7 @@
 import { create } from 'zustand';
-import { synthesizeSpeech, fetchTtsHealth } from './api';
+import { synthesizeSpeech, localOutputHealth } from './localVoice';
+import { holdMicrophone } from './voiceMicrophone';
+import { claimVoiceInput } from './chatRecording';
 import { toSpeakableText } from './message-text';
 
 export type TtsState = 'idle' | 'loading' | 'speaking';
@@ -84,7 +86,7 @@ export const useTtsStore = create<TtsStore>((set, get) => ({
 
   ensureHealth: () => {
     if (healthProbe) return healthProbe;
-    healthProbe = fetchTtsHealth()
+    healthProbe = localOutputHealth()
       .then((health) => {
         set({ available: health.available });
         if (!health.available) healthProbe = null;
@@ -116,6 +118,14 @@ export const useTtsStore = create<TtsStore>((set, get) => ({
       const blob = await synthesizeSpeech(trimmed, { signal: ac.signal });
       if (mine !== token) return;
 
+      // An assistant message can itself contain a wake word or confirmation.
+      // Retire pending tray input before playback and renew until teardown.
+      await holdMicrophone(ac.signal, claimVoiceInput, () => {
+        if (mine !== token) return;
+        get().stop();
+        set({ error: 'Lost contact with the local voice service.', errorId: id });
+      });
+      if (mine !== token || ac.signal.aborted) return;
       const url = URL.createObjectURL(blob);
       objectUrl = url;
       const el = new Audio(url);

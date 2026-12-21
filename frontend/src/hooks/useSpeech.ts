@@ -1,4 +1,5 @@
 import { useState, useCallback, useRef, useEffect, useLayoutEffect } from 'react';
+import { useTtsStore } from '../lib/tts';
 import { ChatRecording, localSpeechAvailable } from '../lib/chatRecording';
 
 export type SpeechState = 'idle' | 'starting' | 'recording' | 'transcribing';
@@ -19,8 +20,12 @@ export function useSpeech(scope: string, enabled: boolean) {
   useLayoutEffect(() => {
     setState('idle');
     const hide = () => { if (document.hidden) cancel(); };
+    const unsubscribe = useTtsStore.subscribe(({ state }) => {
+      if (state !== 'idle' && current.current) cancel();
+    });
     document.addEventListener('visibilitychange', hide);
     return () => {
+      unsubscribe();
       document.removeEventListener('visibilitychange', hide);
       current.current?.cancel();
       current.current = null;
@@ -39,6 +44,7 @@ export function useSpeech(scope: string, enabled: boolean) {
 
   const startRecording = useCallback(async () => {
     if (!enabled || !available || document.hidden || current.current) return;
+    useTtsStore.getState().stop();
     setError(null);
     const recording = new ChatRecording();
     current.current = recording;
