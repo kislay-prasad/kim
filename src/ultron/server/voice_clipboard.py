@@ -6,12 +6,13 @@ import ctypes
 import re
 import threading
 import unicodedata
+from collections.abc import Callable
 from ctypes import wintypes
 from typing import Any
 
 import psutil
 
-from ultron.server import clipboard_history
+from ultron.server import app_tracker, clipboard_history, voice_modes
 from ultron.server.ultron_safety import desktop_control_disabled, looks_secret
 
 _SAVE = re.compile(
@@ -72,6 +73,10 @@ def _sequence() -> int:
 def preview(text: str) -> dict[str, Any] | str:
     if not requested(text):
         return "Only read clipboard text on a direct request."
+    from ultron.server import clipboard_session
+
+    if collection := clipboard_session.preview(text):
+        return collection
     if _CLEAR.fullmatch(text):
         return _preview(
             "clear", "Delete all clipboard items saved in this conversation?"
@@ -111,7 +116,7 @@ def preview(text: str) -> dict[str, Any] | str:
         )
     if not any(p.fullmatch(text) for p in (_SAVE, _REQUEST, _CATEGORY)):
         return (
-            "Only explicitly saved items are kept. Say save my clipboard, "
+            "Say start clipboard history in Notepad, save my clipboard, "
             "search clipboard history for a word, or clear clipboard history."
         )
     try:
@@ -151,7 +156,7 @@ def _preview(operation: str, prompt: str, **fields: Any) -> dict[str, Any]:
     }
 
 
-def _check_owner(user: Any) -> None:
+def _check_owner(user: Any) -> int:
     user.GetClipboardOwner.restype = wintypes.HWND
     window = user.GetClipboardOwner()
     pid = wintypes.DWORD()
@@ -179,9 +184,15 @@ def _check_owner(user: Any) -> None:
         )
     ):
         raise ValueError
+    return pid.value
 
 
-def _read(sequence: int) -> str:
+def _read(
+    sequence: int,
+    *,
+    owner_pid: int | None = None,
+    permitted: Callable[[], bool] | None = None,
+) -> str:
     user = ctypes.windll.user32
     kernel = ctypes.windll.kernel32
     if not user.OpenClipboard(None):
@@ -193,7 +204,11 @@ def _read(sequence: int) -> str:
             fmt = user.RegisterClipboardFormatW(name)
             if not fmt or user.IsClipboardFormatAvailable(fmt):
                 raise ValueError
-        _check_owner(user)
+        actual = _check_owner(user)
+        if owner_pid is not None and (
+            actual != owner_pid or not permitted or not permitted()
+        ):
+            raise ValueError
         user.GetClipboardData.restype = wintypes.HANDLE
         kernel.GlobalSize.argtypes = [wintypes.HANDLE]
         kernel.GlobalSize.restype = ctypes.c_size_t
@@ -275,6 +290,16 @@ def execute(
     session: str = "",
     stop: threading.Event | None = None,
 ) -> str:
+    def allowed() -> bool:
+        return (
+            (stop is None or not stop.is_set())
+            and not desktop_control_disabled()
+            and (not session or voice_modes.allows(session, "read_clipboard"))
+            and app_tracker.desktop_active()
+        )
+
+    if operation != "clear" and not allowed():
+        return "Clipboard access unavailable. Check the active desktop and ask again."
     if operation in {"save", "clear", "find", "before"}:
         if not session or not isinstance(stop, threading.Event) or stop.is_set():
             return "No active approval."
@@ -285,12 +310,7 @@ def execute(
             found = clipboard_history.recall(
                 session, query, operation == "before", stop
             )
-            if (
-                not found
-                or not _safe(found)
-                or stop.is_set()
-                or desktop_control_disabled()
-            ):
+            if not found or not _safe(found) or not allowed():
                 return "No unique, safe saved item found in this conversation."
             return "Saved clipboard text: " + found
     if (
@@ -303,16 +323,12 @@ def execute(
         text = _read(sequence)
     except (OSError, ValueError, AttributeError):
         return "Clipboard changed, protected, unavailable or too large."
-    if (
-        not _safe(text)
-        or desktop_control_disabled()
-        or (stop is not None and stop.is_set())
-    ):
+    if not _safe(text) or not allowed():
         return "I cannot safely read that clipboard text aloud."
     if operation == "save" and stop is not None:
         if not _retainable(text):
             return "I cannot safely retain this clipboard item."
-        if _sequence() != sequence:
+        if _sequence() != sequence or not allowed():
             return "Clipboard changed. Nothing saved."
         return clipboard_history.save(session, text, _category(text), stop)
     if operation == "category":

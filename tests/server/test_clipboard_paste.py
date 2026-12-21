@@ -89,6 +89,7 @@ def test_paste_requires_both_reviews_and_keeps_audit_private(editor):
         "stop",
         "cleared",
         "late_stop",
+        "sleep",
     ],
 )
 def test_paste_denial(editor, monkeypatch, reason):
@@ -110,6 +111,15 @@ def test_paste_denial(editor, monkeypatch, reason):
         ultron_brain.stop_session("paste-test")
     elif reason == "cleared":
         clipboard_history.clear("paste-test")
+    elif reason == "sleep":
+        from types import SimpleNamespace
+
+        clock = clipboard_history.time
+        monkeypatch.setattr(
+            clipboard_history,
+            "time",
+            SimpleNamespace(monotonic=clock.monotonic, time=lambda: clock.time() + 600),
+        )
     elif reason == "late_stop":
         focus.side_effect = lambda: (
             ultron_brain.stop_session("paste-test") or focus.return_value

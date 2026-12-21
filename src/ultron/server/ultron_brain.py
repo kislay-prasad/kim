@@ -32,6 +32,7 @@ from pydantic import BaseModel, Field
 from ultron.server import (
     app_tracker,
     clipboard_history,
+    clipboard_session,
     goal_briefing,
     health_monitor,
     inbox_summary,
@@ -619,6 +620,22 @@ def _approved(
                     }
                 if draft["action"] == "read_clipboard":
                     args = {**args, "session": conv, "stop": _ACTIVE[conv]}
+                    if args.get("operation") == "collect":
+                        if (
+                            tool != "read_clipboard"
+                            or not desktop_control_enabled()
+                            or not re.fullmatch("confirm[.!]?", last.strip(), re.I)
+                            or _approval_interrupted(conv, draft)
+                        ):
+                            return "Clipboard collection cancelled. Say confirm after review."
+                        log_action(
+                            conv, "approved:clipboard_collection", {}, "Approved"
+                        )
+                        return clipboard_session.start(
+                            conv, args["target"], _ACTIVE[conv], draft["expires"]
+                        )
+                    if args.get("operation") == "clear":
+                        clipboard_session.end(conv)
                     if args.get("operation") in {"review_paste", "paste"}:
                         from ultron.server import clipboard_paste
 
@@ -1187,7 +1204,22 @@ def _instant(conv: str, said: str) -> str | None:
         re.I,
     ):
         return "KIM remote access is disabled. Remote pairing is unavailable."
+    if re.fullmatch(
+        r"(?:stop|pause|turn off) (?:my )?clipboard history",
+        command.rstrip("?.!"),
+        re.I,
+    ):
+        clipboard_session.end(conv)
+        return "Clipboard collection off. Saved entries keep their expiry."
+    if re.fullmatch(
+        r"(?:check clipboard history|is clipboard history on)",
+        command.rstrip("?.!"),
+        re.I,
+    ):
+        return clipboard_session.status(conv)
     if response := voice_modes.command(conv, command.rstrip("?.!")):
+        if not voice_modes.allows(conv, "read_clipboard"):
+            clipboard_session.end(conv)
         return response
     if _MAIL_GUARD.match(command):
         match = _MAIL_COMMAND.fullmatch(command)
@@ -1343,6 +1375,7 @@ def _discard(conv: str) -> None:
     window_questions.clear(conv)
     voice_modes.clear(conv)
     voice_files.clear(conv)
+    clipboard_session.end(conv)
     clipboard_history.clear(conv)
 
 
@@ -1410,6 +1443,7 @@ def reply_events(
             if cancelled.is_set():
                 _discard(conv)
             elif not completed:
+                clipboard_session.end(conv)
                 _DRAFTS.pop(conv, None)
                 health_monitor.clear(conv)
             _ACTIVE.pop(conv, None)

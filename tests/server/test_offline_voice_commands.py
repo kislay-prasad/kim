@@ -297,7 +297,16 @@ def test_gpu_sampling_releases_driver_on_read_failure(monkeypatch):
     assert driver.nvmlShutdown.call_count == 2
 
 
-def test_one_clipboard_read_only_after_current_consent(say, monkeypatch):
+@pytest.fixture
+def active_clipboard(monkeypatch):
+    from ultron.server import app_tracker
+
+    monkeypatch.setattr(app_tracker, "desktop_active", lambda: True)
+
+
+def test_one_clipboard_read_only_after_current_consent(
+    active_clipboard, say, monkeypatch
+):
     from unittest.mock import Mock
 
     from ultron.server import voice_clipboard
@@ -318,7 +327,7 @@ def test_one_clipboard_read_only_after_current_consent(say, monkeypatch):
 @pytest.mark.parametrize(
     "value", ["OTP 123456", "password: hunter2", "x" * 501, "4291"]
 )
-def test_sensitive_clipboard_is_not_spoken(value, say, monkeypatch):
+def test_sensitive_clipboard_is_not_spoken(active_clipboard, value, say, monkeypatch):
     from types import SimpleNamespace
 
     from ultron.server import voice_clipboard
@@ -347,7 +356,9 @@ def test_sensitive_clipboard_is_not_spoken(value, say, monkeypatch):
 
 
 @pytest.mark.parametrize("changed", [True, False])
-def test_clipboard_blocks_replaced_or_excluded_data(changed, monkeypatch):
+def test_clipboard_blocks_replaced_or_excluded_data(
+    active_clipboard, changed, monkeypatch
+):
     from unittest.mock import Mock
 
     from ultron.server import voice_clipboard
@@ -374,7 +385,7 @@ def test_clipboard_manager_owner_is_denied(monkeypatch):
         voice_clipboard._check_owner(Mock())
 
 
-def test_clipboard_unicode_and_release(monkeypatch):
+def test_clipboard_unicode_and_release(active_clipboard, monkeypatch):
     from unittest.mock import Mock
 
     from ultron.server import voice_clipboard
@@ -865,7 +876,7 @@ def test_guide_reaches_intended_action_with_wake_word(monkeypatch):
     ],
 )
 def test_clipboard_category_never_speaks_or_logs_contents(
-    say, monkeypatch, value, label
+    active_clipboard, say, monkeypatch, value, label
 ):
     from unittest.mock import Mock
 
@@ -899,7 +910,7 @@ def test_clipboard_category_never_speaks_or_logs_contents(
     ],
 )
 def test_disguised_secrets_block_both_clipboard_operations(
-    say, monkeypatch, request_text, value
+    active_clipboard, say, monkeypatch, request_text, value
 ):
     from ultron.server import voice_clipboard
 
@@ -909,7 +920,9 @@ def test_disguised_secrets_block_both_clipboard_operations(
     assert "cannot safely" in say("yes")[0]
 
 
-def test_clipboard_category_cannot_default_to_read_aloud(say, monkeypatch):
+def test_clipboard_category_cannot_default_to_read_aloud(
+    active_clipboard, say, monkeypatch
+):
     from unittest.mock import Mock
 
     from ultron.server import voice_clipboard
@@ -1284,7 +1297,7 @@ def test_slowdown_respects_voice_mode_before_sampling(
 
 
 @pytest.fixture
-def saved_clips(say, monkeypatch):
+def saved_clips(active_clipboard, say, monkeypatch):
     from unittest.mock import Mock
 
     from ultron.server import clipboard_history, voice_clipboard
@@ -1369,7 +1382,9 @@ def test_saved_clipboard_isolation_expiry_and_stop(saved_clips, say, monkeypatch
 
     now = [50]
     monkeypatch.setattr(
-        clipboard_history, "time", SimpleNamespace(monotonic=lambda: now[0])
+        clipboard_history,
+        "time",
+        SimpleNamespace(monotonic=lambda: now[0], time=lambda: 10),
     )
     assert say("Save my clipboard")[1]
     assert "Saved" in say("yes")[0]
@@ -1419,3 +1434,65 @@ def test_multiple_saved_matches_require_disambiguation(saved_clips, say):
         assert "No unique" in say("yes")[0]
     assert say("search clipboard history for bicycle")[1]
     assert "Blue bicycle" in say("yes")[0]
+
+
+@pytest.mark.parametrize(
+    "command", ["read my clipboard", "classify my clipboard", "save my clipboard"]
+)
+@pytest.mark.parametrize("when", ["before", "during", "mode"])
+def test_clipboard_presence_required_through_read(
+    monkeypatch, saved_clips, say, command, when
+):
+    from ultron.server import app_tracker, clipboard_history, voice_modes
+
+    read, _ = saved_clips
+    monkeypatch.setattr(voice_modes, "_sessions", {})
+    assert say(command)[1]
+
+    def revoke(_):
+        if when == "mode":
+            voice_modes.command("voice-test", "companion mode")
+        else:
+            monkeypatch.setattr(app_tracker, "desktop_active", lambda: False)
+        return "Blue bicycle"
+
+    if when == "before":
+        revoke(None)
+    read.side_effect = revoke
+    response, pending = say("yes")
+    assert not pending and "Blue bicycle" not in response
+    assert "plain text" not in response and "Saved" not in response
+    assert read.call_count == int(when != "before")
+    assert "voice-test" not in clipboard_history._entries
+    assert "bicycle" not in str(ultron_safety.recent_actions()).lower()
+    monkeypatch.setattr(app_tracker, "desktop_active", lambda: True)
+    voice_modes.clear("voice-test")
+    read.side_effect = None
+    assert say("read my clipboard")[1]
+    assert "Blue bicycle" in say("yes")[0]
+
+
+@pytest.mark.parametrize("jump", [-1, 600])
+def test_clipboard_ages_across_sleep_and_clock_rollback(
+    monkeypatch, saved_clips, say, jump
+):
+    from types import SimpleNamespace
+
+    from ultron.server import app_tracker, clipboard_history
+
+    clock = [1000]
+    monkeypatch.setattr(
+        clipboard_history,
+        "time",
+        SimpleNamespace(monotonic=lambda: 10, time=lambda: clock[0]),
+    )
+    assert say("Save my clipboard")[1]
+    assert "Saved" in say("yes")[0]
+    assert say("Search clipboard history for bicycle")[1]
+    monkeypatch.setattr(app_tracker, "desktop_active", lambda: False)
+    assert "Blue bicycle" not in say("yes")[0]
+    monkeypatch.setattr(app_tracker, "desktop_active", lambda: True)
+    assert say("Search clipboard history for bicycle")[1]
+    clock[0] += jump
+    assert "No unique" in say("yes")[0]
+    assert "voice-test" not in clipboard_history._entries
