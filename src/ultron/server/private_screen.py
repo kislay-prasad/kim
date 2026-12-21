@@ -145,6 +145,8 @@ def _encode(img: Any) -> str:
 
 
 def execute(args: dict[str, Any]) -> str:
+    from ultron.server import window_questions
+
     stop = args.get("stop")
     if (
         not isinstance(stop, threading.Event)
@@ -188,13 +190,18 @@ def execute(args: dict[str, Any]) -> str:
                 "window": "active window",
                 "region": "selected window region",
             }[scope]
-            prompt = _PROMPTS[args["task"]].format(target=target)
+            if args["task"] == "question":
+                prompt = window_questions.prompt(args)
+                if not prompt:
+                    return "Window context expired. Ask a new question."
+            else:
+                prompt = _PROMPTS[args["task"]].format(target=target)
             if scope != "screen":
                 try:
                     image = _window_image(args["window"], args.get("side"), stop)
                 except (AttributeError, OSError, TypeError, ValueError, KeyError):
                     return "Window changed or capture unavailable. Ask again."
-                if args["task"] != "describe":
+                if args["task"] in ("english", "tamil"):
                     prompt += " Preserve line breaks and group related labels together."
             else:
                 image = _image()
@@ -202,6 +209,8 @@ def execute(args: dict[str, Any]) -> str:
                 return "Stopped before sending the image to local Ollama."
             if scope != "screen" and voice_highlight._active() != args["window"]:
                 return "Window changed. Ask again."
+            if args["task"] == "question" and window_questions.prompt(args) != prompt:
+                return "Window context expired. Ask a new question."
             result = client.post(
                 f"{LOCAL_URL}/api/chat",
                 timeout=90,
@@ -230,6 +239,10 @@ def execute(args: dict[str, Any]) -> str:
                 return "Window changed. Ask again."
             answer = result.json()["message"]["content"]
             if isinstance(answer, str) and answer.strip():
+                if args["task"] == "question" and not window_questions.remember(
+                    args, stop
+                ):
+                    return "Window context unavailable. Ask a new question."
                 return redact(answer.strip()).replace("\x1e", " ")[:3000]
     except voice_ollama.MemoryPressure as exc:
         return f"{exc} No screen was captured."
