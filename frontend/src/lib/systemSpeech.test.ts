@@ -86,3 +86,17 @@ describe('offline system speech', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 });
+
+it('measures a system speech start only on the actual event and detaches on abort', async () => {
+  const synth = install([voice('George')]);
+  const controller = new AbortController();
+  const started = vi.fn();
+  const playing = speakLocal('one', '', 1, controller.signal, started);
+  const utterance = synth.speak.mock.calls[0][0];
+  expect(started).not.toHaveBeenCalled();
+  utterance.onstart?.({} as SpeechSynthesisEvent);
+  expect(started).toHaveBeenCalledOnce();
+  controller.abort();
+  expect(await playing).toBe('stopped');
+  expect(utterance.onstart).toBeNull();
+});

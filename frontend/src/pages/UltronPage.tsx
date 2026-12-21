@@ -17,6 +17,8 @@ import { useNavigate } from 'react-router';
 import { FolderKanban, History, Mic, MicOff, Send, Settings2, Square, X } from 'lucide-react';
 import { authHeaders } from '../lib/api';
 import { voiceFetch, synthesizeSpeech, transcribeAudio } from '../lib/localVoice';
+import { VoiceTiming } from '../lib/voiceTiming';
+import { OrderedSpeech } from '../lib/orderedSpeech';
 import { drawSphere, fire, makeMesh } from '../lib/neuralSphere';
 import { NeuralOrb } from '../lib/neuralOrb';
 import { UltronTour, VOICE } from '../components/UltronTour';
@@ -181,6 +183,7 @@ export function UltronPage() {
   const dictating = useRef(false);
   const [dictation, setDictation] = useState<string | null>(null);
   const [dictationIssue, setDictationIssue] = useState('');
+  const [metrics, setMetrics] = useState<ReturnType<VoiceTiming['result']>>(null);
   const [diagnostics, setDiagnostics] = useState<string[]>([]);
   const [showGuide, setShowGuide] = useState(false);
   const [showProjects, setShowProjects] = useState(false);
@@ -309,7 +312,7 @@ export function UltronPage() {
   }, [capture, go, startRecorder]);
 
   // ----------------------------------------------------------------- speaking
-  const playKokoro = useCallback(async (blob: Blob, runId: number) => {
+  const playKokoro = useCallback(async (blob: Blob, runId: number, timing?: VoiceTiming) => {
     const ctx = ctxRef.current ?? new AudioContext();
     ctxRef.current = ctx;
     if (!outAnalyserRef.current) {
@@ -320,23 +323,34 @@ export function UltronPage() {
     }
     const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
     if (runId !== runIdRef.current) return;
-    await new Promise<void>((resolve) => {
-      const src = ctx.createBufferSource();
-      src.buffer = buf;
-      src.connect(outAnalyserRef.current!);
-      src.onended = () => resolve();
-      sourceRef.current = src;
-      src.start();
-    });
-    sourceRef.current = null;
+    if (ctx.state !== 'running' || !buf.length) throw new Error('Audio output unavailable');
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(outAnalyserRef.current!);
+    sourceRef.current = src;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await new Promise<void>((resolve, reject) => {
+        src.onended = () => resolve();
+        timer = setTimeout(() => reject(new Error('Playback stalled')), buf.duration * 1000 + 5000);
+        src.start();
+        timing?.audio();
+      });
+    } finally {
+      clearTimeout(timer);
+      src.onended = null;
+      try { src.stop(); } catch { /* failed to start */ }
+      src.disconnect();
+      if (sourceRef.current === src) sourceRef.current = null;
+    }
   }, []);
 
-  const playBrowser = useCallback(async (text: string, runId: number) => {
+  const playBrowser = useCallback(async (text: string, runId: number, timing?: VoiceTiming) => {
     if (runId !== runIdRef.current) return;
     const controller = new AbortController();
     speechRef.current = controller;
     const s = settingsRef.current;
-    const result = await speakLocal(text, s.browserVoice, s.rate, controller.signal);
+    const result = await speakLocal(text, s.browserVoice, s.rate, controller.signal, () => timing?.audio());
     if (speechRef.current === controller) speechRef.current = null;
     if (runId !== runIdRef.current || result === 'stopped') return;
     setSpeechIssue(result === 'done' ? '' : result === 'unavailable'
@@ -348,6 +362,7 @@ export function UltronPage() {
   const stopSession = useCallback(() => {
     const previous = conversation.current;
     previewRef.current = null;
+    setMetrics(null);
     conversation.current = crypto.randomUUID();
     historyRef.current = [];
     awakeRef.current = 0;
@@ -379,8 +394,9 @@ export function UltronPage() {
 
   // ------------------------------------------------------------- conversation
   const respond = useCallback(
-    async (text: string) => {
+    async (text: string, timing?: VoiceTiming) => {
       const runId = ++runIdRef.current;
+      setMetrics(null);
       const preview = previewRef.current;
       previewRef.current = null;
       let nextPreview: string | null = null;
@@ -400,32 +416,28 @@ export function UltronPage() {
 
       // Sentences are voiced as soon as they complete, in order, so speech
       // starts long before the whole reply has been generated.
-      let playing: Promise<void> = Promise.resolve();
-      let audioMissing = false;
       const playback = new PreviewPlayback();
+      const speech = new OrderedSpeech<string | Blob>(
+        abort.signal,
+        async (clean, signal) => {
+          timing?.preparing();
+          return s.engine === 'browser' ? clean
+            : synthesizeSpeech(clean, { voiceId: s.kokoroVoice, speed: s.rate, signal });
+        },
+        async (value) => {
+          if (runId !== runIdRef.current) throw new Error('Interrupted');
+          if (phaseRef.current !== 'speaking') go('speaking');
+          if (typeof value === 'string') {
+            if (!await playBrowser(value, runId, timing)) throw new Error('Local voice unavailable');
+          } else await playKokoro(value, runId, timing);
+          if (runId === runIdRef.current) playback.played();
+        },
+      );
       const speak = (sentence: string) => {
         const clean = cleanForSpeech(sentence, s.creator);
         if (!/[\p{L}\p{N}]/u.test(clean)) return;
         playback.schedule();
-        const audio =
-          s.engine === 'kokoro'
-            ? synthesizeSpeech(clean, { voiceId: s.kokoroVoice, speed: s.rate, signal: abort.signal }).catch(() => null)
-            : null;
-        playing = playing.then(async () => {
-          if (runId !== runIdRef.current) return;
-          const blob = await audio;
-          if (runId !== runIdRef.current) return;
-          if (phaseRef.current !== 'speaking') go('speaking');
-          if (s.engine === 'browser') {
-            if (await playBrowser(clean, runId)) playback.played();
-          } else if (blob) {
-            try {
-              await playKokoro(blob, runId);
-              playback.played();
-            } catch { audioMissing = true; }
-          }
-          else audioMissing = true;
-        });
+        speech.add(clean);
       };
 
       let full = '';
@@ -433,6 +445,7 @@ export function UltronPage() {
       say({ role: 'ultron', text: '' });
       // Show and voice text as it arrives, one finished sentence at a time.
       const feed = (delta: string) => {
+        if (delta.trim()) timing?.text();
         full += delta;
         pending += delta;
         const shown = cleanForSpeech(full, s.creator);
@@ -493,13 +506,14 @@ export function UltronPage() {
         setLog((l) => [...l.slice(0, -1), { role: 'system', text: 'KIM could not finish the request. Check the local assistant service.' }]);
       }
       speak(pending);
-      await playing;
+      const audioMissing = !await speech.finish();
 
       if (runId !== runIdRef.current) return;
+      if (timing && !failed && !audioMissing) setMetrics(timing.result());
       if (s.engine === 'kokoro' && full) {
         setSpeechIssue(audioMissing ? 'Kokoro is unavailable. Your reply is in the transcript.' : '');
       }
-      previewRef.current = playback.receipt(nextPreview, !!full.trim() && !failed);
+      previewRef.current = playback.receipt(nextPreview, !!full.trim() && !failed && !audioMissing);
       if (nextPreview && !previewRef.current) {
         spokeAtRef.current = performance.now();
         orbRef.current.effort = 'easy';
@@ -628,7 +642,7 @@ export function UltronPage() {
 
   /** Shared by both ears: filter noise, apply the wake word, then answer. */
   const handleHeard = useCallback(
-    async (raw: string) => {
+    async (raw: string, timing: VoiceTiming) => {
       const literal = dictationInput(raw, dictating.current);
       if (literal?.type === 'pause') return shutdown();
       if (literal?.type === 'append') {
@@ -675,19 +689,22 @@ export function UltronPage() {
       }
       const command = dictationInput(said, false);
       if (command?.type === 'start') return beginDictation(command.text);
-      await respond(said);
+      await respond(said, timing);
     },
     [beginDictation, interrupt, orbBeat, respond, resume, say, shutdown, stopSession],
   );
   const finishUtterance = useCallback(async () => {
     const run = ++runIdRef.current;
     // Snapshot the original onset before recorder shutdown and local transcription.
+    const timing = new VoiceTiming(vadRef.current.belowSince);
+    setMetrics(null);
     const onset = vadRef.current.speechStart;
     const playback = spokenRef.current;
     const ended = spokeAtRef.current;
     const approvalStart = previewRef.current ? vadRef.current.recStart : undefined;
     go('thinking');
     const blob = await capture.finish();
+    timing.recorded();
     if (run !== runIdRef.current || !streamRef.current) return;
     if (!blob || blob.size < 2000) {
       stopSession();
@@ -699,6 +716,7 @@ export function UltronPage() {
     try {
       const { text, ignored } = await freshTranscript(controller, (signal) =>
         transcribeAudio(blob, 'utterance.webm', signal));
+      timing.transcribed();
       if (abortRef.current === controller) abortRef.current = null;
       if (run !== runIdRef.current || !streamRef.current) return;
       if (ignored) {
@@ -714,7 +732,7 @@ export function UltronPage() {
         say({ role: 'system', text: 'Possible speaker echo. Pause and repeat your request or type it.' });
         return resume();
       }
-      await handleHeard(said);
+      await handleHeard(said, timing);
     } catch {
       if (run !== runIdRef.current || !streamRef.current) return;
       if (abortRef.current === controller) abortRef.current = null;
@@ -1121,6 +1139,15 @@ export function UltronPage() {
             {checking ? 'Checking…' : 'Check local services'}
           </button>
           <div role="status" className="jv-diagnostics">
+            {metrics && (
+              <details>
+                <summary>Last spoken turn · {metrics.total} ms to audio</summary>
+                <p>Silence detection and capture {metrics.endpoint} ms · Whisper request {metrics.whisper} ms</p>
+                <p>First reply text {metrics.firstText} ms · Sentence buffering {metrics.sentence} ms</p>
+                <p>Voice preparation {metrics.output} ms</p>
+                <p>Measured from detected silence to Web Audio scheduling or system speech start. Speaker delay is excluded.</p>
+              </details>
+            )}
             {diagnostics.map((message) => <p key={message}>{message}</p>)}
           </div>
           </div>
