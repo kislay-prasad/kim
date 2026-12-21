@@ -144,7 +144,18 @@ def test_private_desktop_prevents_second_tray_backend(monkeypatch):
         response = api.get("/v1/ultron/ready")
         assert response.status_code == 403
         assert response.headers["cache-control"] == "no-store"
-        monkeypatch.setattr(httpx, "get", Mock(return_value=response))
+
+        # Starlette can use httpx2, while the tray calls httpx. Carry the
+        # actual ASGI response bytes and headers across the transport boundary.
+        def tray_response(result):
+            return httpx.Response(
+                result.status_code,
+                headers=dict(result.headers),
+                content=result.content,
+                request=httpx.Request("GET", str(result.url)),
+            )
+
+        monkeypatch.setattr(httpx, "get", Mock(return_value=tray_response(response)))
         probe, launch = Mock(side_effect=lambda port: port == 8000), Mock()
         monkeypatch.setattr(desktop, "_port_open", probe)
         monkeypatch.setattr(desktop.subprocess, "Popen", launch)
@@ -153,5 +164,5 @@ def test_private_desktop_prevents_second_tray_backend(monkeypatch):
         probe.assert_called_once_with(8000)
         launch.assert_not_called()
         monkeypatch.setattr(brain, "_DESKTOP_SESSION", "")
-        httpx.get.return_value = api.get("/v1/ultron/ready")
+        httpx.get.return_value = tray_response(api.get("/v1/ultron/ready"))
         assert desktop._api_port() == 8000
