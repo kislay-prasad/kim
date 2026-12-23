@@ -20,7 +20,7 @@ import { authHeaders } from '../lib/api';
 import { voiceFetch, synthesizeSpeech, transcribeAudio } from '../lib/localVoice';
 import { VoiceTiming } from '../lib/voiceTiming';
 import { OrderedSpeech } from '../lib/orderedSpeech';
-import { DESIGNS, designOf, drawCore, type Design } from '../lib/coreDesigns';
+import { DESIGNS, designOf, drawCore, type Design, type Spoken } from '../lib/coreDesigns';
 import { UltronTour, VOICE } from '../components/UltronTour';
 import { resolveOrbState, splitStatusFrames, type Effort, type OrbEvent } from '../lib/orbStates';
 
@@ -196,6 +196,8 @@ export function UltronPage() {
   const phaseRef = useRef<Phase>('idle');
   const levelRef = useRef(0);
   const waveRef = useRef<HTMLDivElement>(null);
+  // The latest words each way, for the ancient script design.
+  const wordsRef = useRef<Partial<Record<Spoken['who'], { text: string; at: number }>>>({});
   // What the orb reacts to beyond the phase: effort and tools from the brain's
   // status frames, and one-off beats (performance.now() times).
   const orbRef = useRef({ effort: 'easy' as Effort, tools: 0, wakeAt: -Infinity, doneAt: -Infinity, errorAt: -Infinity });
@@ -846,6 +848,13 @@ export function UltronPage() {
   }, []);
 
   useEffect(() => {
+    for (const [role, who] of [['user', 'you'], ['ultron', 'kim']] as const) {
+      const text = [...log].reverse().find((l) => l.role === role)?.text;
+      if (text && wordsRef.current[who]?.text !== text) wordsRef.current[who] = { text, at: performance.now() };
+    }
+  }, [log]);
+
+  useEffect(() => {
     logRef.current?.scrollTo({ top: logRef.current.scrollHeight });
   }, [log]);
 
@@ -946,7 +955,13 @@ export function UltronPage() {
       if (lastT && !calm.matches) spin += ((t - lastT) / 1000) * speed;
       lastT = t;
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      drawCore(g, size, settingsRef.current.design, spin, lvl);
+      const words: Spoken[] = (['you', 'kim'] as const).flatMap((who) => {
+        const heard = wordsRef.current[who];
+        if (!heard) return [];
+        // While KIM works on a command, your words keep running.
+        return [{ who, text: heard.text, age: p === 'thinking' && who === 'you' ? 0 : (t - heard.at) / 1000 }];
+      });
+      drawCore(g, size, settingsRef.current.design, spin, lvl, words);
     };
     raf = requestAnimationFrame(frame);
     return () => {
@@ -956,7 +971,7 @@ export function UltronPage() {
 
   // ------------------------------------------------------------------- view
   const design = DESIGNS[settings.design];
-  const otherDesign: Design = settings.design === 'rings' ? 'knot' : 'rings';
+  const otherDesign: Design = settings.design === 'rings' ? 'script' : 'rings';
   const listening = !!streamRef.current && phase !== 'idle';
   const statusText = {
     idle: requestingMic ? 'Waiting for microphone permission' : 'Standby',
