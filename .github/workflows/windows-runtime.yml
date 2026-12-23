@@ -1,5 +1,6 @@
 name: Windows runtime verification
 on:
+  workflow_dispatch:
   push:
     branches: ['kim/desktop-local-policy']
   pull_request:
