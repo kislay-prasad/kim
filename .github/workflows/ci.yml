@@ -161,6 +161,7 @@ jobs:
           tests/server/test_activity_recall.py tests/server/test_tray_speech.py
           tests/server/test_voice_stop.py tests/server/test_voice_diagnostics.py
           tests/server/test_private_screen.py tests/server/test_ollama_voice_stream.py
+          tests/server/test_last_used_window.py
 
       # Pure-Python check — runs before the Rust build so a flaky toolchain
       # install can never mask the actual RAM-detection verification.

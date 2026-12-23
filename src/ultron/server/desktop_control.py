@@ -297,6 +297,38 @@ def _find_hwnd(want: str, alias: str) -> int | None:
     return None
 
 
+def top_windows() -> list[dict[str, Any]]:
+    """Visible top-level windows, front to back, with what tells them apart."""
+    found: list[dict[str, Any]] = []
+    # Always-on-top, tool and click-through windows are overlays, not apps.
+    overlay_styles = 0x00000008 | 0x00000080 | 0x08000000
+
+    @ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
+    def each(hwnd: int, _lp: int) -> bool:
+        if not _user32.IsWindowVisible(hwnd):
+            return True
+        length = _user32.GetWindowTextLengthW(hwnd)
+        buf = ctypes.create_unicode_buffer(length + 1)
+        _user32.GetWindowTextW(hwnd, buf, length + 1)
+        # DWMWA_CLOAKED: suspended Store apps count as visible but are not shown.
+        cloaked = ctypes.c_int(0)
+        ctypes.windll.dwmapi.DwmGetWindowAttribute(
+            w.HWND(hwnd), 14, ctypes.byref(cloaked), ctypes.sizeof(cloaked)
+        )
+        found.append(
+            {
+                "title": buf.value,
+                "minimised": bool(_user32.IsIconic(hwnd)),
+                "overlay": bool(_user32.GetWindowLongW(hwnd, -20) & overlay_styles),
+                "hidden": bool(cloaked.value),
+            }
+        )
+        return True
+
+    _user32.EnumWindows(each, 0)
+    return found
+
+
 _CLICKABLE = {
     "ButtonControl",
     "HyperlinkControl",

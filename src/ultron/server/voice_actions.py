@@ -105,16 +105,36 @@ def parse(said: str) -> tuple[str, dict[str, Any]] | None:
     return found
 
 
-def active_app() -> str:
-    """Title of the window in front, or "" when it is KIM itself or unknown."""
-    try:
-        import uiautomation as auto
+# KIM's own windows: the app itself, or its voice page in a browser.
+_OWN = re.compile(r"kim|ultron|(?:kim|ultron) - .*(?:chrome|edge).*", re.I)
 
+
+def pick_window(windows: list[dict[str, Any]]) -> str:
+    """Title of the app being used, from windows listed front to back.
+
+    Saying "Hey Kim" brings KIM to the front, so the app the owner means is
+    the next real window behind it.
+    """
+    for window in windows:
+        title = window["title"]
+        if (
+            not title
+            or title == "Program Manager"
+            or window["minimised"]
+            or window["overlay"]
+            or window["hidden"]
+            or _OWN.fullmatch(title)
+        ):
+            continue
+        return title
+    return ""
+
+
+def active_app() -> str:
+    """Title of the window in front, or of the one used just before KIM."""
+    try:
         from ultron.server import desktop_control
 
-        with auto.UIAutomationInitializerInThread():
-            window = desktop_control._window("")
-            title = str(window.Name) if window else ""
+        return pick_window(desktop_control.top_windows())
     except Exception:
         return ""
-    return "" if re.search(r"\b(?:kim|ultron)\b", title, re.I) else title
