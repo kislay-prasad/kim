@@ -71,7 +71,7 @@ def _reject_source_tree(path: Path) -> Path:
             pass  # Good — not inside the source tree.
         else:
             raise ConfigurationError(
-                f"Ultron home ({path}) is inside the source tree "
+                f"KIM home ({path}) is inside the source tree "
                 f"({source_root}). Ultron refuses to write runtime state "
                 "inside its own repo. Set OPENJARVIS_HOME (or XDG_DATA_HOME) "
                 "to a directory outside the repo (default: ~/.openjarvis)."

@@ -14,8 +14,8 @@ SEEN = (
     "frontend/src-tauri/src/lib.rs",
 )
 OLD = re.compile(r"\bUltron\b|Open ?Ultron\b|\bULTRON\b")
-# Saved data and the update feed keep their names, or existing installs lose them.
-INTERNAL = ("SECURE_KEY_SERVICE", 'join("OpenUltron")', "Users\\\\me", "latest.json")
+# Saved keys and folders keep their old names, or existing installs lose them.
+INTERNAL = ("LEGACY_KEY_SERVICE", 'join("OpenUltron")', "Users\\\\me")
 
 
 def test_old_name_is_not_visible():

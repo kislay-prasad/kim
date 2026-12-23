@@ -2263,7 +2263,7 @@ if __name__ == "__main__":  # quick self-check of the confirmation rules
             "get_weather {'location': 'Ayodhya, Uttar Pradesh'}",
         ),
         (
-            "Hey Ultron, what's the temperature in Delhi right now?",
+            "Hey KIM, what's the temperature in Delhi right now?",
             "get_weather {'location': 'Delhi'}",
         ),
         (
@@ -2310,7 +2310,7 @@ if __name__ == "__main__":  # quick self-check of the confirmation rules
         f"{name} {json.dumps(args, sort_keys=True)}"
     )
     routes = {
-        "Ultron, what's the time?": "It's",
+        "KIM, what's the time?": "It's",
         "set volume to 40%": 'media_control {"action": "set_volume", "level": 40}',
         "volume down please": 'media_control {"action": "volume_down"}',
         "Next song.": 'media_control {"action": "next"}',

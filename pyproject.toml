@@ -250,6 +250,7 @@ docs = [
 
 
 [project.scripts]
+kim = "ultron.cli:main"
 ultron = "ultron.cli:main"
 openjarvis-eval = "ultron.evals.cli:main"
 

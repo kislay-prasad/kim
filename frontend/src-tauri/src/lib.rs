@@ -318,6 +318,15 @@ fn is_kim_backend(root: &std::path::Path) -> bool {
 // another checkout or resolve a replacement interpreter from PATH.
 const BUNDLED_RUNTIME: bool = cfg!(feature = "kim-runtime");
 
+/// Whether the server already on our port is one KIM may use. The installed app
+/// must not adopt another app's engine, such as an older assistant still running.
+fn may_attach(bundled: bool, health_body: &str) -> bool {
+    !bundled
+        || serde_json::from_str::<serde_json::Value>(health_body)
+            .map(|health| health["app"] == "kim")
+            .unwrap_or(false)
+}
+
 fn runtime_beside(exe: &std::path::Path) -> Option<std::path::PathBuf> {
     let root = exe.parent()?.join("kim-runtime");
     if !root.is_absolute() {
@@ -1356,9 +1365,22 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                     .get(format!("http://127.0.0.1:{}/health", ULTRON_PORT))
                     .send()
                     .await
-                    .map(|r| r.status().is_success())
-                    .unwrap_or(false);
-                if !confirm {
+                    .ok()
+                    .filter(|r| r.status().is_success());
+                let confirmed = confirm.is_some();
+                let body = match confirm {
+                    Some(r) => r.text().await.unwrap_or_default(),
+                    None => String::new(),
+                };
+                if confirmed && !may_attach(BUNDLED_RUNTIME, &body) {
+                    let mut s = status.lock().await;
+                    s.error = Some(format!(
+                        "Another app is already using port {}. Quit any older assistant app, restart the PC, then open KIM again.",
+                        ULTRON_PORT,
+                    ));
+                    return;
+                }
+                if !confirmed {
                     // First probe was 2xx but the second wasn't — fall
                     // through to the spawn path. The server probably went
                     // away between probes.
@@ -2118,7 +2140,9 @@ async fn submit_savings(
 // Cloud API key management
 // ---------------------------------------------------------------------------
 
-const SECURE_KEY_SERVICE: &str = "OpenUltron Cloud Keys";
+const SECURE_KEY_SERVICE: &str = "KIM Cloud Keys";
+// Keys saved by earlier versions are still read from here.
+const LEGACY_KEY_SERVICE: &str = "OpenUltron Cloud Keys";
 // A first-run custom credential is kept in its own secure-storage slot until
 // the managed backend has passed every readiness gate.  In particular, do not
 // overwrite an existing <ENGINE>_API_KEY while setup can still be cancelled.
@@ -2198,43 +2222,50 @@ fn managed_cloud_key_names() -> Vec<String> {
     names
 }
 
-fn secure_store_get(key_name: &str) -> Result<Option<String>, String> {
-    validate_cloud_key_name(key_name)?;
-    let entry = keyring::Entry::new(SECURE_KEY_SERVICE, key_name).map_err(|err| {
+fn secure_entry(service: &str, key_name: &str) -> Result<keyring::Entry, String> {
+    keyring::Entry::new(service, key_name).map_err(|err| {
         format!(
             "Failed to open secure key storage for {}: {}",
             key_name, err
         )
-    })?;
-    match entry.get_password() {
-        Ok(value) => Ok(Some(value)),
-        Err(keyring::Error::NoEntry) => Ok(None),
-        Err(err) => Err(format!(
-            "Failed to read {} from secure key storage: {}",
-            key_name, err
-        )),
+    })
+}
+
+fn secure_store_get(key_name: &str) -> Result<Option<String>, String> {
+    validate_cloud_key_name(key_name)?;
+    for service in [SECURE_KEY_SERVICE, LEGACY_KEY_SERVICE] {
+        match secure_entry(service, key_name)?.get_password() {
+            Ok(value) => return Ok(Some(value)),
+            Err(keyring::Error::NoEntry) => {}
+            Err(err) => {
+                return Err(format!(
+                    "Failed to read {} from secure key storage: {}",
+                    key_name, err
+                ))
+            }
+        }
     }
+    Ok(None)
 }
 
 fn secure_store_set(key_name: &str, key_value: &str) -> Result<(), String> {
     validate_cloud_key_name(key_name)?;
-    let entry = keyring::Entry::new(SECURE_KEY_SERVICE, key_name).map_err(|err| {
-        format!(
-            "Failed to open secure key storage for {}: {}",
-            key_name, err
-        )
-    })?;
     if key_value.is_empty() {
-        return match entry.delete_credential() {
-            Ok(()) => Ok(()),
-            Err(keyring::Error::NoEntry) => Ok(()),
-            Err(err) => Err(format!(
-                "Failed to remove {} from secure key storage: {}",
-                key_name, err
-            )),
-        };
+        // Remove the older copy too, or a removed key would come back.
+        for service in [SECURE_KEY_SERVICE, LEGACY_KEY_SERVICE] {
+            match secure_entry(service, key_name)?.delete_credential() {
+                Ok(()) | Err(keyring::Error::NoEntry) => {}
+                Err(err) => {
+                    return Err(format!(
+                        "Failed to remove {} from secure key storage: {}",
+                        key_name, err
+                    ))
+                }
+            }
+        }
+        return Ok(());
     }
-    entry
+    secure_entry(SECURE_KEY_SERVICE, key_name)?
         .set_password(key_value)
         .map_err(|err| format!("Failed to save {} in secure key storage: {}", key_name, err))
 }
@@ -3446,6 +3477,14 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn installed_app_attaches_only_to_a_kim_server() {
+        assert!(super::may_attach(true, r#"{"status":"ok","app":"kim"}"#));
+        assert!(!super::may_attach(true, r#"{"status":"ok"}"#));
+        assert!(!super::may_attach(true, "not json"));
+        assert!(super::may_attach(false, r#"{"status":"ok"}"#));
+    }
+
     use super::{
         boot_plan, default_local_model, discard_pending_inference_setup_at,
         format_extension_import_failure, format_missing_rust_toolchain, format_port_unavailable,

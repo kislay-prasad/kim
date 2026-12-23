@@ -2,7 +2,7 @@ import { TAIL_MS } from './voiceCapture';
 import { requestsMicOff } from './voiceMicrophone';
 import { voiceCommand } from './voiceSession';
 
-export const STOP_WORDS = /^\s*(ok(ay)?\s+)?((kim|ultron)\s+)?(stop|wait|hold on|enough|shut up|quiet|ruko|bas|chup)\b[\s.!,]*(kim|ultron|please)?[\s.!]*$/i;
+export const STOP_WORDS = /^\s*(ok(ay)?\s+)?(kim\s+)?(stop|wait|hold on|enough|shut up|quiet|ruko|bas|chup)\b[\s.!,]*(kim|please)?[\s.!]*$/i;
 
 function words(text: string): string[] {
   return text.normalize('NFKC').toLowerCase().match(/[\p{L}\p{M}\p{N}']+/gu) ?? [];
@@ -50,7 +50,7 @@ export function filterPlayback(
     // Count short replies such as "yes" even after a wake word.
     const tokens = words(command);
     // A trailing courtesy word must not hide an echoed one-word reply.
-    if (tokens.length === 2 && /^(please|sir|ultron)$/.test(tokens[1])
+    if (tokens.length === 2 && /^(please|sir|kim)$/.test(tokens[1])
         && spoken.includes(tokens[0])) return null;
     const longer = tokens.filter((word) => word.length > 3);
     if (!longer.length) {

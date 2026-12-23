@@ -1402,7 +1402,7 @@ async def health(request: Request):
     healthy = engine.health()
     if not healthy:
         raise HTTPException(status_code=503, detail="Engine unhealthy")
-    return {"status": "ok"}
+    return {"status": "ok", "app": "kim"}
 
 
 # ---------------------------------------------------------------------------

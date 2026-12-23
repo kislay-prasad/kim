@@ -263,7 +263,7 @@ class OpenCodeAgent(BaseAgent):
             cfg["provider"] = {
                 self._provider_id: {
                     "npm": "@ai-sdk/openai-compatible",
-                    "name": "Ultron Local",
+                    "name": "KIM Local",
                     "options": options,
                     "models": {self._model_id: {"name": self._model_id}},
                 }
