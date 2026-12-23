@@ -14,10 +14,10 @@ async def check_webview(token: str) -> None:
     import httpx
     from fastapi import FastAPI
 
-    from ultron.server import ultron_brain
+    from kim.server import kim_brain
 
     app = FastAPI()
-    app.include_router(ultron_brain.ultron_router)
+    app.include_router(kim_brain.kim_router)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app),
         base_url="http://127.0.0.1",
@@ -25,7 +25,7 @@ async def check_webview(token: str) -> None:
         follow_redirects=False,
     ) as client:
         headers = {"origin": "http://tauri.localhost"}
-        path = "/v1/ultron/stop"
+        path = "/v1/kim/stop"
         body = {"conversation_id": "webview-probe"}
         for source in (headers, {}, {"origin": "http://localhost:5173"}):
             denied = await client.post(path, headers=source, json=body)
@@ -41,9 +41,9 @@ async def check_webview(token: str) -> None:
 def check(profile: Path, phase: str, runner: asyncio.Runner) -> None:
     if phase == "create":
         profile.mkdir()
-    elif not (profile / "ultron.db").is_file():
+    elif not (profile / "kim.db").is_file():
         raise SystemExit("Missing probe database")
-    os.environ["OPENJARVIS_HOME"] = str(profile)
+    os.environ["KIM_HOME"] = str(profile)
 
     attempts = []
 
@@ -55,16 +55,16 @@ def check(profile: Path, phase: str, runner: asyncio.Runner) -> None:
     sys.addaudithook(deny_network)
     token = secrets.token_hex(32)
     os.environ["KIM_DESKTOP_VOICE_TOKEN"] = token
-    from ultron.server import assistant_tools, ultron_brain, ultron_safety, voice_files
+    from kim.server import assistant_tools, kim_brain, kim_safety, voice_files
 
     if "KIM_DESKTOP_VOICE_TOKEN" in os.environ:
         raise SystemExit("Unexpected inherited WebView credential")
     runner.run(check_webview(token))
-    if ultron_safety.DB_PATH != profile / "ultron.db":
+    if kim_safety.DB_PATH != profile / "kim.db":
         raise SystemExit("Probe profile was ignored")
 
     def say(command: str, expected: str, pending: bool = False) -> None:
-        text, waiting = ultron_brain.reply(
+        text, waiting = kim_brain.reply(
             "installer-probe", [{"role": "user", "content": command}], local_only=True
         )
         if waiting is not pending or expected not in text:
@@ -86,7 +86,7 @@ def check(profile: Path, phase: str, runner: asyncio.Runner) -> None:
         say("What do you remember about me?", fact)
     if assistant_tools.memory_facts() != [fact]:
         raise SystemExit("Expected exactly one approved memory")
-    actions = ultron_safety.recent_actions()
+    actions = kim_safety.recent_actions()
     if sum(row["tool"] == "approved:remember" for row in actions) != 1:
         raise SystemExit("Missing or duplicate memory approval")
     if "jasmine" in str(actions).lower():
@@ -121,7 +121,7 @@ def check(profile: Path, phase: str, runner: asyncio.Runner) -> None:
         say("Restore backup one", "Destination already exists")
     if current.read_bytes() != b"current":
         raise SystemExit("Source file changed")
-    if "notebook" in str(ultron_safety.recent_actions()).lower():
+    if "notebook" in str(kim_safety.recent_actions()).lower():
         raise SystemExit("Backup name in action log")
     if attempts:
         raise SystemExit("Network attempted during offline probe")

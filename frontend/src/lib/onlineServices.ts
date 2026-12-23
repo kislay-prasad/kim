@@ -18,7 +18,7 @@ export const SERVICE_NAMES: Record<string, string> = {
   minimax: 'MiniMax',
 };
 
-const PATH = '/v1/ultron/online-services';
+const PATH = '/v1/kim/online-services';
 const LOCAL_ORGS = ['mlx-community/', 'bartowski/', 'unsloth/', 'lmstudio-community/'];
 
 /** Which online service would answer for *model*, or null when it stays on this PC.

@@ -1,6 +1,6 @@
 """Tests for speech configuration."""
 
-from ultron.core.config import SpeechConfig, UltronConfig
+from kim.core.config import KimConfig, SpeechConfig
 
 
 def test_speech_config_defaults():
@@ -12,15 +12,15 @@ def test_speech_config_defaults():
     assert cfg.compute_type == "float16"
 
 
-def test_ultron_config_has_speech():
-    cfg = UltronConfig()
+def test_kim_config_has_speech():
+    cfg = KimConfig()
     assert hasattr(cfg, "speech")
     assert isinstance(cfg.speech, SpeechConfig)
     assert cfg.speech.backend == "auto"
 
 
-def test_ultron_system_has_speech_backend():
-    """UltronSystem has a speech_backend attribute."""
-    from ultron.system import UltronSystem
+def test_kim_system_has_speech_backend():
+    """KimSystem has a speech_backend attribute."""
+    from kim.system import KimSystem
 
-    assert "speech_backend" in UltronSystem.__dataclass_fields__
+    assert "speech_backend" in KimSystem.__dataclass_fields__

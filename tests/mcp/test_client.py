@@ -9,13 +9,13 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from ultron.mcp.client import MCPClient
-from ultron.mcp.protocol import MCPError, MCPResponse
-from ultron.mcp.server import MCPServer
-from ultron.mcp.transport import InProcessTransport
-from ultron.tools._stubs import ToolSpec
-from ultron.tools.calculator import CalculatorTool
-from ultron.tools.think import ThinkTool
+from kim.mcp.client import MCPClient
+from kim.mcp.protocol import MCPError, MCPResponse
+from kim.mcp.server import MCPServer
+from kim.mcp.transport import InProcessTransport
+from kim.tools._stubs import ToolSpec
+from kim.tools.calculator import CalculatorTool
+from kim.tools.think import ThinkTool
 
 
 @pytest.fixture
@@ -31,7 +31,7 @@ class TestMCPClient:
         result = client.initialize()
         assert "protocolVersion" in result
         assert "serverInfo" in result
-        assert result["serverInfo"]["name"] == "openjarvis"
+        assert result["serverInfo"]["name"] == "kim"
         assert client._initialized is True
 
     def test_initialize_sets_capabilities(self, client):

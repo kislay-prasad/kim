@@ -6,8 +6,8 @@ import os
 import shlex
 import tempfile
 
-from ultron.core import get_python_executable
-from ultron.security.subprocess_sandbox import (
+from kim.core import get_python_executable
+from kim.security.subprocess_sandbox import (
     build_safe_env,
     kill_process_tree,
     run_sandboxed,

@@ -5,15 +5,15 @@ from unittest.mock import Mock
 import pytest
 
 pytest.importorskip("fastapi")
-from ultron.server import ultron_brain as brain  # noqa: E402
-from ultron.server import voice_gemini, voice_modes  # noqa: E402
+from kim.server import kim_brain as brain  # noqa: E402
+from kim.server import voice_gemini, voice_modes  # noqa: E402
 
 
 @pytest.fixture
 def say(monkeypatch, tmp_path):
     monkeypatch.setattr(voice_modes, "_sessions", {})
     monkeypatch.setattr(brain, "_DRAFTS", {})
-    monkeypatch.setattr("ultron.server.ultron_safety.DB_PATH", tmp_path / "test.db")
+    monkeypatch.setattr("kim.server.kim_safety.DB_PATH", tmp_path / "test.db")
     monkeypatch.setattr(brain, "LOCAL_URL", "http://127.0.0.1:11434")
 
     def reply(text, session="a", local=True):
@@ -153,7 +153,7 @@ def test_cloud_selection_keeps_direct_personal_reads_local(say, monkeypatch):
 
 
 def test_startup_entries_are_local_and_require_fresh_consent(say, monkeypatch):
-    from ultron.server import pc_control, ultron_safety
+    from kim.server import kim_safety, pc_control
 
     entries = Mock(
         return_value=[
@@ -170,7 +170,7 @@ def test_startup_entries_are_local_and_require_fresh_consent(say, monkeypatch):
     answer, pending = say("yes", local=False)
     assert not pending
     assert "PrivateApp, enabled" in answer and "Hidden name, disabled" in answer
-    assert "PrivateApp" not in str(ultron_safety.recent_actions())
+    assert "PrivateApp" not in str(kim_safety.recent_actions())
     entries.assert_called_once_with()
 
 
@@ -207,8 +207,8 @@ def test_model_may_request_approved_reminder_but_cannot_skip_preview(say, monkey
     ],
 )
 def test_private_approval_rechecks_current_mode(say, monkeypatch, request_text, action):
-    from ultron import voice_id
-    from ultron.server import assistant_tools, ultron_safety, voice_clipboard
+    from kim import voice_id
+    from kim.server import assistant_tools, kim_safety, voice_clipboard
 
     monkeypatch.setattr(voice_clipboard, "_sequence", lambda: 42)
     monkeypatch.setattr(voice_id, "revision", lambda: "test-revision")
@@ -221,7 +221,7 @@ def test_private_approval_rechecks_current_mode(say, monkeypatch, request_text, 
     execute.assert_not_called()
     assert "a" not in brain._DRAFTS
     assert not any(
-        row["tool"].startswith("approved:") for row in ultron_safety.recent_actions()
+        row["tool"].startswith("approved:") for row in kim_safety.recent_actions()
     )
 
 
@@ -261,7 +261,7 @@ def test_approval_requires_both_tool_and_action_in_current_mode(
 
 @pytest.mark.parametrize("change", ["missing", "withdrawn"])
 def test_approval_requires_registered_preview_tool(say, monkeypatch, change):
-    from ultron.server import assistant_tools
+    from kim.server import assistant_tools
 
     execute = Mock(return_value="unexpected")
     monkeypatch.setattr(assistant_tools, "execute", execute)

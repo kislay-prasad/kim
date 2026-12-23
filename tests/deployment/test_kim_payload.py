@@ -15,7 +15,7 @@ verify = runpy.run_path(
 def payload(tmp_path):
     source = tmp_path / "build"
     runtime = source / "kim-runtime"
-    launcher = source / "openjarvis-desktop.exe"
+    launcher = source / "kim-desktop.exe"
     (runtime / "Lib").mkdir(parents=True)
     launcher.write_bytes(b"launcher")
     for name in ["python.exe", "KIM_BACKEND", "python312.dll", "Lib/test.py"]:

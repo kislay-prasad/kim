@@ -5,7 +5,7 @@ import { disable, enable } from '@tauri-apps/plugin-autostart';
 
 export function wantsHandsFree(): boolean {
   try {
-    return JSON.parse(localStorage.getItem('ultron.settings') || '{}').handsFree === true;
+    return JSON.parse(localStorage.getItem('kim.settings') || '{}').handsFree === true;
   } catch {
     return false;
   }

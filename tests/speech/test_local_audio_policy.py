@@ -4,12 +4,12 @@ from unittest.mock import Mock
 
 import pytest
 
-from ultron.core.config import UltronConfig
-from ultron.core.registry import SpeechRegistry, TTSRegistry
-from ultron.speech._discovery import get_speech_backend
-from ultron.speech._tts_discovery import get_tts_backend
-from ultron.speech.faster_whisper import FasterWhisperBackend
-from ultron.speech.kokoro_tts import KokoroTTSBackend
+from kim.core.config import KimConfig
+from kim.core.registry import SpeechRegistry, TTSRegistry
+from kim.speech._discovery import get_speech_backend
+from kim.speech._tts_discovery import get_tts_backend
+from kim.speech.faster_whisper import FasterWhisperBackend
+from kim.speech.kokoro_tts import KokoroTTSBackend
 
 
 @pytest.fixture
@@ -37,7 +37,7 @@ def blocked(monkeypatch):
 def test_stt_failure_never_constructs_external_client(
     blocked, monkeypatch, preferred, raises
 ):
-    config = UltronConfig()
+    config = KimConfig()
     config.speech.backend = preferred
     SpeechRegistry.register_value("faster-whisper", FasterWhisperBackend)
     check = Mock(return_value=False, side_effect=OSError("offline") if raises else None)
@@ -63,7 +63,7 @@ def test_healthy_local_models_are_available(blocked, monkeypatch):
     TTSRegistry.register_value("kokoro", KokoroTTSBackend)
     monkeypatch.setattr(FasterWhisperBackend, "health", lambda _: True)
     monkeypatch.setattr(KokoroTTSBackend, "health", lambda _: True)
-    config = UltronConfig()
+    config = KimConfig()
     config.speech.backend = "auto"
     assert isinstance(get_speech_backend(config), FasterWhisperBackend)
     assert isinstance(get_tts_backend(), KokoroTTSBackend)
@@ -85,7 +85,7 @@ def test_untrusted_replacement_cannot_use_local_key(registry, key):
     "backend", ["openai", "openai_tts", "elevenlabs", "cartesia", "custom"]
 )
 def test_audio_tool_refuses_external_output(blocked, backend, tmp_path):
-    from ultron.tools.text_to_speech import TextToSpeechTool
+    from kim.tools.text_to_speech import TextToSpeechTool
 
     result = TextToSpeechTool().execute(
         text="private text", voice_id="test", backend=backend, output_dir=str(tmp_path)

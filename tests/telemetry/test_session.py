@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ultron.telemetry.session import (
+from kim.telemetry.session import (
     TelemetrySample,
     TelemetrySession,
     _PythonRingBuffer,

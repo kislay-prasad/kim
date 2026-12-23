@@ -13,9 +13,9 @@ describe('always listening for Hey Kim', () => {
 
   it('is off until the owner turns it on', () => {
     expect(wantsHandsFree()).toBe(false);
-    store.set('ultron.settings', '{broken');
+    store.set('kim.settings', '{broken');
     expect(wantsHandsFree()).toBe(false);
-    store.set('ultron.settings', '{"handsFree":true}');
+    store.set('kim.settings', '{"handsFree":true}');
     expect(wantsHandsFree()).toBe(true);
   });
 

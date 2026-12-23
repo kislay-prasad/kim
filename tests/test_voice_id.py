@@ -1,6 +1,6 @@
 import numpy as np
 
-from ultron import voice_id
+from kim import voice_id
 
 
 def test_features_and_pass_through_when_off(tmp_path, monkeypatch):
@@ -31,18 +31,18 @@ def test_voice_routes_and_forget_command(tmp_path, monkeypatch):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from ultron.server import ultron_brain
+    from kim.server import kim_brain
 
     monkeypatch.setattr(voice_id, "PRINT", tmp_path / "owner.npy")
-    monkeypatch.setattr("ultron.server.ultron_safety.DB_PATH", tmp_path / "test.db")
+    monkeypatch.setattr("kim.server.kim_safety.DB_PATH", tmp_path / "test.db")
     monkeypatch.setattr(voice_id, "ensure_model", lambda: True)
     monkeypatch.setattr(
         voice_id, "enroll", lambda clips: np.save(voice_id.PRINT, [1.0])
     )
     app = FastAPI()
-    app.include_router(ultron_brain.ultron_router)
+    app.include_router(kim_brain.kim_router)
     c = TestClient(app, base_url="http://127.0.0.1")
-    assert c.get("/v1/ultron/voice").json() == {
+    assert c.get("/v1/kim/voice").json() == {
         "enrolled": False,
         "lines": voice_id.LINES,
     }
@@ -55,39 +55,39 @@ def test_voice_routes_and_forget_command(tmp_path, monkeypatch):
         return buf.getvalue()
 
     short = {f"clip{i}": (f"{i}.wav", wav(0.5)) for i in range(3)}
-    assert c.post("/v1/ultron/voice", files=short).status_code == 400
+    assert c.post("/v1/kim/voice", files=short).status_code == 400
     good = {f"clip{i}": (f"{i}.wav", wav(2)) for i in range(3)}
-    assert c.post("/v1/ultron/voice", files=good).json() == {"enrolled": True}
+    assert c.post("/v1/kim/voice", files=good).json() == {"enrolled": True}
     assert (
         c.post(
-            "/v1/ultron/voice", files=good, headers={"Origin": "http://evil.com"}
+            "/v1/kim/voice", files=good, headers={"Origin": "http://evil.com"}
         ).status_code
         == 403
     )
-    assert "answer any voice" in ultron_brain._instant("t", "Ultron, forget my voice.")
+    assert "answer any voice" in kim_brain._instant("t", "KIM, forget my voice.")
     assert voice_id.PRINT.exists()
     assert (
         "answer any voice"
-        in ultron_brain.reply("t", [{"role": "user", "content": "yes"}])[0]
+        in kim_brain.reply("t", [{"role": "user", "content": "yes"}])[0]
     )
     assert not voice_id.PRINT.exists()
-    assert "nothing to forget" in ultron_brain._instant("t", "forget my voice")
-    assert "voice setup" in ultron_brain._instant("t", "Ultron, learn my voice.")
+    assert "nothing to forget" in kim_brain._instant("t", "forget my voice")
+    assert "voice setup" in kim_brain._instant("t", "KIM, learn my voice.")
 
 
 def test_voice_check_takes_raw_pcm(tmp_path, monkeypatch):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from ultron.server import ultron_brain
+    from kim.server import kim_brain
 
     monkeypatch.setattr(voice_id, "PRINT", tmp_path / "owner.npy")
     voice_id._owner.cache_clear()
     app = FastAPI()
-    app.include_router(ultron_brain.ultron_router)
+    app.include_router(kim_brain.kim_router)
     c = TestClient(app, base_url="http://127.0.0.1")
     pcm = np.zeros(48000 * 2, np.int16).tobytes()  # 2 s at 48 kHz
-    url = "/v1/ultron/voice/check?rate=48000"
+    url = "/v1/kim/voice/check?rate=48000"
     assert c.post(url, content=pcm).json() == {"owner": True, "score": None}
     monkeypatch.setattr(voice_id, "active", lambda: True)
     got = []
@@ -104,7 +104,7 @@ def test_voice_check_stops_reading_when_upload_exceeds_limit(monkeypatch):
     from fastapi import HTTPException
     from starlette.datastructures import Headers
 
-    from ultron.server import ultron_brain
+    from kim.server import kim_brain
 
     monkeypatch.setattr(voice_id, "active", lambda: True)
 
@@ -117,7 +117,7 @@ def test_voice_check_stops_reading_when_upload_exceeds_limit(monkeypatch):
             raise AssertionError("The endpoint continued reading an oversized body")
 
     with pytest.raises(HTTPException) as exc_info:
-        asyncio.run(ultron_brain.ultron_voice_check(OversizedRequest(), rate=8000))
+        asyncio.run(kim_brain.kim_voice_check(OversizedRequest(), rate=8000))
 
     assert exc_info.value.status_code == 413
 
@@ -145,21 +145,21 @@ def test_voice_reset_requires_current_approval(tmp_path, monkeypatch):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from ultron.server import ultron_brain
+    from kim.server import kim_brain
 
     monkeypatch.setattr(voice_id, "PRINT", tmp_path / "owner.npy")
     monkeypatch.setattr(voice_id, "embed", lambda x: x)
-    monkeypatch.setattr("ultron.server.ultron_safety.DB_PATH", tmp_path / "test.db")
-    monkeypatch.setattr(ultron_brain, "_DRAFTS", {})
+    monkeypatch.setattr("kim.server.kim_safety.DB_PATH", tmp_path / "test.db")
+    monkeypatch.setattr(kim_brain, "_DRAFTS", {})
     app = FastAPI()
-    app.include_router(ultron_brain.ultron_router)
+    app.include_router(kim_brain.kim_router)
     client = TestClient(app, base_url="http://127.0.0.1")
 
     def say(text):
-        return ultron_brain.reply("reset", [{"role": "user", "content": text}])
+        return kim_brain.reply("reset", [{"role": "user", "content": text}])
 
     voice_id.enroll([np.array([1.0, 0.0])])
-    assert client.delete("/v1/ultron/voice").status_code == 410
+    assert client.delete("/v1/kim/voice").status_code == 410
     assert say("reset my voice")[1]
     assert "cancelled" in say("cancel")[0]
     assert voice_id.PRINT.exists()

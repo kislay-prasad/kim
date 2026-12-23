@@ -5,7 +5,7 @@ from datetime import date, timedelta
 import pytest
 
 pytest.importorskip("fastapi")
-from ultron.server import goal_briefing, ultron_brain, ultron_safety  # noqa: E402
+from kim.server import goal_briefing, kim_brain, kim_safety  # noqa: E402
 
 from . import test_goal_briefing  # noqa: E402
 
@@ -91,7 +91,7 @@ def test_due_date_can_be_cleared_and_goes_with_the_goal(say):
     due(say, 1, "Friday")
     say("delete goal 1")
     say("yes")
-    with ultron_safety.db() as con:
+    with kim_safety.db() as con:
         assert con.execute("SELECT COUNT(*) FROM goal_due").fetchone()[0] == 0
 
 
@@ -109,4 +109,4 @@ def test_removed_cursor_among_dated_goals_restarts_instead_of_skipping(say):
     say("yes")
     heard = say("read active goals after goal 3")[0]
     assert "list active goals" in heard.lower()
-    assert ultron_brain._DRAFTS == {}
+    assert kim_brain._DRAFTS == {}

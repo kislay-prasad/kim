@@ -27,4 +27,4 @@ def isolate_cloud_key_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(autouse=True)
 def _online_services_switched_on(monkeypatch):
     """These tests exercise the provider adapters, so the owner switch is on."""
-    monkeypatch.setattr("ultron.core.online_services.is_enabled", lambda _: True)
+    monkeypatch.setattr("kim.core.online_services.is_enabled", lambda _: True)

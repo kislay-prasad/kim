@@ -5,16 +5,16 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from kim.agents.executor import AgentExecutor
+from kim.agents.manager import AgentManager
+from kim.agents.scheduler import AgentScheduler
+from kim.core.events import EventBus
 from tests.agents.fake_engine import FakeEngine
-from ultron.agents.executor import AgentExecutor
-from ultron.agents.manager import AgentManager
-from ultron.agents.scheduler import AgentScheduler
-from ultron.core.events import EventBus
 
 
 @dataclass(slots=True)
 class FakeSystem:
-    """Lightweight stand-in for UltronSystem — just engine + model."""
+    """Lightweight stand-in for KimSystem — just engine + model."""
 
     engine: FakeEngine
     model: str = "fake-model"

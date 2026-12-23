@@ -39,7 +39,7 @@ it('uses a single local transcription and returns approvals as draft text', asyn
   expect(await draft.finish()).toBe('yes, send it');
   expect(track.stop).toHaveBeenCalledOnce();
   expect(send.mock.calls.map(([url]) => url)).toEqual([
-    'http://localhost:8000/v1/ultron/microphone',
+    'http://localhost:8000/v1/kim/microphone',
     'http://localhost:8000/v1/speech/transcribe?local_only=true',
   ]);
   expect(send.mock.calls[1][1].redirect).toBe('error');

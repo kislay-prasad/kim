@@ -1,10 +1,10 @@
-"""Tests for resolve_mcp_servers in ultron.core.config."""
+"""Tests for resolve_mcp_servers in kim.core.config."""
 
 from pathlib import Path
 
 import pytest
 
-from ultron.core.config import resolve_mcp_servers
+from kim.core.config import resolve_mcp_servers
 
 
 class TestResolveMcpServers:

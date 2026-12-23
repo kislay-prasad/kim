@@ -11,7 +11,7 @@ import { GetStartedPage } from './pages/GetStartedPage';
 import { AgentsPage } from './pages/AgentsPage';
 import { DataSourcesPage } from './pages/DataSourcesPage';
 import { LogsPage } from './pages/LogsPage';
-import { UltronPage } from './pages/UltronPage';
+import { KimPage } from './pages/KimPage';
 import { CommandPalette } from './components/CommandPalette';
 import { SetupScreen } from './components/SetupScreen';
 import { Toaster } from './components/ui/sonner';
@@ -175,13 +175,13 @@ export default function App() {
   const navigate = useNavigate();
   useEffect(() => {
     // "Hey Kim" is heard by Voice Mode, so open it at launch when asked to.
-    if (setupDone && isTauri() && wantsHandsFree()) navigate('/ultron');
+    if (setupDone && isTauri() && wantsHandsFree()) navigate('/kim');
   }, [navigate, setupDone]);
   useEffect(() => {
     if (!setupDone || !isTauri()) return;
     return listenForVoiceShortcut(() => {
       if (document.querySelector('[aria-modal="true"], dialog[open]')) return;
-      if (window.location.pathname !== '/ultron') navigate('/ultron');
+      if (window.location.pathname !== '/kim') navigate('/kim');
     });
   }, [navigate, setupDone]);
 
@@ -222,7 +222,7 @@ export default function App() {
           <Route path="logs" element={<LogsPage />} />
         </Route>
         {/* Full-screen, outside the sidebar layout. */}
-        <Route path="ultron" element={<UltronPage />} />
+        <Route path="kim" element={<KimPage />} />
       </Routes>
       <Toaster position="bottom-right" />
       {commandPaletteOpen && <CommandPalette />}

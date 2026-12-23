@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Regression for #266: the frontend must send the local API key as a Bearer
-// token on /v1 + /api requests, or `ultron serve` with a key configured 401s
+// token on /v1 + /api requests, or `kim serve` with a key configured 401s
 // every data-plane call. These tests cover the pure helpers (getApiKey,
 // authHeaders) that source the key and build the header.
 
-const SETTINGS_KEY = 'openjarvis-settings';
+const SETTINGS_KEY = 'kim-settings';
 const fetchMock = vi.fn<typeof fetch>();
 
 // Minimal in-memory localStorage stub so the helpers can run under node
@@ -53,7 +53,7 @@ describe('getApiKey', () => {
   });
 
   it('ignores browser and build-time keys and clears the session on server changes', async () => {
-    vi.stubEnv('VITE_OPENJARVIS_API_KEY', 'build-fixture');
+    vi.stubEnv('VITE_KIM_API_KEY', 'build-fixture');
     localStorage.setItem(SETTINGS_KEY, JSON.stringify({ apiUrl: 'http://x', apiKey: 'legacy' }));
     const { getApiKey, setSessionApiKey } = await freshApi();
     expect(getApiKey()).toBe('');
@@ -114,7 +114,7 @@ describe('managed agent channels', () => {
   beforeEach(async () => {
     localStorage.setItem(
       SETTINGS_KEY,
-      JSON.stringify({ apiUrl: 'https://ultron.example' }),
+      JSON.stringify({ apiUrl: 'https://kim.example' }),
     );
     (await freshApi()).setSessionApiKey('test-key');
   });
@@ -126,7 +126,7 @@ describe('managed agent channels', () => {
     await bindAgentChannel('agent-1', 'sendblue', { phone: '+15555550123' });
 
     expect(fetchMock).toHaveBeenCalledWith(
-      'https://ultron.example/v1/managed-agents/agent-1/channels',
+      'https://kim.example/v1/managed-agents/agent-1/channels',
       {
         method: 'POST',
         headers: {
@@ -149,7 +149,7 @@ describe('managed agent channels', () => {
     await unbindAgentChannel('agent-1', 'binding-1');
 
     expect(fetchMock).toHaveBeenCalledWith(
-      'https://ultron.example/v1/managed-agents/agent-1/channels/binding-1',
+      'https://kim.example/v1/managed-agents/agent-1/channels/binding-1',
       { method: 'DELETE', headers: { Authorization: 'Bearer test-key' } },
     );
   });

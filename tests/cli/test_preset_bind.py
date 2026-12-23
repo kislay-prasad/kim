@@ -5,17 +5,17 @@ from unittest import mock
 
 from click.testing import CliRunner
 
-from ultron.cli import cli
-from ultron.core.config import load_config
-from ultron.server.auth_middleware import check_bind_safety
+from kim.cli import cli
+from kim.core.config import load_config
+from kim.server.auth_middleware import check_bind_safety
 
 
 def test_chat_simple_preset_can_serve_without_an_api_key(tmp_path: Path) -> None:
-    config_dir = tmp_path / ".openjarvis"
+    config_dir = tmp_path / ".kim"
     config_path = config_dir / "config.toml"
     with (
-        mock.patch("ultron.cli.init_cmd.DEFAULT_CONFIG_DIR", config_dir),
-        mock.patch("ultron.cli.init_cmd.DEFAULT_CONFIG_PATH", config_path),
+        mock.patch("kim.cli.init_cmd.DEFAULT_CONFIG_DIR", config_dir),
+        mock.patch("kim.cli.init_cmd.DEFAULT_CONFIG_PATH", config_path),
     ):
         result = CliRunner().invoke(
             cli,

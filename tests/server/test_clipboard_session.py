@@ -7,14 +7,14 @@ from unittest.mock import Mock
 import pytest
 
 pytest.importorskip("fastapi")
-from ultron.server import (  # noqa: E402
+from kim.server import (  # noqa: E402
     app_tracker,
     assistant_tools,
     clipboard_history,
     clipboard_paste,
     clipboard_session,
-    ultron_brain,
-    ultron_safety,
+    kim_brain,
+    kim_safety,
     voice_clipboard,
     voice_modes,
 )
@@ -24,12 +24,12 @@ START = "Start clipboard history in Notepad"
 
 @pytest.fixture
 def collection(monkeypatch, tmp_path):
-    monkeypatch.setattr(ultron_safety, "DB_PATH", tmp_path / "voice.db")
-    monkeypatch.setattr(ultron_brain, "_DRAFTS", {})
-    monkeypatch.setattr(ultron_brain, "_STOPPED", {})
-    monkeypatch.setattr(ultron_brain, "_WINDOWS", True)
-    monkeypatch.setattr(ultron_brain, "_modules", lambda: (assistant_tools,))
-    monkeypatch.setattr(ultron_brain, "_local", lambda *_: pytest.fail("inference"))
+    monkeypatch.setattr(kim_safety, "DB_PATH", tmp_path / "voice.db")
+    monkeypatch.setattr(kim_brain, "_DRAFTS", {})
+    monkeypatch.setattr(kim_brain, "_STOPPED", {})
+    monkeypatch.setattr(kim_brain, "_WINDOWS", True)
+    monkeypatch.setattr(kim_brain, "_modules", lambda: (assistant_tools,))
+    monkeypatch.setattr(kim_brain, "_local", lambda *_: pytest.fail("inference"))
     monkeypatch.setattr(clipboard_session, "_active", None)
     monkeypatch.setattr(voice_modes, "_sessions", {})
     monkeypatch.setattr(app_tracker, "desktop_active", lambda: True)
@@ -47,7 +47,7 @@ def collection(monkeypatch, tmp_path):
     )
 
     def say(command):
-        return ultron_brain.reply("collect", [{"role": "user", "content": command}])
+        return kim_brain.reply("collect", [{"role": "user", "content": command}])
 
     def run():
         kwargs = worker.call_args.kwargs
@@ -91,7 +91,7 @@ def test_collect_new_copies_only_and_approved_recall(collection):
     assert "off" in c.say("Check clipboard history")[0]
     assert c.say("read what I copied before the address")[1]
     assert "Blue bicycle" in c.say("yes")[0]
-    assert "bicycle" not in str(ultron_safety.recent_actions()).lower()
+    assert "bicycle" not in str(kim_safety.recent_actions()).lower()
     assert not assistant_tools.memory_facts()
 
 
@@ -138,7 +138,7 @@ def test_cancel_before_next_copy(collection, reason, monkeypatch):
         assert not clipboard_session.end("other")
         assert "off" in c.say("stop clipboard history")[0]
     if reason == "session":
-        ultron_brain.stop_session("collect")
+        kim_brain.stop_session("collect")
     if reason == "mode":
         c.say("companion mode")
         c.say("standard mode")
@@ -147,7 +147,7 @@ def test_cancel_before_next_copy(collection, reason, monkeypatch):
     if reason == "focus":
         c.focus.side_effect = ValueError
     if reason == "disabled":
-        monkeypatch.setenv("ULTRON_DISABLE_DESKTOP_CONTROL", "yes")
+        monkeypatch.setenv("KIM_DISABLE_DESKTOP_CONTROL", "yes")
     if reason == "clear":
         assert c.say("clear clipboard history")[1]
         assert "Cleared" in c.say("yes")[0]
@@ -229,7 +229,7 @@ def test_worker_cannot_commit_a_read_after_session_stop(collection, monkeypatch)
     c.sequence.return_value = 11
     try:
         assert reading.wait(4)
-        ultron_brain.stop_session("collect")
+        kim_brain.stop_session("collect")
     finally:
         resume.set()
         workers[0].join(3)
@@ -241,7 +241,7 @@ def test_worker_cannot_commit_a_read_after_session_stop(collection, monkeypatch)
 def test_expiry_during_target_verification(collection):
     c = collection
     assert c.say(START)[1]
-    draft = ultron_brain._DRAFTS["collect"]
+    draft = kim_brain._DRAFTS["collect"]
     # The authorization is checked before start, then the target is sampled.
     # Use a simulated clock to cross that deadline inside the target check.
     from unittest.mock import patch

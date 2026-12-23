@@ -8,8 +8,8 @@ import pytest
 
 pytest.importorskip("fastapi")
 
-from ultron.server import ultron_brain as brain  # noqa: E402
-from ultron.server import voice_actions  # noqa: E402
+from kim.server import kim_brain as brain  # noqa: E402
+from kim.server import voice_actions  # noqa: E402
 
 
 @pytest.mark.parametrize(
@@ -82,7 +82,7 @@ def desktop(monkeypatch):
         return f"Done {name}"
 
     fake = SimpleNamespace(
-        __name__="ultron.server.desktop_control",
+        __name__="kim.server.desktop_control",
         NAMES={"desktop_click", "desktop_type", "desktop_keys", "desktop_elements"},
         run=run,
         execute=lambda action, args: done.append((action, args)) or f"Ran {action}",

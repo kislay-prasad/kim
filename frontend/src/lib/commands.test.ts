@@ -19,7 +19,7 @@ describe('typed commands', () => {
   it('returns the command reply so the model is not asked', async () => {
     voiceFetch.mockResolvedValue(reply({ handled: true, text: 'Timer set.', preview_id: null }));
     expect(await runCommand('a', messages)).toBe('Timer set.');
-    expect(voiceFetch.mock.calls[0][0]).toBe('/v1/ultron/command');
+    expect(voiceFetch.mock.calls[0][0]).toBe('/v1/kim/command');
   });
 
   it('leaves ordinary talk to the model', async () => {
@@ -53,8 +53,8 @@ describe('alerts', () => {
     const show = vi.fn();
     await deliverAlerts(show);
     expect(show).toHaveBeenCalledWith('Reminder: Timer: 1 minute');
-    expect(voiceFetch.mock.calls[0][0]).toBe('/v1/ultron/events?client=app');
-    expect(voiceFetch.mock.calls[1][0]).toBe('/v1/ultron/events/received');
+    expect(voiceFetch.mock.calls[0][0]).toBe('/v1/kim/events?client=app');
+    expect(voiceFetch.mock.calls[1][0]).toBe('/v1/kim/events/received');
     expect(sent(1)).toEqual({ receipt: 'r1' });
   });
 });

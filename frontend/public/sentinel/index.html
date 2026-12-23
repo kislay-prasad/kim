@@ -21,7 +21,7 @@
 
 <script type="module">
 /*
- * Ultron · Sentinel Mode — a real-time 3D holographic voice avatar.
+ * KIM · Sentinel Mode — a real-time 3D holographic voice avatar.
  *
  * Layers (back to front): drifting dust and fog, ridged particle mountains with branching amber lightning rivers,
  * the bust (a featureless head scan: a black depth-only body hides what is behind it, ~90k contour particles sit on it),
@@ -31,7 +31,7 @@
  * shader: the head turns, tilts and nods on the neck, the chest breathes. There is no mouth: speech shows only as
  * core light, synapse firing and contour ripples.
  *
- * Shown full-window inside the Ultron window, which posts {state: 'idle'|'listening'|'thinking'|'speaking'}.
+ * Shown full-window inside the KIM window, which posts {state: 'idle'|'listening'|'thinking'|'speaking'}.
  * window.Sentinel.setState() / .getState() do the same from a console or a test.
  */
 import * as THREE from 'three';
@@ -1359,9 +1359,9 @@ function deformPoint(p) {
 }
 
 
-// ------------------------------------------------------------------------------------------------ the Ultron window
+// ------------------------------------------------------------------------------------------------ the KIM window
 const OK_PARENT = (o) => { try { const u = new URL(o); return ['localhost', '127.0.0.1'].includes(u.hostname) && u.port === location.port; } catch { return false; } };
-addEventListener('message', (e) => { if (OK_PARENT(e.origin) && e.data?.state) setState(e.data.state, 'ultron'); });
+addEventListener('message', (e) => { if (OK_PARENT(e.origin) && e.data?.state) setState(e.data.state, 'kim'); });
 
 // ------------------------------------------------------------------------------------------------ sizing & loop
 function fit() {

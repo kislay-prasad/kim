@@ -7,7 +7,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from ultron.speech.kokoro_tts import KokoroTTSBackend
+from kim.speech.kokoro_tts import KokoroTTSBackend
 
 
 @pytest.fixture

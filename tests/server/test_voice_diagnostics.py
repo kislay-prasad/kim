@@ -9,7 +9,7 @@ pytest.importorskip("fastapi")
 from fastapi import FastAPI  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from ultron.server import ultron_brain, voice_diagnostics  # noqa: E402
+from kim.server import kim_brain, voice_diagnostics  # noqa: E402
 
 
 @pytest.mark.parametrize(
@@ -32,8 +32,8 @@ def test_never_probe_external_service(monkeypatch, address):
 
 def test_transcript_uses_only_model_list(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "never disclose")
-    monkeypatch.setattr(ultron_brain, "LOCAL_URL", "http://127.0.0.1:11434")
-    monkeypatch.setattr(ultron_brain, "LOCAL_MODEL", "demo")
+    monkeypatch.setattr(kim_brain, "LOCAL_URL", "http://127.0.0.1:11434")
+    monkeypatch.setattr(kim_brain, "LOCAL_MODEL", "demo")
     probe = Mock(
         return_value=httpx.Response(
             200,
@@ -43,9 +43,9 @@ def test_transcript_uses_only_model_list(monkeypatch):
     )
     monkeypatch.setattr(httpx, "get", probe)
     monkeypatch.setattr(
-        ultron_brain, "_chat_stream", lambda *a: pytest.fail("unexpected cloud call")
+        kim_brain, "_chat_stream", lambda *a: pytest.fail("unexpected cloud call")
     )
-    text, pending = ultron_brain.reply(
+    text, pending = kim_brain.reply(
         "test",
         [{"role": "user", "content": "Hey Kim, run diagnostics."}],
         local_only=False,
@@ -61,7 +61,7 @@ def test_transcript_uses_only_model_list(monkeypatch):
 
 
 def test_failure_is_local_and_retry_recovers(monkeypatch):
-    monkeypatch.setattr(ultron_brain, "LOCAL_URL", "http://localhost:11434")
+    monkeypatch.setattr(kim_brain, "LOCAL_URL", "http://localhost:11434")
     probe = Mock(
         side_effect=[
             httpx.TimeoutException("private data"),
@@ -74,9 +74,9 @@ def test_failure_is_local_and_retry_recovers(monkeypatch):
     )
     monkeypatch.setattr(httpx, "get", probe)
     app = FastAPI()
-    app.include_router(ultron_brain.ultron_router)
+    app.include_router(kim_brain.kim_router)
     with TestClient(app, base_url="http://localhost") as client:
-        url = "/v1/ultron/diagnostics"
+        url = "/v1/kim/diagnostics"
         assert (
             client.get(url, headers={"Origin": "https://example.invalid"}).status_code
             == 403
@@ -101,23 +101,23 @@ def test_failure_is_local_and_retry_recovers(monkeypatch):
 def test_connection_status_uses_existing_windows_data_only(
     monkeypatch, tmp_path, state, command, expected
 ):
-    from ultron.server import assistant_tools, ultron_safety
+    from kim.server import assistant_tools, kim_safety
 
-    monkeypatch.setattr(ultron_safety, "DB_PATH", tmp_path / "status.db")
-    monkeypatch.setattr(ultron_brain, "_modules", lambda: (assistant_tools,))
+    monkeypatch.setattr(kim_safety, "DB_PATH", tmp_path / "status.db")
+    monkeypatch.setattr(kim_brain, "_modules", lambda: (assistant_tools,))
     monkeypatch.setattr(voice_diagnostics, "_connection", lambda: state)
 
     def fail(*args, **kwargs):
         pytest.fail("unexpected external request")
 
     for fn in ("_local", "_prefetch", "_chat_stream"):
-        monkeypatch.setattr(ultron_brain, fn, fail)
+        monkeypatch.setattr(kim_brain, fn, fail)
     monkeypatch.setattr(httpx, "get", fail)
-    answer, pending = ultron_brain.reply(
+    answer, pending = kim_brain.reply(
         "status", [{"role": "user", "content": command}], local_only=False
     )
     assert not pending and expected in answer
-    assert expected not in str(ultron_safety.recent_actions())
+    assert expected not in str(kim_safety.recent_actions())
 
 
 def test_status_does_not_guess_when_windows_fails(monkeypatch):
@@ -154,10 +154,10 @@ def test_dns_voice_uses_only_local_evidence(
 ):
     import socket
 
-    from ultron.server import assistant_tools, ultron_safety
+    from kim.server import assistant_tools, kim_safety
 
-    monkeypatch.setattr(ultron_safety, "DB_PATH", tmp_path / "dns.db")
-    monkeypatch.setattr(ultron_brain, "_modules", lambda: (assistant_tools,))
+    monkeypatch.setattr(kim_safety, "DB_PATH", tmp_path / "dns.db")
+    monkeypatch.setattr(kim_brain, "_modules", lambda: (assistant_tools,))
     monkeypatch.setattr(voice_diagnostics, "_connection", lambda: (level, True, 3))
     history = Mock(return_value=timeout)
     monkeypatch.setattr(voice_diagnostics, "_recent_dns_timeout", history)
@@ -168,17 +168,17 @@ def test_dns_voice_uses_only_local_evidence(
     monkeypatch.setattr(socket, "getaddrinfo", fail)
     monkeypatch.setattr(socket.socket, "connect", fail)
     for fn in ("_local", "_prefetch", "_chat_stream"):
-        monkeypatch.setattr(ultron_brain, fn, fail)
-    answer, draft = ultron_brain.reply(
+        monkeypatch.setattr(kim_brain, fn, fail)
+    answer, draft = kim_brain.reply(
         "dns", [{"role": "user", "content": command}], local_only=False
     )
     assert expected in answer and not draft
-    assert expected not in str(ultron_safety.recent_actions())
+    assert expected not in str(kim_safety.recent_actions())
     assert history.call_count == int(level in (1, 3))
 
 
 def test_dns_history_requires_direct_request_and_allowed_mode(monkeypatch):
-    from ultron.server import assistant_tools, voice_modes
+    from kim.server import assistant_tools, voice_modes
 
     history = Mock()
     monkeypatch.setattr(voice_diagnostics, "_recent_dns_timeout", history)
@@ -188,7 +188,7 @@ def test_dns_history_requires_direct_request_and_allowed_mode(monkeypatch):
     voice_modes.command("dns-restricted", "companion mode")
     try:
         assert (
-            ultron_brain._personal_command("dns-restricted", "check DNS")
+            kim_brain._personal_command("dns-restricted", "check DNS")
             == voice_modes.DENIED
         )
     finally:
@@ -254,8 +254,8 @@ def test_unsupported_dns_lookup_never_reaches_chat_or_history(monkeypatch):
     monkeypatch.setattr(voice_diagnostics, "_connection", fail)
     monkeypatch.setattr(voice_diagnostics, "_recent_dns_timeout", fail)
     for fn in ("_local", "_prefetch", "_chat_stream"):
-        monkeypatch.setattr(ultron_brain, fn, fail)
-    answer, draft = ultron_brain.reply(
+        monkeypatch.setattr(kim_brain, fn, fail)
+    answer, draft = kim_brain.reply(
         "dns-target",
         [{"role": "user", "content": "Check DNS for private.example"}],
         local_only=False,
@@ -273,13 +273,13 @@ def test_voice_model_diagnostics_rechecks_without_loading_or_disclosing(
         pytest.fail("unexpected model, network, or device access")
 
     for fn in ("_local", "_prefetch", "_chat_stream"):
-        monkeypatch.setattr(ultron_brain, fn, fail)
+        monkeypatch.setattr(kim_brain, fn, fail)
     monkeypatch.setattr(httpx, "get", fail)
     monkeypatch.setitem(
         sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=fail)
     )
     monkeypatch.setitem(sys.modules, "sounddevice", SimpleNamespace(InputStream=fail))
-    monkeypatch.setenv("ULTRON_DESKTOP_STT", str(tmp_path / "private"))
+    monkeypatch.setenv("KIM_DESKTOP_STT", str(tmp_path / "private"))
     for name in ("tiny.en", "private", "base"):
         folder = tmp_path / name
         folder.mkdir()
@@ -291,7 +291,7 @@ def test_voice_model_diagnostics_rechecks_without_loading_or_disclosing(
     )
 
     def ask(command):
-        answer, pending = ultron_brain.reply(
+        answer, pending = kim_brain.reply(
             "readiness", [{"role": "user", "content": command}], local_only=False
         )
         assert not pending and "private" not in answer and str(tmp_path) not in answer

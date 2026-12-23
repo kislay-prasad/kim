@@ -15,7 +15,7 @@ Physical acceptance is a separate measure. **0 verified, 43 unverified** means t
 
 The latest integration for this update is [`4c003a9`](https://github.com/kislay-prasad/kim/commit/4c003a92657e9ecfec673c4d8a05350404e01bf8), which contains #182 and #184 through #197. This update reconciled merge status, CI, the installer and the affected features. It did not repeat the line-by-line audit of all 43 areas, so the status counts are unchanged. The earlier line-by-line comparison used [the merge of #161](https://github.com/kislay-prasad/kim/commit/f0faf5df306682cb51a217e3a40921d271141ee0) on `kim/desktop-local-policy`. This is the integrated development branch. [Main at audit time](https://github.com/kislay-prasad/kim/commit/44fb4f31f37fa3a54d7cb042fb1ebc2a2e6d07f0) is a separate snapshot. The original register's SHA-256 is `fcda3eb611690369423ea2ba98b9a98c6840f79deee8c749503e09b8352d3070`.
 
-All 43 titles, tiers and acceptance targets match the supplied register. Each ID links to its evidence, gap, next engineering step and original acceptance target. The audit follows the KIM user path. Inherited OpenUltron utilities, test doubles and proposed changes alone cannot establish a working integration. PR references are selected history. Source links establish what was present at audit time.
+All 43 titles, tiers and acceptance targets match the supplied register. Each ID links to its evidence, gap, next engineering step and original acceptance target. The audit follows the KIM user path. Inherited KIM utilities, test doubles and proposed changes alone cannot establish a working integration. PR references are selected history. Source links establish what was present at audit time.
 
 | ID | Feature | Tier | Engineering | Windows 11 device |
 |---|---|---|---|---|
@@ -98,7 +98,7 @@ Not covered by the switches:
 | Research agents under `agents/hybrid` create their own provider clients | No default configuration selecting them was found. |
 | Separately configured LiteLLM, NIM or custom endpoints | Selecting one is a deliberate setup step. |
 | An OmniRoute engine remains | [`openai_compat_engines.py`](https://github.com/kislay-prasad/kim/blob/4c003a92657e9ecfec673c4d8a05350404e01bf8/src/ultron/engine/openai_compat_engines.py) defines it. No default configuration selecting it was found. |
-| Telegram voice replies try online Edge TTS first | [`telegram.py`](https://github.com/kislay-prasad/kim/blob/4c003a92657e9ecfec673c4d8a05350404e01bf8/src/ultron/channels/telegram.py) calls [`ultron_voice.py`](https://github.com/kislay-prasad/kim/blob/4c003a92657e9ecfec673c4d8a05350404e01bf8/src/ultron/ultron_voice.py) before local Kokoro. Edge TTS is still an unresolved owner decision. This needs the Telegram channel to be configured. |
+| Telegram voice replies try online Edge TTS first | [`telegram.py`](https://github.com/kislay-prasad/kim/blob/4c003a92657e9ecfec673c4d8a05350404e01bf8/src/ultron/channels/telegram.py) calls [`kim_voice.py`](https://github.com/kislay-prasad/kim/blob/4c003a92657e9ecfec673c4d8a05350404e01bf8/src/ultron/ultron_voice.py) before local Kokoro. Edge TTS is still an unresolved owner decision. This needs the Telegram channel to be configured. |
 | `render.yaml` describes a public OpenAI-backed server | The file enables automatic deployment. No evidence of an active deployment was found. |
 
 ## Changes since the first audit
@@ -112,7 +112,7 @@ Not covered by the switches:
 
 - **F03** · [Spoken help](https://github.com/kislay-prasad/kim/pull/141) covers eight topics. “Voice commands for search” gives two examples without running a search. Test with an approval pending and confirm that asking for help leaves the change unsaved.
 - **F19 and F31** · [Project updates](https://github.com/kislay-prasad/kim/pull/140) skip entries without a task or deadline. Say “Read project updates before project three” to continue below project 3. Changes to lower-numbered projects appear on the next request.
-- **F31** · [Morning notices](https://github.com/kislay-prasad/kim/pull/142) require a saved schedule or explicit `ULTRON_BRIEF_TIME` configuration. Only the generic notice is scheduled. Test a locked session, an idle desktop, a restart before pickup and a wake after noon. Confirm that no private content plays automatically.
+- **F31** · [Morning notices](https://github.com/kislay-prasad/kim/pull/142) require a saved schedule or explicit `KIM_BRIEF_TIME` configuration. Only the generic notice is scheduled. Test a locked session, an idle desktop, a restart before pickup and a wake after noon. Confirm that no private content plays automatically.
 
 ## Integrated changes since #142
 

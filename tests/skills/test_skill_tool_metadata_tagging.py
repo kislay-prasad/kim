@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from ultron.core.types import ToolResult
-from ultron.skills.executor import SkillExecutor
-from ultron.skills.tool_adapter import SkillTool
-from ultron.skills.types import SkillManifest, SkillStep
-from ultron.tools._stubs import BaseTool, ToolExecutor, ToolSpec
+from kim.core.types import ToolResult
+from kim.skills.executor import SkillExecutor
+from kim.skills.tool_adapter import SkillTool
+from kim.skills.types import SkillManifest, SkillStep
+from kim.tools._stubs import BaseTool, ToolExecutor, ToolSpec
 
 
 class _EchoTool(BaseTool):
@@ -54,7 +54,7 @@ class TestSkillToolMetadataTagging:
             name="apple-notes",
             description="Apple Notes",
             markdown_content="Use memo",
-            metadata={"openjarvis": {"source": "hermes"}},
+            metadata={"kim": {"source": "hermes"}},
         )
         tool = self._make_tool(manifest)
         result = tool.execute(task="create a note")

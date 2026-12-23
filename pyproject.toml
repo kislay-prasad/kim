@@ -3,9 +3,9 @@ requires = ["hatchling", "hatch-vcs"]
 build-backend = "hatchling.build"
 
 [project]
-name = "OpenJarvis"
+name = "kim"
 dynamic = ["version"]
-description = "Ultron — personal AI assistant backend with composable intelligence primitives"
+description = "KIM — personal AI assistant backend with composable intelligence primitives"
 readme = "README.md"
 # Upper bound: numpy 2.2.x (pinned transitively via datasets/pandas) ships no
 # cp314 Windows wheel, so under Python 3.14 uv would compile numpy from source
@@ -189,13 +189,13 @@ channel-gmail = [
 ]
 browser = [
     "playwright>=1.40",
-    # Windows UI Automation: lets Ultron find and really click buttons in any
+    # Windows UI Automation: lets KIM find and really click buttons in any
     # desktop app (and the browser's own prompts), not just inside web pages.
     "uiautomation>=2.0.20; sys_platform == 'win32'",
 ]
-# Background Ultron desktop app: tray icon, offline "hey Ultron" wake word,
+# Background KIM desktop app: tray icon, offline "hey KIM" wake word,
 # screenshots for local screen reading, calendar feed, natural voice.
-ultron-desktop = [
+kim-desktop = [
     "winrt-Windows.Media.Ocr>=4!10.0.28000.3231; sys_platform == 'win32'",
     "winrt-Windows.Graphics.Imaging>=4!10.0.28000.3231; sys_platform == 'win32'",
     "winrt-Windows.Storage.Streams>=4!10.0.28000.3231; sys_platform == 'win32'",
@@ -232,7 +232,7 @@ eval-sheets = ["gspread>=6.0", "google-auth>=2.0"]
 mining-pearl-cpu = [
     # Pearl Python packages (py-pearl-mining, miner-base, pearl-gateway) are
     # not on PyPI yet. They are installed at first `mine init` via the
-    # build-from-pin path in src/ultron/mining/_install.py:build_from_pin().
+    # build-from-pin path in src/kim/mining/_install.py:build_from_pin().
     # When Pearl publishes wheels, replace the line below with version pins.
     #
     # The extra remains as a feature-flag namespace so users can run
@@ -250,9 +250,8 @@ docs = [
 
 
 [project.scripts]
-kim = "ultron.cli:main"
-ultron = "ultron.cli:main"
-openjarvis-eval = "ultron.evals.cli:main"
+kim = "kim.cli:main"
+kim-eval = "kim.evals.cli:main"
 
 # Version is derived from git tags by hatch-vcs (see #526). For source/editable
 # checkouts this yields the true `git describe` version (e.g. 1.0.3.dev109+g<sha>)
@@ -274,12 +273,12 @@ git_describe_command = [
 ]
 # Builds without a git checkout (e.g. the `COPY src/ src/` Docker stages, which
 # never include .git) can't run `git describe`. Without a fallback that would
-# hard-fail the build. Mirror the runtime sentinel in src/ultron/__init__.py.
+# hard-fail the build. Mirror the runtime sentinel in src/kim/__init__.py.
 # Such builds can inject the real version via SETUPTOOLS_SCM_PRETEND_VERSION.
 fallback_version = "0.0.0+unknown"
 
 [tool.uv.sources]
-openjarvis-rust = { path = "rust/crates/ultron-python" }
+kim-rust = { path = "rust/crates/kim-python" }
 
 [tool.hatch.build.targets.sdist]
 # Tauri release bundles carry these executables; Python source distributions
@@ -290,24 +289,24 @@ exclude = [
 ]
 # The publishing workflow builds this UI before packaging. Keep its generated
 # files even though the directory is intentionally ignored by Git.
-artifacts = ["/src/ultron/server/static/**"]
+artifacts = ["/src/kim/server/static/**"]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/ultron"]
-artifacts = ["/src/ultron/server/static/**"]
+packages = ["src/kim"]
+artifacts = ["/src/kim/server/static/**"]
 exclude = [
-    "/src/ultron/agents/claude_code_runner",
+    "/src/kim/agents/claude_code_runner",
 ]
 
 [tool.hatch.build.targets.wheel.force-include]
-"src/ultron/agents/claude_code_runner/index.mjs" = "_node_modules/claude_code_runner/index.mjs"
-"src/ultron/agents/claude_code_runner/package.json" = "_node_modules/claude_code_runner/package.json"
-"src/ultron/channels/whatsapp_baileys_bridge" = "_node_modules/whatsapp_baileys_bridge"
+"src/kim/agents/claude_code_runner/index.mjs" = "_node_modules/claude_code_runner/index.mjs"
+"src/kim/agents/claude_code_runner/package.json" = "_node_modules/claude_code_runner/package.json"
+"src/kim/channels/whatsapp_baileys_bridge" = "_node_modules/whatsapp_baileys_bridge"
 "scripts/install" = "_install_scripts"
 "deploy/windows" = "_deploy/windows"
-# Starter presets for `ultron init --preset` live outside the package in the
+# Starter presets for `kim init --preset` live outside the package in the
 # source tree; bundle a copy so installed wheels can find them.
-"configs/ultron/examples" = "ultron/presets"
+"configs/kim/examples" = "kim/presets"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -334,36 +333,36 @@ src = ["src", "tests"]
 select = ["E", "F", "I", "W"]
 
 [tool.ruff.lint.per-file-ignores]
-"src/ultron/evals/datasets/*.py" = ["E501"]
-"src/ultron/evals/scorers/*.py" = ["E501"]
+"src/kim/evals/datasets/*.py" = ["E501"]
+"src/kim/evals/scorers/*.py" = ["E501"]
 # hybrid/ is research code with long prompt strings and paradigm-specific
 # config dicts — same relaxation as evals research code above. The ``**`` glob
 # also covers subpackages (e.g. hybrid/skillorchestra/), which the prior
 # ``hybrid/*.py`` glob missed.
-"src/ultron/agents/hybrid/**/*.py" = ["E501"]
+"src/kim/agents/hybrid/**/*.py" = ["E501"]
 # research_loop.py carries long prompt strings too (documented in CLAUDE.md);
 # the ignore was missing here.
-"src/ultron/agents/research_loop.py" = ["E501"]
-# Ultron's assistant modules (voice orb, brain, PC/browser tools) carry long
+"src/kim/agents/research_loop.py" = ["E501"]
+# KIM's assistant modules (voice orb, brain, PC/browser tools) carry long
 # prompt strings, regexes and colour tables.
-"src/ultron/ultron_desktop.py" = ["E501"]
-"src/ultron/ultron_voice.py" = ["E501"]
-"src/ultron/server/{ultron_brain,assistant_tools,bugbounty,pc_control,browser_control,desktop_control,ultron_safety,app_tracker}.py" = ["E501"]
-"src/ultron/agents/ultron.py" = ["E501"]
-"src/ultron/channels/telegram.py" = ["E501"]
-"src/ultron/engine/openai_compat_engines.py" = ["E501"]
+"src/kim/kim_desktop.py" = ["E501"]
+"src/kim/kim_voice.py" = ["E501"]
+"src/kim/server/{kim_brain,assistant_tools,bugbounty,pc_control,browser_control,desktop_control,kim_safety,app_tracker}.py" = ["E501"]
+"src/kim/agents/kim.py" = ["E501"]
+"src/kim/channels/telegram.py" = ["E501"]
+"src/kim/engine/openai_compat_engines.py" = ["E501"]
 "tests/analytics/test_{opt_in,preferences}.py" = ["E501"]
 
 [dependency-groups]
 dev = [
     "maturin>=1.12.6",
 ]
-# openjarvis_rust is the native PyO3 extension, built from the local Rust
+# kim_rust is the native PyO3 extension, built from the local Rust
 # workspace. It lives in a uv dependency group (PEP 735) — not the published
 # `desktop` extra — so `uv sync --group desktop-native` builds it from source
-# for the desktop app, while `pip install openjarvis[desktop]` from PyPI does
-# NOT try to resolve openjarvis-rust from PyPI, where it isn't published
+# for the desktop app, while `pip install kim[desktop]` from PyPI does
+# NOT try to resolve kim-rust from PyPI, where it isn't published
 # (dependency groups are excluded from wheel metadata). See #584 / #615.
 desktop-native = [
-    "openjarvis-rust",
+    "kim-rust",
 ]

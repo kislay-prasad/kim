@@ -7,13 +7,13 @@ A multi-hop research agent that searches across your indexed documents, cross-re
 ### 1. Install and initialize
 
 ```bash
-git clone https://github.com/codeWithNitish01/OpenUltron.git
-cd OpenUltron
+git clone https://github.com/kislay-prasad/kim.git
+cd KIM
 uv sync --extra dev
-ultron init --preset deep-research --force
+kim init --preset deep-research --force
 ```
 
-This writes a pre-configured `~/.openjarvis/config.toml` for the deep research agent.
+This writes a pre-configured `~/.kim/config.toml` for the deep research agent.
 
 ### 2. Index your documents
 
@@ -22,16 +22,16 @@ This writes a pre-configured `~/.openjarvis/config.toml` for the deep research a
 ollama pull qwen3.5:9b
 
 # Index a directory of files
-ultron memory index ./docs/
-ultron memory index ~/Documents/papers/
+kim memory index ./docs/
+kim memory index ~/Documents/papers/
 ```
 
-Ultron chunks the content and stores it in a local SQLite/FTS5 database. Supported formats include `.txt`, `.md`, `.pdf`, `.py`, `.json`, `.csv`, and more.
+KIM chunks the content and stores it in a local SQLite/FTS5 database. Supported formats include `.txt`, `.md`, `.pdf`, `.py`, `.json`, `.csv`, and more.
 
 ### 3. Ask a research question
 
 ```bash
-ultron ask "Summarize all documents about transformer architectures"
+kim ask "Summarize all documents about transformer architectures"
 ```
 
 The deep research agent will:
@@ -44,26 +44,26 @@ The deep research agent will:
 
 ```bash
 # Ask a question (uses deep_research agent by default with this config)
-ultron ask "What meetings did I have with Alice last month?"
+kim ask "What meetings did I have with Alice last month?"
 
 # Explicitly specify the agent
-ultron ask --agent deep_research "Compare the approaches described in paper-a.pdf and paper-b.pdf"
+kim ask --agent deep_research "Compare the approaches described in paper-a.pdf and paper-b.pdf"
 
 # Index more documents
-ultron memory index ~/Downloads/reports/
-ultron memory index ./notes.md
+kim memory index ~/Downloads/reports/
+kim memory index ./notes.md
 
 # Search memory directly
-ultron memory search "project timeline"
-ultron memory search -k 20 "budget estimates"
+kim memory search "project timeline"
+kim memory search -k 20 "budget estimates"
 
 # Check what's indexed
-ultron memory stats
+kim memory stats
 ```
 
 ## Configuration Reference
 
-The preset writes this to `~/.openjarvis/config.toml`:
+The preset writes this to `~/.kim/config.toml`:
 
 ```toml
 [engine]
@@ -98,19 +98,19 @@ default_backend = "sqlite"
 
 ```bash
 # Summarize across multiple documents
-ultron ask "Summarize all emails about the Q3 budget review"
+kim ask "Summarize all emails about the Q3 budget review"
 
 # Cross-reference sources
-ultron ask "What do papers A and B agree on regarding attention mechanisms?"
+kim ask "What do papers A and B agree on regarding attention mechanisms?"
 
 # Find specific information
-ultron ask "What meetings did I have with Alice last month?"
+kim ask "What meetings did I have with Alice last month?"
 
 # Extract structured data
-ultron ask "List all action items from the meeting notes in ~/Documents/meetings/"
+kim ask "List all action items from the meeting notes in ~/Documents/meetings/"
 
 # Research with web fallback
-ultron ask "Compare our internal benchmarks with the latest published results"
+kim ask "Compare our internal benchmarks with the latest published results"
 ```
 
 ## Indexing Different Data Sources
@@ -119,13 +119,13 @@ ultron ask "Compare our internal benchmarks with the latest published results"
 
 ```bash
 # Recursively index a directory
-ultron memory index ~/Documents/
+kim memory index ~/Documents/
 
 # Single file
-ultron memory index ./report.pdf
+kim memory index ./report.pdf
 
 # Custom chunk size for long documents
-ultron memory index ./paper.pdf --chunk-size 1024 --chunk-overlap 128
+kim memory index ./paper.pdf --chunk-size 1024 --chunk-overlap 128
 ```
 
 ### PDFs
@@ -133,7 +133,7 @@ ultron memory index ./paper.pdf --chunk-size 1024 --chunk-overlap 128
 PDFs are automatically extracted and chunked. For best results with scanned PDFs, ensure they have been OCR-processed.
 
 ```bash
-ultron memory index ~/Papers/*.pdf
+kim memory index ~/Papers/*.pdf
 ```
 
 ### Web pages
@@ -141,25 +141,25 @@ ultron memory index ~/Papers/*.pdf
 Use the `web_search` tool (enabled by default in this config) to pull in online sources at query time. For persistent indexing of web content, download pages first:
 
 ```bash
-curl -s https://example.com/article | ultron memory index --stdin --source "example.com"
+curl -s https://example.com/article | kim memory index --stdin --source "example.com"
 ```
 
 ### Code repositories
 
 ```bash
-ultron memory index ./src/ --chunk-size 256
+kim memory index ./src/ --chunk-size 256
 ```
 
 Smaller chunk sizes work better for code, where each function or class is a natural unit.
 
 ## Troubleshooting
 
-**"No results found"** -- Make sure you have indexed documents first with `ultron memory index`. Check indexed content with `ultron memory stats`.
+**"No results found"** -- Make sure you have indexed documents first with `kim memory index`. Check indexed content with `kim memory stats`.
 
 **Answers are too vague** -- Try increasing `max_turns` in the config (e.g., `12` or `15`) to give the agent more reasoning steps. You can also try a larger model like `qwen3.5:35b`.
 
 **Slow responses** -- The agent makes multiple search passes. Each turn involves a model call. Reduce `max_turns` or use a smaller model (`qwen3.5:4b`) for faster but less thorough results.
 
-**Web search not working** -- The `web_search` tool needs no API key by default; it uses the You.com keyless free tier, which is rate limited per IP. Set `YOUDOTCOM_API_KEY` (free key at [you.com/platform](https://you.com/platform?utm_source=ultron&utm_medium=oss_integration&utm_campaign=2026-09-oss-integrations&utm_content=docs)) for higher limits, or install Tavily with `uv sync --extra tools-search` and set `TAVILY_API_KEY`. Set `SERPLY_API_KEY` ([serply.io](https://serply.io)) to search through Google itself, which is the only engine here that honours Google operators such as `site:` and `after:` in a research query. Set `FIRECRAWL_API_KEY` ([firecrawl.dev](https://www.firecrawl.dev/app/api-keys?utm_source=openjarvis&utm_medium=integration)) to have URL lookups, including PDFs, return markdown. A `WARNING` naming the failed engine is logged whenever search drops to the DuckDuckGo fallback.
+**Web search not working** -- The `web_search` tool needs no API key by default; it uses the You.com keyless free tier, which is rate limited per IP. Set `YOUDOTCOM_API_KEY` (free key at [you.com/platform](https://you.com/platform?utm_source=kim&utm_medium=oss_integration&utm_campaign=2026-09-oss-integrations&utm_content=docs)) for higher limits, or install Tavily with `uv sync --extra tools-search` and set `TAVILY_API_KEY`. Set `SERPLY_API_KEY` ([serply.io](https://serply.io)) to search through Google itself, which is the only engine here that honours Google operators such as `site:` and `after:` in a research query. Set `FIRECRAWL_API_KEY` ([firecrawl.dev](https://www.firecrawl.dev/app/api-keys?utm_source=kim&utm_medium=integration)) to have URL lookups, including PDFs, return markdown. A `WARNING` naming the failed engine is logged whenever search drops to the DuckDuckGo fallback.
 
 **Wrong chunks retrieved** -- Try re-indexing with different chunk sizes. For technical documents, smaller chunks (`256`) often retrieve more precisely. For narrative text, larger chunks (`1024`) preserve more context.

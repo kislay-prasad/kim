@@ -1,0 +1,32 @@
+[package]
+name = "kim-python"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "kim_rust"
+crate-type = ["cdylib"]
+
+[dependencies]
+kim-core = { path = "../kim-core" }
+kim-engine = { path = "../kim-engine" }
+kim-security = { path = "../kim-security" }
+kim-tools = { path = "../kim-tools" }
+kim-agents = { path = "../kim-agents" }
+kim-traces = { path = "../kim-traces" }
+kim-telemetry = { path = "../kim-telemetry" }
+kim-learning = { path = "../kim-learning" }
+kim-mcp = { path = "../kim-mcp" }
+kim-sessions = { path = "../kim-sessions" }
+kim-workflow = { path = "../kim-workflow" }
+kim-skills = { path = "../kim-skills" }
+kim-recipes = { path = "../kim-recipes" }
+kim-templates = { path = "../kim-templates" }
+kim-a2a = { path = "../kim-a2a" }
+kim-scheduler = { path = "../kim-scheduler" }
+pyo3 = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+once_cell = { workspace = true }
+parking_lot = { workspace = true }

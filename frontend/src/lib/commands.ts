@@ -20,7 +20,7 @@ export async function runCommand(
   const preview = previews.get(chatId) ?? null;
   previews.delete(chatId);
   try {
-    const response = await post('/v1/ultron/command', {
+    const response = await post('/v1/kim/command', {
       conversation_id: `chat-${chatId}`,
       messages,
       preview_id: preview,
@@ -38,11 +38,11 @@ export async function runCommand(
 /** Show due timers and reminders on whichever screen is open. */
 export async function deliverAlerts(show: (text: string) => void): Promise<void> {
   try {
-    const response = await voiceFetch('/v1/ultron/events?client=app', { headers: authHeaders() });
+    const response = await voiceFetch('/v1/kim/events?client=app', { headers: authHeaders() });
     if (!response.ok) return;
     for (const event of (await response.json()).events ?? []) {
       show(event.text);
-      if (event.receipt) await post('/v1/ultron/events/received', { receipt: event.receipt });
+      if (event.receipt) await post('/v1/kim/events/received', { receipt: event.receipt });
     }
   } catch {
     // The local service is not up yet. The notice stays queued.

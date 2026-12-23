@@ -16,12 +16,12 @@ def main() -> None:
     if any(not Path(item).resolve().is_relative_to(root) for item in sys.path):
         raise SystemExit("Unexpected external Python import path")
 
-    import openjarvis_rust
+    import kim_rust
 
-    from ultron.security import signing
-    from ultron.server import ultron_brain
+    from kim.security import signing
+    from kim.server import kim_brain
 
-    for module in (openjarvis_rust, ultron_brain, signing):
+    for module in (kim_rust, kim_brain, signing):
         if not Path(module.__file__).resolve().is_relative_to(root):
             raise SystemExit(f"{module.__name__} is outside the bundle")
     pair = signing.generate_keypair()
@@ -29,7 +29,7 @@ def main() -> None:
         b"fixture", signing.sign(b"fixture", pair.private_key), pair.public_key
     ):
         raise SystemExit("Ed25519 self-check failed")
-    text, pending = ultron_brain.reply(
+    text, pending = kim_brain.reply(
         "runtime-probe",
         [{"role": "user", "content": "What mode am I in?"}],
         local_only=True,

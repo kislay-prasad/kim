@@ -1,6 +1,6 @@
 # Telemetry & Traces
 
-Ultron has two complementary observability systems: **telemetry** for per-inference metrics and **traces** for full interaction-level recording. Together, they provide comprehensive insight into system behavior and power the learning system's routing policy updates.
+KIM has two complementary observability systems: **telemetry** for per-inference metrics and **traces** for full interaction-level recording. Together, they provide comprehensive insight into system behavior and power the learning system's routing policy updates.
 
 ---
 
@@ -33,11 +33,11 @@ Each inference call produces a `TelemetryRecord` with the following fields:
 The `TelemetryStore` is an append-only SQLite database that persists telemetry records. It integrates with the event bus to capture records automatically.
 
 ```python
-from ultron.telemetry.store import TelemetryStore
-from ultron.core.events import EventBus
+from kim.telemetry.store import TelemetryStore
+from kim.core.events import EventBus
 
 bus = EventBus()
-store = TelemetryStore(db_path="~/.openjarvis/telemetry.db")
+store = TelemetryStore(db_path="~/.kim/telemetry.db")
 store.subscribe_to_bus(bus)
 
 # Records are now captured automatically when TELEMETRY_RECORD events fire.
@@ -65,9 +65,9 @@ All CLI commands and SDK methods use this wrapper, so telemetry is recorded tran
 The `TelemetryAggregator` provides read-only query and aggregation methods over stored telemetry data.
 
 ```python
-from ultron.telemetry.aggregator import TelemetryAggregator
+from kim.telemetry.aggregator import TelemetryAggregator
 
-agg = TelemetryAggregator(db_path="~/.openjarvis/telemetry.db")
+agg = TelemetryAggregator(db_path="~/.kim/telemetry.db")
 
 # Overall summary
 summary = agg.summary()
@@ -154,18 +154,18 @@ All query methods accept optional `since` and `until` parameters (Unix timestamp
 
 ```bash
 # Show aggregated statistics
-ultron telemetry stats
-ultron telemetry stats -n 5          # Top 5 models only
+kim telemetry stats
+kim telemetry stats -n 5          # Top 5 models only
 
 # Export records
-ultron telemetry export              # JSON to stdout
-ultron telemetry export -f csv       # CSV to stdout
-ultron telemetry export -o data.json # JSON to file
-ultron telemetry export -f csv -o metrics.csv
+kim telemetry export              # JSON to stdout
+kim telemetry export -f csv       # CSV to stdout
+kim telemetry export -o data.json # JSON to file
+kim telemetry export -f csv -o metrics.csv
 
 # Clear all records
-ultron telemetry clear               # With confirmation prompt
-ultron telemetry clear --yes         # Without confirmation
+kim telemetry clear               # With confirmation prompt
+kim telemetry clear --yes         # Without confirmation
 ```
 
 ---
@@ -233,10 +233,10 @@ Each step in a trace records a single action the agent took.
 The `TraceCollector` wraps any `BaseAgent` to automatically record a `Trace` for every `run()` call. It subscribes to event bus events during execution and converts them into `TraceStep` objects.
 
 ```python
-from ultron.agents.orchestrator import OrchestratorAgent
-from ultron.traces.collector import TraceCollector
-from ultron.traces.store import TraceStore
-from ultron.core.events import EventBus
+from kim.agents.orchestrator import OrchestratorAgent
+from kim.traces.collector import TraceCollector
+from kim.traces.store import TraceStore
+from kim.core.events import EventBus
 
 bus = EventBus()
 store = TraceStore(db_path="./traces.db")
@@ -265,7 +265,7 @@ print(result.content)
 The `TraceStore` is an SQLite-backed database for persisting complete traces with their steps.
 
 ```python
-from ultron.traces.store import TraceStore
+from kim.traces.store import TraceStore
 
 store = TraceStore(db_path="./traces.db")
 
@@ -309,7 +309,7 @@ store.close()
 The `TraceAnalyzer` provides read-only aggregated statistics over stored traces. These statistics are used by the learning system to update routing policies.
 
 ```python
-from ultron.traces.analyzer import TraceAnalyzer
+from kim.traces.analyzer import TraceAnalyzer
 
 analyzer = TraceAnalyzer(store=trace_store)
 

@@ -9,7 +9,7 @@ pytest.importorskip("fastapi")
 from fastapi import FastAPI  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from ultron.server.routes import router  # noqa: E402
+from kim.server.routes import router  # noqa: E402
 
 
 def test_health_says_it_is_kim():

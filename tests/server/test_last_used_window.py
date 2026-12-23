@@ -4,7 +4,7 @@ import sys
 
 import pytest
 
-from ultron.server.voice_actions import pick_window
+from kim.server.voice_actions import pick_window
 
 
 def window(title, minimised=False, overlay=False, hidden=False):
@@ -35,7 +35,7 @@ def test_kim_in_front_means_the_app_just_behind_it():
         window("Old document - Word", minimised=True),
         window("Program Manager"),
         window(""),
-        window("Ultron - Microsoft Edge"),
+        window("KIM - Microsoft Edge"),
     ],
 )
 def test_windows_nobody_is_using_are_passed_over(skipped):
@@ -54,7 +54,7 @@ def test_a_document_about_kim_is_still_your_document():
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Win32 window list")
 def test_windows_lists_real_windows():
-    from ultron.server import desktop_control
+    from kim.server import desktop_control
 
     for found in desktop_control.top_windows():
         assert set(found) == {"title", "minimised", "overlay", "hidden"}

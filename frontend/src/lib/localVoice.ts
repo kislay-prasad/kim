@@ -16,10 +16,10 @@ export async function voiceFetch(path: string, init: RequestInit = {}) {
     const [base, token] = await invoke<[string, string]>('desktop_voice_session');
     const destination = new URL(url);
     if (destination.origin !== base || !/^[0-9a-f]{64}$/.test(token)
-        || !/^\/v1\/(ultron|speech)\//.test(destination.pathname)) {
+        || !/^\/v1\/(kim|speech)\//.test(destination.pathname)) {
       throw new Error('KIM voice requires this desktop’s local backend.');
     }
-    if (destination.pathname.startsWith('/v1/ultron/')) {
+    if (destination.pathname.startsWith('/v1/kim/')) {
       const headers = new Headers(init.headers);
       headers.set('X-KIM-Voice-Session', token);
       init = { ...init, headers };

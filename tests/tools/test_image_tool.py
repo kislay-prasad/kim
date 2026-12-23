@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from ultron.tools.image_tool import ImageGenerateTool
+from kim.tools.image_tool import ImageGenerateTool
 
 
 class TestImageGenerateTool:
@@ -155,4 +155,4 @@ class TestImageGenerateTool:
 @pytest.fixture(autouse=True)
 def _online_services_switched_on(monkeypatch):
     """These tests exercise the provider adapters, so the owner switch is on."""
-    monkeypatch.setattr("ultron.core.online_services.is_enabled", lambda _: True)
+    monkeypatch.setattr("kim.core.online_services.is_enabled", lambda _: True)

@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from ultron.security.http_open import check_http_url, urlopen_http
+from kim.security.http_open import check_http_url, urlopen_http
 
 _ENTITY_BOMB = (
     '<?xml version="1.0"?>\n'
@@ -111,7 +111,7 @@ class TestHttpOnlyOpen:
 
 class TestDefusedXml:
     def test_news_rss_rejects_entity_bomb(self):
-        from ultron.connectors.news_rss import _parse_rss_items
+        from kim.connectors.news_rss import _parse_rss_items
 
         with pytest.raises(ValueError):
             _parse_rss_items(
@@ -119,13 +119,13 @@ class TestDefusedXml:
             )
 
     def test_news_rss_rejects_external_entity(self):
-        from ultron.connectors.news_rss import _parse_rss_items
+        from kim.connectors.news_rss import _parse_rss_items
 
         with pytest.raises(ValueError):
             _parse_rss_items(_EXTERNAL_ENTITY + "<rss>&x;</rss>")
 
     def test_news_rss_still_parses_normal_feed(self):
-        from ultron.connectors.news_rss import _parse_rss_items
+        from kim.connectors.news_rss import _parse_rss_items
 
         items = _parse_rss_items(
             "<rss><channel><item><title>Hello</title>"
@@ -140,14 +140,14 @@ class TestDefusedXml:
         return path
 
     def test_docx_with_entities_is_unreadable_not_expanded(self, tmp_path):
-        from ultron.tools.storage.ingest import _read_docx
+        from kim.tools.storage.ingest import _read_docx
 
         path = self._docx(tmp_path, _ENTITY_BOMB + "<r>&b;</r>")
         with pytest.raises(OSError):
             _read_docx(path)
 
     def test_docx_normal_still_reads(self, tmp_path):
-        from ultron.tools.storage.ingest import _read_docx
+        from kim.tools.storage.ingest import _read_docx
 
         ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
         xml = (
@@ -158,7 +158,7 @@ class TestDefusedXml:
         assert "Hello docx" in _read_docx(self._docx(tmp_path, xml))
 
     def test_apple_health_export_rejects_entities(self, tmp_path):
-        from ultron.connectors.apple_health import AppleHealthConnector
+        from kim.connectors.apple_health import AppleHealthConnector
 
         export = tmp_path / "export.xml"
         export.write_text(_ENTITY_BOMB + "<HealthData>&b;</HealthData>")
@@ -182,7 +182,7 @@ class TestPreflightDetection:
         return Request({"type": "http", "method": method, "headers": raw})
 
     def test_preflight_detected(self):
-        from ultron.server.auth_middleware import AuthMiddleware
+        from kim.server.auth_middleware import AuthMiddleware
 
         req = self._req(
             "OPTIONS",
@@ -201,7 +201,7 @@ class TestPreflightDetection:
         ],
     )
     def test_not_preflight(self, method, headers):
-        from ultron.server.auth_middleware import AuthMiddleware
+        from kim.server.auth_middleware import AuthMiddleware
 
         assert AuthMiddleware._is_cors_preflight(self._req(method, headers)) is False
 
@@ -214,7 +214,7 @@ class TestPreflightDetection:
 class TestSlackTokenNotLogged:
     @pytest.mark.parametrize("token", ["xoxb-1234-SECRETVALUE", "abcd-SECRETVALUE", ""])
     def test_error_text_has_no_token(self, token):
-        from ultron.connectors.slack_connector import (
+        from kim.connectors.slack_connector import (
             SlackTokenError,
             _validate_user_token,
         )
@@ -235,15 +235,15 @@ class TestReplToolGated:
     )
 
     def test_spec_requires_confirmation(self):
-        from ultron.tools.repl import ReplTool
+        from kim.tools.repl import ReplTool
 
         assert ReplTool().spec.requires_confirmation is True
 
     def test_refused_without_a_person(self):
-        from ultron.core.types import ToolCall
-        from ultron.tools._stubs import ToolExecutor
-        from ultron.tools.confirmation_policy import SERVER_TOOL_CONFIRMATION
-        from ultron.tools.repl import ReplTool
+        from kim.core.types import ToolCall
+        from kim.tools._stubs import ToolExecutor
+        from kim.tools.confirmation_policy import SERVER_TOOL_CONFIRMATION
+        from kim.tools.repl import ReplTool
 
         ex = ToolExecutor([ReplTool()], **SERVER_TOOL_CONFIRMATION)
         import json
@@ -258,9 +258,9 @@ class TestReplToolGated:
     def test_runs_after_approval(self):
         import json
 
-        from ultron.core.types import ToolCall
-        from ultron.tools._stubs import ToolExecutor
-        from ultron.tools.repl import ReplTool
+        from kim.core.types import ToolCall
+        from kim.tools._stubs import ToolExecutor
+        from kim.tools.repl import ReplTool
 
         ex = ToolExecutor(
             [ReplTool()], interactive=True, confirm_callback=lambda _p: True

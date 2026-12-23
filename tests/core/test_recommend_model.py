@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ultron.core.config import GpuInfo, HardwareInfo, recommend_model
+from kim.core.config import GpuInfo, HardwareInfo, recommend_model
 
 
 class TestRecommendModelTiers:

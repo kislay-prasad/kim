@@ -30,7 +30,7 @@ describe('switch requests', () => {
   it('reads the current switches from the local backend', async () => {
     voiceFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ services }) });
     await expect(fetchOnlineServices()).resolves.toEqual(services);
-    expect(voiceFetch.mock.calls[0][0]).toBe('/v1/ultron/online-services');
+    expect(voiceFetch.mock.calls[0][0]).toBe('/v1/kim/online-services');
   });
 
   it('sends one service and reports a refusal', async () => {

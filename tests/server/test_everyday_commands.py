@@ -9,35 +9,35 @@ pytest.importorskip("fastapi")
 from fastapi import FastAPI  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from ultron.server import (  # noqa: E402
+from kim.server import (  # noqa: E402
     app_tracker,
     assistant_tools,
+    kim_brain,
+    kim_safety,
     pc_control,
     reminder_schedule,
-    ultron_brain,
-    ultron_safety,
     voice_quick,
 )
 
 
 @pytest.fixture
 def kim(tmp_path, monkeypatch):
-    monkeypatch.setattr(ultron_safety, "DB_PATH", tmp_path / "kim.db")
-    monkeypatch.setattr(ultron_brain, "_DRAFTS", {})
-    monkeypatch.setattr(ultron_brain, "_modules", lambda: (pc_control, assistant_tools))
+    monkeypatch.setattr(kim_safety, "DB_PATH", tmp_path / "kim.db")
+    monkeypatch.setattr(kim_brain, "_DRAFTS", {})
+    monkeypatch.setattr(kim_brain, "_modules", lambda: (pc_control, assistant_tools))
     browser = Mock()
     monkeypatch.setattr(pc_control.webbrowser, "open", browser)
-    monkeypatch.setattr(ultron_brain, "_local", lambda *a, **k: iter(["model chat"]))
+    monkeypatch.setattr(kim_brain, "_local", lambda *a, **k: iter(["model chat"]))
 
     def say(text, conv="kim"):
-        return ultron_brain.reply(conv, [{"role": "user", "content": text}])
+        return kim_brain.reply(conv, [{"role": "user", "content": text}])
 
     say.browser = browser
     return say
 
 
 def reminders():
-    with ultron_safety.db() as con:
+    with kim_safety.db() as con:
         return con.execute(
             "SELECT text,due FROM reminders WHERE done=0 ORDER BY due"
         ).fetchall()
@@ -123,12 +123,12 @@ def test_due_timer_is_delivered_even_when_you_are_not_typing(kim, monkeypatch):
 
 @pytest.fixture
 def api(kim, monkeypatch):
-    monkeypatch.setattr(ultron_brain, "_check", lambda *a, **k: None)
+    monkeypatch.setattr(kim_brain, "_check", lambda *a, **k: None)
     monkeypatch.setattr(app_tracker, "desktop_active", lambda: True)
     # Another test's listening voice screen would otherwise keep the events.
     monkeypatch.setattr(assistant_tools, "_HUD_LISTENING", {"at": 0.0})
     app = FastAPI()
-    app.include_router(ultron_brain.ultron_router)
+    app.include_router(kim_brain.kim_router)
     return TestClient(app)
 
 
@@ -138,7 +138,7 @@ def command(api, text, preview=None):
         "messages": [{"role": "user", "content": text}],
         "preview_id": preview,
     }
-    return api.post("/v1/ultron/command", json=body).json()
+    return api.post("/v1/kim/command", json=body).json()
 
 
 def test_typed_chat_runs_commands_and_leaves_talk_to_the_model(api):
@@ -164,5 +164,5 @@ def test_typed_yes_needs_the_matching_preview(api):
 def test_app_window_receives_due_timers(api):
     command(api, "set a timer for 1 minute")
     reminder_schedule.collect_due(datetime.now() + timedelta(seconds=61))
-    events = api.get("/v1/ultron/events?client=app").json()["events"]
+    events = api.get("/v1/kim/events?client=app").json()["events"]
     assert events and "Timer" in events[0]["text"]

@@ -9,7 +9,7 @@ pytest.importorskip("fastapi")
 from fastapi import FastAPI  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from ultron.server import speech_model  # noqa: E402
+from kim.server import speech_model  # noqa: E402
 
 
 @pytest.fixture

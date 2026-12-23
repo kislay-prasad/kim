@@ -3,7 +3,7 @@
 import pytest
 
 pytest.importorskip("fastapi")
-from ultron.server import voice_files  # noqa: E402
+from kim.server import voice_files  # noqa: E402
 
 from . import test_voice_files  # noqa: E402
 

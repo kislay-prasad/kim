@@ -6,13 +6,13 @@ import json
 
 import pytest
 
-from ultron.core.events import EventBus, EventType
-from ultron.core.types import ToolCall, ToolResult
-from ultron.security.audit import AuditLogger
-from ultron.security.capabilities import DEFAULT_TOOL_CAPABILITIES
-from ultron.security.types import ThreatLevel
-from ultron.tools._stubs import BaseTool, ToolExecutor, ToolSpec
-from ultron.tools.code_interpreter import CodeInterpreterTool
+from kim.core.events import EventBus, EventType
+from kim.core.types import ToolCall, ToolResult
+from kim.security.audit import AuditLogger
+from kim.security.capabilities import DEFAULT_TOOL_CAPABILITIES
+from kim.security.types import ThreatLevel
+from kim.tools._stubs import BaseTool, ToolExecutor, ToolSpec
+from kim.tools.code_interpreter import CodeInterpreterTool
 
 # ---------------------------------------------------------------------------
 # Helpers

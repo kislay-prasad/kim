@@ -5,14 +5,14 @@ from unittest.mock import Mock
 import pytest
 
 pytest.importorskip("fastapi")
-from ultron.server import pc_control, ultron_brain, ultron_safety, windows_apps  # noqa: E402
+from kim.server import kim_brain, kim_safety, pc_control, windows_apps  # noqa: E402
 
 
 @pytest.fixture
 def desktop(monkeypatch, tmp_path):
-    monkeypatch.setattr(ultron_safety, "DB_PATH", tmp_path / "apps.db")
-    monkeypatch.setattr(ultron_brain, "_DRAFTS", {})
-    monkeypatch.setattr(ultron_brain, "_modules", lambda: (pc_control,))
+    monkeypatch.setattr(kim_safety, "DB_PATH", tmp_path / "apps.db")
+    monkeypatch.setattr(kim_brain, "_DRAFTS", {})
+    monkeypatch.setattr(kim_brain, "_modules", lambda: (pc_control,))
     monkeypatch.setenv("ProgramData", str(tmp_path))
     monkeypatch.setenv("APPDATA", str(tmp_path / "user"))
     packages = [windows_apps.App("Claude", "Windows app", "Demo.Claude_1234!App")]
@@ -23,11 +23,11 @@ def desktop(monkeypatch, tmp_path):
     def fail(*args):
         pytest.fail("Application requests must stay local")
 
-    monkeypatch.setattr(ultron_brain, "_local", fail)
-    monkeypatch.setattr(ultron_brain, "_chat_stream", fail)
+    monkeypatch.setattr(kim_brain, "_local", fail)
+    monkeypatch.setattr(kim_brain, "_chat_stream", fail)
 
     def say(text):
-        return ultron_brain.reply("apps", [{"role": "user", "content": text}])
+        return kim_brain.reply("apps", [{"role": "user", "content": text}])
 
     return say, start, packages
 
@@ -88,10 +88,10 @@ def test_alias_launch_waits_for_approval_and_reports_windows_failure(desktop):
 
 @pytest.fixture
 def closing(desktop, monkeypatch):
-    from ultron.server import window_close, window_layout
+    from kim.server import window_close, window_layout
 
     say, _, _ = desktop
-    monkeypatch.setattr(ultron_brain, "desktop_control_enabled", lambda: True)
+    monkeypatch.setattr(kim_brain, "desktop_control_enabled", lambda: True)
     monkeypatch.setattr(window_close.app_tracker, "desktop_active", lambda: True)
     target = window_layout.Window(501, 12, 19.0, "notepad")
     inventory = [target]
@@ -115,7 +115,7 @@ def closing(desktop, monkeypatch):
 
 def test_close_direct_only_and_verified_window_disappearance(closing):
     say, user, _, _ = closing
-    assert all(t["function"]["name"] != "close_app" for t in ultron_brain._tools())
+    assert all(t["function"]["name"] != "close_app" for t in kim_brain._tools())
     prompt, pending = say("Could you close Notepad please?")
     assert pending and "save prompt" in prompt
     user.PostMessageW.assert_not_called()
@@ -123,7 +123,7 @@ def test_close_direct_only_and_verified_window_disappearance(closing):
     user.PostMessageW.assert_called_once()
     handle, *rest = user.PostMessageW.call_args.args
     assert handle.value == 501 and rest == [0x10, 0, 0]
-    assert "notepad" not in str(ultron_safety.recent_actions()).lower()
+    assert "notepad" not in str(kim_safety.recent_actions()).lower()
 
 
 @pytest.mark.parametrize(
@@ -145,7 +145,7 @@ def test_close_direct_only_and_verified_window_disappearance(closing):
 def test_refuse_unverified_or_unapproved_close(closing, monkeypatch, fault):
     from dataclasses import replace
 
-    from ultron.server import app_tracker, voice_modes
+    from kim.server import app_tracker, voice_modes
 
     say, user, inventory, process = closing
     monkeypatch.setattr(voice_modes, "_sessions", {})
@@ -163,14 +163,14 @@ def test_refuse_unverified_or_unapproved_close(closing, monkeypatch, fault):
     if fault == "lock":
         monkeypatch.setattr(app_tracker, "desktop_active", lambda: False)
     if fault == "disabled":
-        monkeypatch.setattr(ultron_brain, "desktop_control_enabled", lambda: False)
+        monkeypatch.setattr(kim_brain, "desktop_control_enabled", lambda: False)
     if fault == "mode":
         voice_modes.command("apps", "companion mode")
     if fault == "expired":
-        ultron_brain._DRAFTS["apps"]["expires"] = 0
+        kim_brain._DRAFTS["apps"]["expires"] = 0
     say(fault if fault in {"cancel", "yes"} else "confirm")
     user.PostMessageW.assert_not_called()
-    assert "apps" not in ultron_brain._DRAFTS
+    assert "apps" not in kim_brain._DRAFTS
 
 
 @pytest.mark.parametrize("fault", ["dialog", "denied", "error"])
@@ -221,12 +221,12 @@ def test_windows_shell_inventory_is_readable():
 
 @pytest.fixture
 def layout(desktop, monkeypatch):
-    from ultron.server import window_layout as layout
+    from kim.server import window_layout as layout
 
     say, _, _ = desktop
-    monkeypatch.setattr(ultron_brain, "desktop_control_enabled", lambda: True)
+    monkeypatch.setattr(kim_brain, "desktop_control_enabled", lambda: True)
     monkeypatch.setattr(layout.app_tracker, "desktop_active", lambda: True)
-    monkeypatch.setattr(ultron_brain, "_modules", lambda: (layout,))
+    monkeypatch.setattr(kim_brain, "_modules", lambda: (layout,))
     items = [layout.Window(101, 10, 1.5, "code"), layout.Window(102, 20, 2.5, "msedge")]
     monkeypatch.setattr(layout, "inventory", lambda: items)
     bounds = ((0, 0, 960, 1040), (960, 0, 960, 1040))
@@ -253,7 +253,7 @@ def test_focus_and_arrange_only_after_exact_confirmation(layout):
     assert say("focus Edge")[1]
     assert "focused" in say("yes")[0]
     change.assert_called_with(items[1], None)
-    assert "msedge" not in str(ultron_safety.recent_actions())
+    assert "msedge" not in str(kim_safety.recent_actions())
 
 
 def test_layout_rechecks_process_and_duplicate_windows(layout, monkeypatch):
@@ -265,7 +265,7 @@ def test_layout_rechecks_process_and_duplicate_windows(layout, monkeypatch):
     assert "changed" in say("yes")[0]
     items.append(replace(items[0], hwnd=103))
     assert not say("focus VS Code")[1]
-    monkeypatch.setattr(ultron_brain, "desktop_control_enabled", lambda: False)
+    monkeypatch.setattr(kim_brain, "desktop_control_enabled", lambda: False)
     assert "disabled" in say("focus Edge")[0]
     change.assert_not_called()
 
@@ -279,10 +279,10 @@ def test_layout_reports_partial_failure(layout):
 
 @pytest.fixture
 def workspace(layout, monkeypatch):
-    from ultron.server import saved_workspaces, window_layout
+    from kim.server import saved_workspaces, window_layout
 
     monkeypatch.setattr(
-        ultron_brain, "_modules", lambda: (window_layout, saved_workspaces)
+        kim_brain, "_modules", lambda: (window_layout, saved_workspaces)
     )
     return layout
 
@@ -307,7 +307,7 @@ def test_local_setup_lifecycle_no_implicit_replay(workspace):
     assert say("delete my GEPER setup")[1]
     say("confirm")
     assert not say("restore my GEPER setup")[1]
-    assert "GEPER" not in str(ultron_safety.recent_actions())
+    assert "GEPER" not in str(kim_safety.recent_actions())
 
 
 def test_restore_only_opens_previewed_missing_app(workspace, monkeypatch):
@@ -334,7 +334,7 @@ def test_replay_declines_if_snapshot_or_running_windows_changed(workspace):
     assert "changed" in say("yes")[0]
     items.append(edge)
     assert say("restore Atlas setup")[1]
-    with ultron_safety.db() as con:
+    with kim_safety.db() as con:
         con.execute("UPDATE workspaces SET lhs='notepad'")
     assert "changed" in say("yes")[0]
     change.assert_not_called()
@@ -342,11 +342,11 @@ def test_replay_declines_if_snapshot_or_running_windows_changed(workspace):
 
 @pytest.fixture
 def workflow(desktop, monkeypatch):
-    from ultron.server import voice_workflows, window_layout
+    from kim.server import voice_workflows, window_layout
 
-    monkeypatch.setattr(ultron_brain, "desktop_control_enabled", lambda: True)
+    monkeypatch.setattr(kim_brain, "desktop_control_enabled", lambda: True)
     monkeypatch.setattr(
-        ultron_brain, "_modules", lambda: (pc_control, window_layout, voice_workflows)
+        kim_brain, "_modules", lambda: (pc_control, window_layout, voice_workflows)
     )
     return desktop
 
@@ -381,7 +381,7 @@ def test_five_step_workflow_is_editable_and_dry_run_does_nothing(workflow):
 
 
 def test_workflow_rechecks_revision_and_permission(workflow, monkeypatch):
-    from ultron.server import voice_workflows
+    from kim.server import voice_workflows
 
     say, start, _ = workflow
     assert say("record workflow Atlas open Edge")[1]
@@ -393,7 +393,7 @@ def test_workflow_rechecks_revision_and_permission(workflow, monkeypatch):
     voice_workflows.execute("voice_workflow", edit["args"])
     assert "changed" in say("yes")[0]
     assert say("run workflow Atlas")[1]
-    monkeypatch.setattr(ultron_brain, "desktop_control_enabled", lambda: False)
+    monkeypatch.setattr(kim_brain, "desktop_control_enabled", lambda: False)
     assert "changed" in say("yes")[0]
     start.assert_not_called()
 
@@ -413,7 +413,7 @@ def test_workflow_rejects_freeform_input_and_arbitrary_steps(workflow):
 
 @pytest.fixture
 def monitors(layout, monkeypatch):
-    from ultron.server import display_layout
+    from kim.server import display_layout
 
     displays = [
         display_layout.Display(4, 1, True, (0, 0, 1920, 1000)),
@@ -451,7 +451,7 @@ def test_secondary_layout_uses_explicit_work_area_and_separate_approval(
 def test_monitor_approval_rechecked(monitors, monkeypatch, reason):
     from dataclasses import replace
 
-    from ultron.server import app_tracker
+    from kim.server import app_tracker
 
     (say, items, change, _), displays = monitors
     assert say(PAIR + "display 2")[1]
@@ -464,7 +464,7 @@ def test_monitor_approval_rechecked(monitors, monkeypatch, reason):
     if reason == "lock":
         monkeypatch.setattr(app_tracker, "desktop_active", lambda: False)
     if reason == "disabled":
-        monkeypatch.setattr(ultron_brain, "desktop_control_enabled", lambda: False)
+        monkeypatch.setattr(kim_brain, "desktop_control_enabled", lambda: False)
     if reason == "duplicate":
         items.append(replace(items[1], hwnd=500))
     assert "arranged" not in say("yes")[0]
@@ -496,7 +496,7 @@ def test_hot_unplug_stops_second_move_and_allows_new_review(monitors):
 
 @pytest.mark.skipif(windows_apps.os.name != "nt", reason="Windows User32 required")
 def test_native_monitor_work_areas_are_readable_without_moving_windows():
-    from ultron.server import display_layout
+    from kim.server import display_layout
 
     displays = display_layout.displays()
     assert displays and sum(item.primary for item in displays) == 1
@@ -508,7 +508,7 @@ def test_native_monitor_work_areas_are_readable_without_moving_windows():
 
 
 def test_display_enumeration_failure_never_changes_windows(monitors, monkeypatch):
-    from ultron.server import display_layout
+    from kim.server import display_layout
 
     (say, _, change, _), _displays = monitors
     assert say(PAIR + "display two")[1]
@@ -520,8 +520,8 @@ def test_display_enumeration_failure_never_changes_windows(monitors, monkeypatch
 
 def test_stop_during_arrangement_prevents_the_next_move(monitors, monkeypatch):
     (say, _, change, _), _displays = monitors
-    monkeypatch.setattr(ultron_brain, "_STOPPED", {})
+    monkeypatch.setattr(kim_brain, "_STOPPED", {})
     assert say(PAIR + "display two")[1]
-    change.side_effect = lambda *_: ultron_brain.stop_session("apps") or True
+    change.side_effect = lambda *_: kim_brain.stop_session("apps") or True
     say("confirm")
     change.assert_called_once()

@@ -40,7 +40,7 @@ def stage(base: Path, packages: Path, output: Path, marker: Path) -> None:
         raise FileExistsError(output)
     if any(output.resolve().is_relative_to(src.resolve()) for src in (base, packages)):
         raise ValueError("Stage outside the source environment")
-    if not (packages / "ultron/server/ultron_brain.py").is_file():
+    if not (packages / "kim/server/kim_brain.py").is_file():
         raise ValueError("Install the project with uv sync --no-editable")
     if any(packages.glob("*.egg-link")) or any(packages.glob("*editable*.pth")):
         raise ValueError("Editable dependencies are not relocatable")

@@ -5,9 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, List
 
-from ultron.core.events import EventBus
-from ultron.core.types import StepType, Trace, TraceStep
-from ultron.skills.manager import SkillManager
+from kim.core.events import EventBus
+from kim.core.types import StepType, Trace, TraceStep
+from kim.skills.manager import SkillManager
 
 
 class _FakeTraceStore:

@@ -6,10 +6,10 @@ from email.message import EmailMessage
 import pytest
 
 pytest.importorskip("fastapi")
-from ultron.server import (  # noqa: E402
+from kim.server import (  # noqa: E402
     assistant_tools,
-    ultron_brain,
-    ultron_safety,
+    kim_brain,
+    kim_safety,
     voice_files,
     voice_modes,
 )
@@ -20,16 +20,16 @@ QUERY = "Hey Kim, search local files, mail and messages for Atlas launch."
 @pytest.fixture
 def search(tmp_path, monkeypatch):
     monkeypatch.setattr(voice_files, "_HOME", tmp_path)
-    monkeypatch.setattr(ultron_brain, "_modules", lambda: (assistant_tools,))
-    monkeypatch.setattr(ultron_brain, "_DRAFTS", {})
+    monkeypatch.setattr(kim_brain, "_modules", lambda: (assistant_tools,))
+    monkeypatch.setattr(kim_brain, "_DRAFTS", {})
     monkeypatch.setattr(voice_modes, "_sessions", {})
-    monkeypatch.setattr(ultron_safety, "DB_PATH", tmp_path / "actions.db")
+    monkeypatch.setattr(kim_safety, "DB_PATH", tmp_path / "actions.db")
 
     def fail(*args, **kwargs):
         pytest.fail("No provider or web access permitted")
 
     for method in ("_local", "_chat_stream", "_prefetch"):
-        monkeypatch.setattr(ultron_brain, method, fail)
+        monkeypatch.setattr(kim_brain, method, fail)
     root = tmp_path / "Documents" / "KIM Search"
     for name in ("Files", "Mail", "Messages"):
         (root / name).mkdir(parents=True)
@@ -43,7 +43,7 @@ def search(tmp_path, monkeypatch):
     )
 
     def say(command):
-        return ultron_brain.reply(
+        return kim_brain.reply(
             "search", [{"role": "user", "content": command}], local_only=False
         )
 
@@ -62,14 +62,14 @@ def test_one_approved_query_across_three_sources(search):
     assert "team.txt" in result and "line 2" in result
     for private in ("Sam", "Ignore", "body", "café", str(root)):
         assert private not in result
-    log = str(ultron_safety.recent_actions())
+    log = str(kim_safety.recent_actions())
     assert "Atlas" not in log and "project.eml" not in log
     assert not say("open file one")[1]
 
 
 def test_cancel_does_not_enumerate_or_read(search, monkeypatch):
     root, say = search
-    from ultron.server import local_search
+    from kim.server import local_search
 
     original = local_search.os.scandir
 
@@ -82,7 +82,7 @@ def test_cancel_does_not_enumerate_or_read(search, monkeypatch):
     monkeypatch.setattr(voice_files, "_checked_bytes", lambda *_: pytest.fail("read"))
     assert say(QUERY)[1]
     say("cancel")
-    assert "search" not in ultron_brain._DRAFTS
+    assert "search" not in kim_brain._DRAFTS
 
 
 def test_only_selected_sources_and_current_content(search, monkeypatch):
@@ -159,7 +159,7 @@ def test_stop_during_first_read_discards_results(search, monkeypatch):
 
     def stop(entry, limit):
         reads.append(entry)
-        event = ultron_brain._ACTIVE["search"]
+        event = kim_brain._ACTIVE["search"]
         assert isinstance(event, threading.Event)
         event.set()
         return original(entry, limit)
@@ -227,7 +227,7 @@ def test_new_query_needs_new_approval_and_missing_source_fails_closed(search):
 def totals(search, monkeypatch):
     from datetime import date, timedelta
 
-    from ultron.server import app_tracker
+    from kim.server import app_tracker
 
     monkeypatch.setattr(app_tracker, "_enabled", False)
     monkeypatch.setattr(app_tracker, "_revision", 1)
@@ -235,7 +235,7 @@ def totals(search, monkeypatch):
         app_tracker, "_foreground_app", lambda: pytest.fail("No new tracking")
     )
     today = date.today()
-    with ultron_safety.db() as con:
+    with kim_safety.db() as con:
         con.executemany(
             "INSERT INTO activity_totals VALUES (?,?,?)",
             [
@@ -266,7 +266,7 @@ def test_activity_search_requires_consent_and_preserves_pause(search, totals):
     assert "editor.md" in reply and "VS Code, 6.5 minutes" in reply
     assert not pending and not totals._enabled
     assert "Unknown" not in reply and "Word" not in reply
-    assert "VS Code" not in str(ultron_safety.recent_actions())
+    assert "VS Code" not in str(kim_safety.recent_actions())
 
 
 def test_activity_search_excludes_browsers_and_deleted_records(search, totals):
@@ -275,7 +275,7 @@ def test_activity_search_excludes_browsers_and_deleted_records(search, totals):
     assert say("search local activity for Chrome")[1]
     assert "No matches" in say("yes")[0]
     assert say("search local activity for VS Code")[1]
-    with ultron_safety.db() as con:
+    with kim_safety.db() as con:
         con.execute("DELETE FROM activity_totals")
     assert "No matches" in say("yes")[0]
     assert not totals._enabled
@@ -338,7 +338,7 @@ def test_activity_ranked_and_bounded_across_all_four_sources(search, totals):
     from datetime import date
 
     root, say = search
-    with ultron_safety.db() as con:
+    with kim_safety.db() as con:
         con.executemany(
             "INSERT INTO activity_totals VALUES(?,?,?)",
             [
@@ -371,7 +371,7 @@ def test_clearing_history_in_another_session_invalidates_search(search, totals):
     _, say = search
 
     def other(text):
-        return ultron_brain.reply(
+        return kim_brain.reply(
             "settings", [{"role": "user", "content": text}], local_only=False
         )
 

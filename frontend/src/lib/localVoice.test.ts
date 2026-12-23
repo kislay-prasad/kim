@@ -37,17 +37,17 @@ it('binds packaged voice requests to the live child and preserves ordinary auth'
   const key = 'a'.repeat(64);
   try {
     invoke.mockResolvedValueOnce(['http://localhost:8000', key]);
-    await voiceFetch('/v1/ultron/stop', { headers: { Authorization: 'Bearer local' } });
+    await voiceFetch('/v1/kim/stop', { headers: { Authorization: 'Bearer local' } });
     const headers = send.mock.calls[0][1].headers;
     expect(headers.get('X-KIM-Voice-Session')).toBe(key);
     expect(headers.get('Authorization')).toBe('Bearer local');
     expect(send.mock.calls[0][1].redirect).toBe('error');
     invoke.mockResolvedValueOnce(['http://localhost:8001', key]);
-    await expect(voiceFetch('/v1/ultron/stop')).rejects.toThrow();
+    await expect(voiceFetch('/v1/kim/stop')).rejects.toThrow();
     invoke.mockRejectedValueOnce(new Error('child stopped'));
-    await expect(voiceFetch('/v1/ultron/stop')).rejects.toThrow('child stopped');
+    await expect(voiceFetch('/v1/kim/stop')).rejects.toThrow('child stopped');
     invoke.mockResolvedValueOnce(['http://localhost:8000', key]);
-    await expect(voiceFetch('/v1/ultron/../other')).rejects.toThrow();
+    await expect(voiceFetch('/v1/kim/../other')).rejects.toThrow();
     expect(send).toHaveBeenCalledTimes(1);
     invoke.mockResolvedValueOnce(['http://localhost:8000', key]);
     await voiceFetch('/v1/speech/transcribe');

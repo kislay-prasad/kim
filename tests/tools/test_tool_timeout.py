@@ -9,9 +9,9 @@ import threading
 import time
 from pathlib import Path
 
-from ultron.core.events import EventBus, EventType
-from ultron.core.types import ToolCall, ToolResult
-from ultron.tools._stubs import _MAX_TOOL_WORKERS, BaseTool, ToolExecutor, ToolSpec
+from kim.core.events import EventBus, EventType
+from kim.core.types import ToolCall, ToolResult
+from kim.tools._stubs import _MAX_TOOL_WORKERS, BaseTool, ToolExecutor, ToolSpec
 
 
 class SlowTool(BaseTool):
@@ -149,7 +149,7 @@ class TestToolTimeout:
             return {
                 thread
                 for thread in threading.enumerate()
-                if thread.name.startswith("openjarvis-tool-")
+                if thread.name.startswith("kim-tool-")
             }
 
         # Workers left by earlier tests may still be alive, so count only new ones.
@@ -174,8 +174,8 @@ class TestToolTimeout:
         env = {**os.environ, "PYTHONPATH": str(source_root)}
         script = """
 import threading
-from ultron.core.types import ToolCall, ToolResult
-from ultron.tools._stubs import BaseTool, ToolExecutor, ToolSpec
+from kim.core.types import ToolCall, ToolResult
+from kim.tools._stubs import BaseTool, ToolExecutor, ToolSpec
 
 block = threading.Event()
 class BlockingTool(BaseTool):
@@ -198,7 +198,7 @@ assert not result.success
             capture_output=True,
             text=True,
             # A leaked non-daemon worker hangs forever, so any finite limit catches it;
-            # 3 s also counted the cold `import ultron`, which takes >20 s on a busy PC.
+            # 3 s also counted the cold `import kim`, which takes >20 s on a busy PC.
             timeout=60,
             check=False,
         )

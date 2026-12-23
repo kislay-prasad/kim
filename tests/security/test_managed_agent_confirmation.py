@@ -1,7 +1,7 @@
 """Regression tests for P0-4: no auto-approval of confirmation-gated tools.
 
 Before this fix, the managed-agent server paths (live SSE chat, deep research
-stream, two channel handlers) and ``ultron ask`` built their ToolExecutor with
+stream, two channel handlers) and ``kim ask`` built their ToolExecutor with
 ``interactive=True, confirm_callback=lambda _: True``. Any tool marked
 ``requires_confirmation`` (shell_exec, git_*, agent tools) then ran without a
 person ever being asked.
@@ -17,14 +17,14 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from ultron.core.types import ToolCall, ToolResult
-from ultron.tools._stubs import BaseTool, ToolExecutor, ToolSpec
-from ultron.tools.confirmation_policy import (
+from kim.core.types import ToolCall, ToolResult
+from kim.tools._stubs import BaseTool, ToolExecutor, ToolSpec
+from kim.tools.confirmation_policy import (
     SERVER_TOOL_CONFIRMATION,
     terminal_confirm,
 )
 
-SRC = Path(__file__).resolve().parents[2] / "src" / "ultron"
+SRC = Path(__file__).resolve().parents[2] / "src" / "kim"
 
 
 class _Counter:
@@ -82,7 +82,7 @@ class TestServerPolicy:
 
 
 # ---------------------------------------------------------------------------
-# Terminal confirmation used by `ultron ask`.
+# Terminal confirmation used by `kim ask`.
 # ---------------------------------------------------------------------------
 
 
@@ -142,7 +142,7 @@ class TestTerminalConfirm:
 
 
 # ---------------------------------------------------------------------------
-# Static scan: no always-True confirmation callback anywhere in src/ultron.
+# Static scan: no always-True confirmation callback anywhere in src/kim.
 # ---------------------------------------------------------------------------
 
 
@@ -244,10 +244,10 @@ except ImportError:  # pragma: no cover
 def test_live_stream_path_executor_refuses_gated_tools(tmp_path, monkeypatch):
     from fastapi import FastAPI
 
-    from ultron.agents.manager import AgentManager
-    from ultron.engine._stubs import StreamChunk
-    from ultron.server.agent_manager_routes import create_agent_manager_router
-    from ultron.tools import _stubs as tool_stubs
+    from kim.agents.manager import AgentManager
+    from kim.engine._stubs import StreamChunk
+    from kim.server.agent_manager_routes import create_agent_manager_router
+    from kim.tools import _stubs as tool_stubs
 
     built: list[dict] = []
     real_init = tool_stubs.ToolExecutor.__init__
@@ -295,7 +295,7 @@ def test_live_stream_path_executor_refuses_gated_tools(tmp_path, monkeypatch):
 def test_agent_ask_denies_piped_approval(monkeypatch, options):
     from click.testing import CliRunner
 
-    from ultron.cli import agent_cmd
+    from kim.cli import agent_cmd
 
     manager = MagicMock()
     executor = MagicMock()
@@ -317,7 +317,7 @@ def test_agent_ask_denies_piped_approval(monkeypatch, options):
 def test_agent_ask_rejects_blanket_approval_before_queueing(monkeypatch):
     from click.testing import CliRunner
 
-    from ultron.cli import agent_cmd
+    from kim.cli import agent_cmd
 
     manager = MagicMock()
     monkeypatch.setattr(agent_cmd, "_get_manager", lambda: manager)
@@ -331,9 +331,9 @@ def test_agent_ask_rejects_blanket_approval_before_queueing(monkeypatch):
 def test_managed_research_executor_denies_gated_tools(tmp_path, monkeypatch, route):
     from fastapi import FastAPI
 
-    from ultron.agents.deep_research import DeepResearchAgent
-    from ultron.agents.manager import AgentManager
-    from ultron.server import agent_manager_routes as routes
+    from kim.agents.deep_research import DeepResearchAgent
+    from kim.agents.manager import AgentManager
+    from kim.server import agent_manager_routes as routes
 
     _Counter.calls = 0
     results = []
@@ -358,11 +358,11 @@ def test_managed_research_executor_denies_gated_tools(tmp_path, monkeypatch, rou
         "resolve_agent_tools",
         lambda *a, **kw: MagicMock(instances=tools, mcp_clients=[]),
     )
-    monkeypatch.setattr("ultron.channels.imessage_daemon.is_running", lambda: False)
-    monkeypatch.setattr("ultron.channels.imessage_daemon.run_daemon", MagicMock())
-    monkeypatch.setattr("ultron.channels.sendblue.SendBlueChannel", MagicMock())
-    monkeypatch.setattr("ultron.server.session_store.SessionStore", MagicMock())
-    monkeypatch.setattr("ultron.server.channel_bridge.ChannelBridge", MagicMock())
+    monkeypatch.setattr("kim.channels.imessage_daemon.is_running", lambda: False)
+    monkeypatch.setattr("kim.channels.imessage_daemon.run_daemon", MagicMock())
+    monkeypatch.setattr("kim.channels.sendblue.SendBlueChannel", MagicMock())
+    monkeypatch.setattr("kim.server.session_store.SessionStore", MagicMock())
+    monkeypatch.setattr("kim.server.channel_bridge.ChannelBridge", MagicMock())
     mgr = AgentManager(db_path=str(tmp_path / "agents.db"))
     try:
         app = FastAPI()

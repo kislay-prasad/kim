@@ -18,13 +18,13 @@ from fastapi import FastAPI  # noqa: E402
 from starlette.testclient import TestClient  # noqa: E402
 from starlette.websockets import WebSocketDisconnect  # noqa: E402
 
-from ultron.core.events import EventBus, EventType  # noqa: E402
-from ultron.server.api_routes import include_all_routes  # noqa: E402
-from ultron.server.auth_middleware import websocket_authorized  # noqa: E402
-from ultron.server.ws_bridge import create_ws_router  # noqa: E402
+from kim.core.events import EventBus, EventType  # noqa: E402
+from kim.server.api_routes import include_all_routes  # noqa: E402
+from kim.server.auth_middleware import websocket_authorized  # noqa: E402
+from kim.server.ws_bridge import create_ws_router  # noqa: E402
 
-AUTH_PROTOCOL = "ultron.auth.v1"
-KEY_PROTOCOL_PREFIX = "openjarvis.key.b64url."
+AUTH_PROTOCOL = "kim.auth.v1"
+KEY_PROTOCOL_PREFIX = "kim.key.b64url."
 
 
 def _auth_subprotocols(api_key: str) -> list[str]:
@@ -51,9 +51,9 @@ class TestWebsocketAuthorizedHelper:
     @pytest.mark.parametrize(
         "api_key,credential_protocol",
         [
-            ("secret+/=", "openjarvis.key.b64url.c2VjcmV0Ky89"),
-            ("bearer", "openjarvis.key.b64url.YmVhcmVy"),
-            ("sëcret🔑", "openjarvis.key.b64url.c8OrY3JldPCflJE"),
+            ("secret+/=", "kim.key.b64url.c2VjcmV0Ky89"),
+            ("bearer", "kim.key.b64url.YmVhcmVy"),
+            ("sëcret🔑", "kim.key.b64url.c8OrY3JldPCflJE"),
         ],
     )
     def test_token_via_subprotocol(self, api_key, credential_protocol):

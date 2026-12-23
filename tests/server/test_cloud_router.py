@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from ultron.core.types import Message
-from ultron.server import cloud_router
+from kim.core.types import Message
+from kim.server import cloud_router
 
 
 @pytest.mark.parametrize(
@@ -171,7 +171,7 @@ def test_http_reload_is_retired(body, monkeypatch, tmp_path):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from ultron.server import routes
+    from kim.server import routes
 
     monkeypatch.setenv("GEMINI_API_KEY", "fixture-original")
     legacy = tmp_path / "cloud-keys.env"
@@ -196,4 +196,4 @@ def test_http_reload_is_retired(body, monkeypatch, tmp_path):
 @pytest.fixture(autouse=True)
 def _online_services_switched_on(monkeypatch):
     """These tests exercise the provider adapters, so the owner switch is on."""
-    monkeypatch.setattr("ultron.core.online_services.is_enabled", lambda _: True)
+    monkeypatch.setattr("kim.core.online_services.is_enabled", lambda _: True)

@@ -55,15 +55,15 @@ def _ask_once(j, demo_channel, backend):
 
 
 def main():
-    from ultron import Ultron
-    from ultron.tools.storage.dense import DenseMemory
+    from kim import KIM
+    from kim.tools.storage.dense import DenseMemory
 
     sys.path.insert(0, str(_THIS.parents[1] / "scripts"))
     from index_docs import build_index  # type: ignore
     sys.path.pop(0)
 
     model = "gemma4:31b"
-    j = Ultron(model=model, engine_key="ollama")
+    j = KIM(model=model, engine_key="ollama")
     demo_channel = _DemoChannel()
     repo_root = Path(__file__).resolve().parents[2]
 

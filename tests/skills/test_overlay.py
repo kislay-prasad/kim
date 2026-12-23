@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ultron.skills.overlay import (
+from kim.skills.overlay import (
     SkillOverlay,
     SkillOverlayLoader,
     write_overlay,

@@ -10,11 +10,11 @@ import pytest
 
 pytest.importorskip("fastapi")
 
+from kim.server import kim_brain as brain  # noqa: E402
 from tests.engine.test_cloud_stream_full import (  # noqa: E402
     _google_stream_chunk,
     _google_types_modules,
 )
-from ultron.server import ultron_brain as brain  # noqa: E402
 
 
 @pytest.fixture

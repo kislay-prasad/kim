@@ -10,11 +10,11 @@ import pytest
 fastapi = pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
-from ultron.core import online_services as online  # noqa: E402
-from ultron.core.types import Message, Role  # noqa: E402
-from ultron.engine.cloud import CloudEngine  # noqa: E402
-from ultron.server import cloud_router  # noqa: E402
-from ultron.server import ultron_brain as brain  # noqa: E402
+from kim.core import online_services as online  # noqa: E402
+from kim.core.types import Message, Role  # noqa: E402
+from kim.engine.cloud import CloudEngine  # noqa: E402
+from kim.server import cloud_router  # noqa: E402
+from kim.server import kim_brain as brain  # noqa: E402
 
 MODELS = {
     "openai": "gpt-4o",
@@ -30,7 +30,7 @@ HELLO = [Message(role=Role.USER, content="hello")]
 
 @pytest.fixture(autouse=True)
 def fresh_state(tmp_path, monkeypatch):
-    monkeypatch.setenv("OPENJARVIS_HOME", str(tmp_path))
+    monkeypatch.setenv("KIM_HOME", str(tmp_path))
     for name in ("OPENAI", "ANTHROPIC", "GEMINI", "OPENROUTER", "MINIMAX"):
         monkeypatch.setenv(f"{name}_API_KEY", "dummy-key")
 
@@ -84,10 +84,10 @@ def test_engine_refuses_every_call_shape_when_off(model):
 
 
 def test_openai_image_audio_and_speech_need_the_switch():
-    from ultron.speech.openai_tts import OpenAITTSBackend
-    from ultron.speech.openai_whisper import OpenAIWhisperBackend
-    from ultron.tools.audio_tool import AudioTranscribeTool
-    from ultron.tools.image_tool import ImageGenerateTool
+    from kim.speech.openai_tts import OpenAITTSBackend
+    from kim.speech.openai_whisper import OpenAIWhisperBackend
+    from kim.tools.audio_tool import AudioTranscribeTool
+    from kim.tools.image_tool import ImageGenerateTool
 
     with patch("openai.OpenAI", side_effect=AssertionError("network"), create=True):
         image = ImageGenerateTool().execute(prompt="a cat")
@@ -101,8 +101,8 @@ def test_openai_image_audio_and_speech_need_the_switch():
 
 
 def _app(model="qwen3.5:4b", agent=None):
+    from kim.server.app import create_app
     from tests.server.test_routes import _make_engine, _test_config
-    from ultron.server.app import create_app
 
     engine = _make_engine(models=[model])
     engine.engine_id = "ollama"
@@ -144,9 +144,9 @@ def test_online_chat_skips_local_agent_memory_and_persona():
         yield "hi"
 
     online.set_enabled("openai", True)
-    with patch("ultron.server.cloud_router.stream_cloud", fake):
+    with patch("kim.server.cloud_router.stream_cloud", fake):
         with patch(
-            "ultron.tools.storage.context.inject_context",
+            "kim.tools.storage.context.inject_context",
             side_effect=AssertionError("memory sent online"),
         ) as inject:
             response = _chat(app, "gpt-4o")
@@ -161,9 +161,9 @@ def test_online_chat_skips_local_agent_memory_and_persona():
 def test_switch_endpoint_reads_writes_and_blocks_other_websites(monkeypatch):
     monkeypatch.setattr(brain, "_DESKTOP_SESSION", "")
     app = fastapi.FastAPI()
-    app.include_router(brain.ultron_router)
+    app.include_router(brain.kim_router)
     client = TestClient(app, base_url="http://127.0.0.1")
-    url = "/v1/ultron/online-services"
+    url = "/v1/kim/online-services"
 
     assert not any(r["enabled"] for r in client.get(url).json()["services"])
     on = {"service": "anthropic", "enabled": True}

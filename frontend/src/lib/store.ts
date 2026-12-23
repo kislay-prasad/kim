@@ -35,12 +35,12 @@ export interface AgentEvent {
 
 // ── localStorage persistence ──────────────────────────────────────────
 
-const CONVERSATIONS_KEY = 'openjarvis-conversations';
-const OPTIN_KEY = 'openjarvis-optin';
-const OPTIN_NAME_KEY = 'openjarvis-display-name';
-const OPTIN_EMAIL_KEY = 'openjarvis-email';
-const OPTIN_ANONID_KEY = 'openjarvis-anon-id';
-const OPTIN_SEEN_KEY = 'openjarvis-optin-seen';
+const CONVERSATIONS_KEY = 'kim-conversations';
+const OPTIN_KEY = 'kim-optin';
+const OPTIN_NAME_KEY = 'kim-display-name';
+const OPTIN_EMAIL_KEY = 'kim-email';
+const OPTIN_ANONID_KEY = 'kim-anon-id';
+const OPTIN_SEEN_KEY = 'kim-optin-seen';
 
 interface ConversationStore {
   version: 1;

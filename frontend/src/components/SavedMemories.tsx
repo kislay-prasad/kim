@@ -38,7 +38,7 @@ export function SavedMemories({ prepare, hasDraft }: Controls) {
     setLoading(true);
     setStatus('Reading local memories…');
     try {
-      const response = await voiceFetch('/v1/ultron/memories', { headers: authHeaders(), cache: 'no-store' });
+      const response = await voiceFetch('/v1/kim/memories', { headers: authHeaders(), cache: 'no-store' });
       if (!response.ok) throw new Error();
       const data = await response.json();
       setItems(data.memories);

@@ -1,0 +1,72 @@
+"""Auto-discover available speech-to-text backends."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Optional
+
+if TYPE_CHECKING:
+    from kim.core.config import KimConfig
+    from kim.speech._stubs import SpeechBackend
+
+# Legacy discovery order. The KIM registry rejects nonlocal implementations.
+DISCOVERY_ORDER = [
+    "faster-whisper",
+    "openai",
+    "deepgram",
+]
+
+
+def _create_backend(
+    key: str,
+    config: "KimConfig",
+) -> Optional["SpeechBackend"]:
+    """Try to instantiate a speech backend by registry key."""
+    from kim.core.registry import SpeechRegistry
+
+    if not SpeechRegistry.contains(key):
+        return None
+
+    try:
+        backend_cls = SpeechRegistry.get(key)
+
+        return backend_cls(
+            model_size=config.speech.model,
+            device=config.speech.device,
+            compute_type=config.speech.compute_type,
+        )
+    except Exception:
+        return None
+
+
+def get_speech_backend(config: "KimConfig") -> Optional["SpeechBackend"]:
+    """Resolve the speech backend from config.
+
+    If ``config.speech.backend`` is ``"auto"``, tries backends in
+    priority order and returns the first healthy one.
+    """
+    # Trigger registration of built-in backends
+    import kim.speech  # noqa: F401
+
+    backend_key = config.speech.backend
+
+    if backend_key != "auto":
+        backend = _create_backend(backend_key, config)
+        if backend is None:
+            return None
+        try:
+            return backend if backend.health() else None
+        except Exception:
+            return None
+
+    # Auto-discovery: try each in priority order
+    for key in DISCOVERY_ORDER:
+        backend = _create_backend(key, config)
+        if backend is None:
+            continue
+        try:
+            if backend.health():
+                return backend
+        except Exception:
+            continue
+
+    return None
