@@ -47,6 +47,9 @@ _SHORT = {"sec": "second", "min": "minute", "hr": "hour"}
 _POLITE = re.compile(
     r"^(?:(?:can|could|would|will) you )?(?:please )?|,? please$", re.I
 )
+# What KIM says after setting one. Heard back, it must not reach the chat model,
+# which then claims things that never happened.
+_OWN_CONFIRMATION = re.compile(r"(?:timer|alarm) set for .{1,40}", re.I)
 _WANTS_TIMER = re.compile(r"(?:set|start|create|put)\b.*\b(?:timer|alarm)\b.*", re.I)
 
 Tool = Callable[[str, dict[str, Any], str], str]
@@ -137,6 +140,11 @@ def _search(text: str) -> tuple[str, str] | None:
 def run(conv: str, text: str, tool: Tool | None = None) -> str | None:
     """Act on a direct command, or return None so it is handled elsewhere."""
     text = _POLITE.sub("", text.strip().rstrip(".?! "))
+    if _OWN_CONFIRMATION.fullmatch(text):
+        return (
+            "That sounded like my own confirmation, so nothing new was set. "
+            "Say list reminders to check."
+        )
     if tool and (match := _OPEN.fullmatch(text)):
         url = _SITES[match[1].lower()]
         return tool("open_website", {"url_or_search": url}, text)

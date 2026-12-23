@@ -48,3 +48,12 @@ def test_an_unclear_timer_is_asked_again_not_refused(saved):
 
 def test_ordinary_talk_is_left_alone(saved):
     assert voice_quick.run("t", "what is a good egg timer") is None
+
+
+@pytest.mark.parametrize(
+    "said", ["Timer set for 5 minutes", "Alarm set for 7:00 AM tomorrow."]
+)
+def test_its_own_confirmation_sets_nothing_and_skips_the_model(saved, said):
+    reply = voice_quick.run("t", said)
+    assert reply.startswith("That sounded like my own confirmation")
+    assert saved == []
