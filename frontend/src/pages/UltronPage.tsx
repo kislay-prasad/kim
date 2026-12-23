@@ -5,6 +5,7 @@ import { holdMicrophone, requestMicrophone, requestsMicOff } from '../lib/voiceM
 import { installedVoices, localVoice, speakLocal } from '../lib/systemSpeech';
 import { LocalDictation } from '../components/LocalDictation';
 import { appendDictation, dictationInput } from '../lib/localDictation';
+import { LavaLogo } from '../components/LavaLogo';
 import { KimFace } from '../components/KimFace';
 import { avatarPose } from '../lib/avatarPose';
 import { VoiceGuide } from '../components/VoiceGuide';
@@ -134,15 +135,6 @@ function cleanForSpeech(text: string, creator = ''): string {
 
 const WAVE = Array.from({ length: 60 }, (_, i) =>
   (0.12 + Math.sin((i / 60) * Math.PI) ** 2 * Math.abs(Math.sin(i * 1.7) * Math.cos(i * 0.31))).toFixed(2));
-
-function Logo() {
-  return (
-    <svg className="jv-logo" viewBox="0 0 64 64" aria-hidden>
-      <path d="M32 2 58 17v30L32 62 6 47V17z" fill="color-mix(in srgb,var(--acc) 12%,transparent)" stroke="var(--acc)" strokeWidth="2" />
-      <path d="M24 18v28M43 18 26 32l17 14" stroke="var(--text)" strokeWidth="5" fill="none" />
-    </svg>
-  );
-}
 
 export function UltronPage() {
   const navigate = useNavigate();
@@ -990,13 +982,13 @@ export function UltronPage() {
       <div className="jv-grid" aria-hidden />
       {/* Name on every launch */}
       <div className="jv-splash" aria-hidden>
-        <Logo />
+        <LavaLogo size={220} />
         <div className="jv-brand">KIM</div>
       </div>
 
       <header className="jv-top">
         <div className="jv-id">
-          <Logo />
+          <LavaLogo size={88} />
           <div>
             <div className="jv-brand">KIM</div>
             <div className="jv-sub">{settings.model === 'gemini' ? 'Gemini selected' : 'Local voice'}</div>
@@ -1348,12 +1340,10 @@ const CSS = `
   background-size:52px 30px;mask-image:linear-gradient(transparent,#000 70%)}
 .jv-splash{position:fixed;inset:0;z-index:30;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:var(--base);pointer-events:none;animation:jv-splash 2.6s ease forwards}
 .jv-splash .jv-brand{font-size:34px}
-.jv-splash .jv-logo{width:96px;height:96px}
 @keyframes jv-splash{0%,75%{opacity:1}100%{opacity:0;visibility:hidden}}
 @media (prefers-reduced-motion:reduce){.jv-splash{display:none}}
-.jv-top{position:relative;display:flex;justify-content:space-between;align-items:center;padding:18px 24px}
+.jv-top{position:relative;display:flex;justify-content:space-between;align-items:center;padding:8px 24px}
 .jv-id{display:flex;gap:14px;align-items:center}
-.jv-logo{width:48px;height:48px;filter:drop-shadow(0 0 7px var(--acc))}
 .jv-brand{color:var(--text)!important;font:700 24px/1 "Cascadia Mono",Consolas,ui-monospace,monospace;letter-spacing:.42em;color:var(--acc);text-shadow:0 0 14px color-mix(in srgb,var(--acc) 60%,transparent)}
 .jv-sub{margin-top:6px;font:12px/1 "Cascadia Mono",Consolas,monospace;letter-spacing:.2em;text-transform:uppercase;color:var(--muted)}
 .jv-top-right{display:flex;align-items:center;gap:10px}
