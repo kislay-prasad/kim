@@ -17,6 +17,7 @@ import { useAppStore } from './lib/store';
 import { fetchModels, fetchServerInfo, fetchSavings, submitSavings, isTauri } from './lib/api';
 import { OptInModal } from './components/OptInModal';
 import { UpdateChecker } from './components/Desktop/UpdateChecker';
+import { Alerts } from './components/Alerts';
 import { track, hashId } from './lib/analytics';
 import { offerAnalyticsChoice } from './lib/analytics-invitation';
 
@@ -202,6 +203,7 @@ export default function App() {
   return (
     <>
       <UpdateChecker />
+      <Alerts />
       <Routes>
         <Route element={<Layout />}>
           <Route index element={<ChatPage />} />

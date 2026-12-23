@@ -3,6 +3,7 @@ import { Send, Square, Paperclip, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAppStore, generateId } from '../../lib/store';
 import { streamChat, streamResearch } from '../../lib/sse';
+import { runCommand } from '../../lib/commands';
 import { fetchSavings, getBase, authHeaders } from '../../lib/api';
 import { listConnectors, getSyncStatus } from '../../lib/connectors-api';
 import { serializeToolCallArguments } from '../../lib/tool-call';
@@ -379,6 +380,11 @@ export function InputArea() {
           }
         }
       } else {
+      // Commands (timers, apps, files) act here. Only ordinary talk reaches the model.
+      const done = await runCommand(convId, apiMessages);
+      if (done !== null) {
+        accumulatedContent = done;
+      } else
       for await (const sseEvent of streamChat(
         { model: selectedModel, messages: apiMessages, stream: true, temperature, max_tokens: maxTokens },
         controller.signal,

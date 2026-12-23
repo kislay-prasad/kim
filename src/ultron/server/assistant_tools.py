@@ -303,7 +303,7 @@ def _queue_brief(now: datetime) -> None:
 
 
 def _scheduler(stop: threading.Event) -> None:
-    """Fire due reminders and the daily morning brief (checked every 15 s)."""
+    """Fire due reminders and the daily morning brief (checked every 2 s)."""
     while not stop.is_set():
         try:
             now = datetime.now()
@@ -311,7 +311,7 @@ def _scheduler(stop: threading.Event) -> None:
             _queue_brief(now)
         except Exception:
             logger.warning("Ultron scheduler error", exc_info=True)
-        stop.wait(15)
+        stop.wait(2)
 
 
 def start() -> tuple[threading.Event, threading.Thread]:

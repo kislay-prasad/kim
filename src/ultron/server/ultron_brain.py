@@ -58,6 +58,7 @@ from ultron.server import (
     voice_numbers,
     voice_ollama,
     voice_projects,
+    voice_quick,
     voice_workflows,
     window_close,
     window_layout,
@@ -1293,9 +1294,23 @@ def _instant(conv: str, said: str) -> str | None:
             return voice_modes.DENIED
         result = _run_tool(conv, "social_draft", {}, command)
         return _announce(_DRAFTS[conv]) if conv in _DRAFTS else result
+    quick_reply = voice_quick.run(
+        conv, command, lambda name, args, heard: _run_tool(conv, name, args, heard)
+    )
+    if quick_reply is not None:
+        return quick_reply
+    if other := voice_quick.with_task(command):
+        command = f"remind me in {other[1]} minutes to {other[0]}"
     personal = _personal_command(conv, command.rstrip("?.!"))
     if personal is not None:
         return personal
+    if re.fullmatch(r"take (?:a )?screen ?shot[.!]?", command, re.I):
+        if not desktop_control_enabled():
+            return "Windows desktop access is disabled."
+        if not voice_modes.allows(conv, "desktop_keys"):
+            return voice_modes.DENIED
+        _run_tool(conv, "desktop_keys", {"keys": "win+printscreen"}, said)
+        return "Pressed Windows plus Print Screen. Check Pictures, Screenshots."
     if action := voice_actions.parse(command):
         return _desktop_voice(conv, *action, said)
     if target := windows_apps.requested(said):
@@ -1464,6 +1479,7 @@ def reply_events(
     bind_preview: bool = False,
     preview_id: str | None = None,
     tray_epoch: str | None = None,
+    commands_only: bool = False,
 ):
     with _TURN_LOCK:
         now = time.monotonic()
@@ -1492,6 +1508,7 @@ def reply_events(
             # Empty is never a valid receipt. Rich clients cannot approve plain drafts.
             preview_id=(preview_id or "") if bind_preview else None,
             local_model=local_model or LOCAL_MODEL,
+            commands_only=commands_only,
         ):
             if cancelled.is_set():
                 return
@@ -1520,6 +1537,7 @@ def _turn(
     cancelled: threading.Event,
     preview_id: str | None,
     local_model: str,
+    commands_only: bool = False,
 ):
     """Like reply_stream, but also yields small status dicts for the HUD orb.
 
@@ -1601,6 +1619,8 @@ def _turn(
         ):
             pending.update(model=local_model, service=LOCAL_URL)
         yield quick
+        return
+    if commands_only:
         return
 
     mode = voice_modes.current(conv)
@@ -2008,6 +2028,28 @@ def ultron_reply_stream(req: _ReplyRequest, request: Request) -> StreamingRespon
     )
 
 
+@ultron_router.post("/v1/ultron/command")
+def ultron_command(req: _ReplyRequest, request: Request) -> dict[str, Any]:
+    """Run a typed chat message if it is a command. Never calls a chat model."""
+    _check(request, json_body=True)
+    parts: list[str] = []
+    preview = None
+    for item in reply_events(
+        req.conversation_id,
+        req.messages,
+        local_model=_server_model(request),
+        bind_preview=True,
+        preview_id=req.preview_id,
+        commands_only=True,
+    ):
+        if isinstance(item, str):
+            parts.append(item)
+        elif item.get("type") == "approval_preview":
+            preview = item["id"]
+    text = "".join(parts).strip()
+    return {"handled": bool(text), "text": text, "preview_id": preview}
+
+
 class _SpeakRequest(BaseModel):
     text: str = Field(max_length=1500)
 
@@ -2193,7 +2235,9 @@ def ultron_events(
 
     hud_active, epoch = _microphone_state(client == "hud" and listening)
     # A HUD tab that isn't listening leaves events for the desktop app to speak.
-    take = (client == "hud" and listening) or (client == "desktop" and not hud_active)
+    take = (client == "hud" and listening) or (
+        client in {"desktop", "app"} and not hud_active
+    )
     from ultron.server import sentinel_mode
 
     events = assistant_tools.pop_events() if take else []

@@ -246,7 +246,10 @@ def claim_notices() -> list[dict[str, Any]]:
             "ORDER BY n.id LIMIT 1"
         ).fetchone()
         # Leave the notice unleased while locked, idle or unable to check.
-        if not row or not app_tracker.desktop_active():
+        # A timer or alarm must ring even if nobody has touched the PC.
+        if not row or not (
+            row[1].startswith(("Timer:", "Alarm:")) or app_tracker.desktop_active()
+        ):
             return []
         receipt = secrets.token_hex(24)
         con.execute(

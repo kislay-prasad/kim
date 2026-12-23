@@ -784,7 +784,8 @@ def test_guide_reaches_intended_action_with_wake_word(monkeypatch):
         + ["local_goals"] * 3
         + ["local_projects"] * 4
         + ["local_goals"] * 3
-        + ["set_reminder", "cancel_reminder", "local_goals", "local_goals"],
+        + ["set_reminder", "cancel_reminder", "local_goals", "local_goals"]
+        + ["Timer set for", "Alarm set for", "Cancelled 1 timer"],
         "Spoken help": "Try “",
         "Memory and preferences": [
             "recall",
@@ -859,11 +860,17 @@ def test_guide_reaches_intended_action_with_wake_word(monkeypatch):
             reply, _ = ultron_brain.reply(
                 "guide-routing", [{"role": "user", "content": command}]
             )
-            if target == "diagnostics" or section["title"] in {
-                "Remote access",
-                "Spoken help",
-                "Conversation",
-            }:
+            quick = target.startswith(("Timer ", "Alarm ", "Cancelled "))
+            if (
+                quick
+                or target == "diagnostics"
+                or section["title"]
+                in {
+                    "Remote access",
+                    "Spoken help",
+                    "Conversation",
+                }
+            ):
                 tool.assert_not_called()
                 assert reply.startswith(target), example
             else:
