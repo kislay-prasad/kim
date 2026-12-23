@@ -342,14 +342,16 @@ def _compare(first: File, second: File) -> str:
 
 _BATCH = re.compile(
     r"(?:(?:move|rename) (?:the )?listed files|"
-    r"undo (?:the )?(?:last )?file (?:batch|change))\b",
+    r"undo (?:the )?(?:last )?(?:file (?:batch|change)|folder change))\b",
     re.I,
 )
 _PREFIX = re.compile(
     r"rename (?:the )?listed files with prefix ([a-z0-9][a-z0-9 -]{0,23})", re.I
 )
 _DEST = re.compile(r"move (?:the )?listed files to (?:my )?(\w+)", re.I)
-_UNDO = re.compile(r"undo (?:the )?(?:last )?file (?:batch|change)", re.I)
+_UNDO = re.compile(
+    r"undo (?:the )?(?:last )?(?:file (?:batch|change)|folder change)", re.I
+)
 
 
 @dataclass(frozen=True)
@@ -372,6 +374,13 @@ class Change:
             and _parent_id(self.target) == self.parent_id
             and not os.path.lexists(self.target)
         )
+
+    def reversed(self, parent: tuple[int, int]) -> "Change":
+        moved = File(self.target, self.source.version)
+        return Change(moved, self.source.path, parent, self.folder_scope)
+
+    def intact(self) -> bool:
+        return inspect_file(self.source.path) == self.source
 
 
 def _parent_id(path: Path) -> tuple[int, int] | None:
@@ -458,6 +467,10 @@ def _rename(source: Path, target: Path) -> None:
     source.rename(target)
 
 
+def _noun(plan: Plan) -> str:
+    return "folder" if isinstance(plan[0], voice_folders.FolderChange) else "file"
+
+
 def _apply(
     session: str,
     plan: Plan,
@@ -482,7 +495,8 @@ def _apply(
                     return "Undo history full. Nothing moved."
         if not all(step.ready() for step in plan):
             if selected and os.path.lexists(plan[0].target):
-                return "A file already exists there. Nothing was moved."
+                noun = _noun(plan)
+                return f"A {noun} already exists there. Nothing was moved."
             return (
                 "A file or folder changed or a destination is occupied. Nothing moved."
             )
@@ -512,9 +526,9 @@ def _apply(
                 elif isinstance(exc, FileExistsError):
                     failure = "A file already exists there. Nothing was moved."
                 break
-            moved = File(step.target, step.source.version)
-            reverse.append(Change(moved, step.source.path, parent, step.folder_scope))
-            if inspect_file(step.target) != moved or os.path.lexists(step.source.path):
+            back = step.reversed(parent)
+            reverse.append(back)
+            if not back.intact() or os.path.lexists(step.source.path):
                 verified = False
                 break
         if not reverse:
@@ -542,7 +556,8 @@ def _apply(
         if selected:
             renamed = plan[0].source.path.parent == plan[0].target.parent
             verb = "renamed" if renamed else "moved"
-            return f"File {verb}. Say undo file change within five minutes."
+            noun = _noun(plan)
+            return f"{noun.title()} {verb}. Say undo {noun} change within five minutes."
         return f"Applied {count} changes. Say undo file batch within five minutes."
 
 
@@ -609,7 +624,7 @@ def prepare(session: str, text: str) -> str | dict[str, Any]:
     )
 
     if voice_folders.requested(text):
-        return voice_folders.prepare(text)
+        return voice_folders.prepare(session, text)
     if local_search.requested(text):
         # Export results are locations only, never actionable file references.
         with _lock:
