@@ -258,3 +258,22 @@ def test_network_paths_are_rejected_before_lookup(cached_model, path):
         assert not FasterWhisperBackend(model_size=path).health()
         cached_model.assert_not_called()
         load.assert_not_called()
+
+
+def test_missing_cuda_libraries_fall_back_to_the_processor(cached_model):
+    """An NVIDIA PC without the CUDA files must still understand speech."""
+    broken = MagicMock()
+    broken.transcribe.side_effect = RuntimeError(
+        "Library cublas64_12.dll is not found or cannot be loaded"
+    )
+    working = MagicMock()
+    working.transcribe.return_value = (
+        [SimpleNamespace(text=" hey kim", start=0.0, end=1.0)],
+        SimpleNamespace(language="en", language_probability=0.9, duration=1.0),
+    )
+    with patch(
+        "ultron.speech.faster_whisper.WhisperModel", side_effect=[broken, working]
+    ) as model:
+        backend = FasterWhisperBackend(model_size="base", device="auto")
+        assert backend.transcribe(b"audio").text == "hey kim"
+    assert model.call_args_list[-1].kwargs["device"] == "cpu"

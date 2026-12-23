@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { wantsHandsFree } from './lib/handsFree';
+import { SpeechModelSetup } from './components/SpeechModelSetup';
 import { Routes, Route, useNavigate } from 'react-router';
 import { listenForVoiceShortcut } from './lib/voiceShortcut';
 import { Layout } from './components/Layout';
@@ -208,6 +209,7 @@ export default function App() {
   return (
     <>
       <UpdateChecker />
+      {isTauri() && <SpeechModelSetup />}
       <Alerts />
       <Routes>
         <Route element={<Layout />}>

@@ -1347,6 +1347,7 @@ def include_all_routes(app) -> None:
     from ultron.server.approval_routes import (
         router as approval_router,  # noqa: PLC0415
     )
+    from ultron.server.speech_model import router as speech_model_router
 
     app.include_router(approval_router)
     app.include_router(agents_router)
@@ -1360,6 +1361,7 @@ def include_all_routes(app) -> None:
     app.include_router(websocket_router)
     app.include_router(learning_router)
     app.include_router(speech_router)
+    app.include_router(speech_model_router)
     app.include_router(feedback_router)
     app.include_router(optimize_router)
 

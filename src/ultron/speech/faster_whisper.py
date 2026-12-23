@@ -102,6 +102,22 @@ class FasterWhisperBackend(SpeechBackend):
     ) -> TranscriptionResult:
         """Transcribe audio bytes using Faster-Whisper."""
         try:
+            return self._transcribe(audio, format=format, language=language)
+        except RuntimeError as exc:
+            # An NVIDIA PC without the CUDA files picks the GPU, then fails.
+            gpu_missing = any(
+                word in str(exc).casefold() for word in ("cublas", "cudnn", "cuda")
+            )
+            if self._device == "cpu" or not gpu_missing:
+                raise
+            logger.warning("GPU speech recognition unavailable; using the processor")
+            self._device, self._model = "cpu", None
+            return self._transcribe(audio, format=format, language=language)
+
+    def _transcribe(
+        self, audio: bytes, *, format: str, language: Optional[str]
+    ) -> TranscriptionResult:
+        try:
             model = self._ensure_model()
 
             # Write audio to a temp file (faster-whisper needs a file path).
