@@ -11,14 +11,14 @@ from kim.server import voice_modes, voice_numbers
 from kim.server.kim_safety import _lock, db, log_action
 
 _AMOUNT = r"(\d{1,4}|an?|[a-z]+(?:[ -][a-z]+)?)"
-_UNIT = r"[ -]?(second|minute|hour)s?"
+_UNIT = r"[ -]?(second|sec|minute|min|hour|hr)s?"
 _SET = r"(?:set|start|create|put)(?: up)? (?:a |an |the )?"
 _TIMERS = (
     re.compile(rf"(?:{_SET})?timer (?:for |of )?{_AMOUNT}{_UNIT}", re.I),
-    re.compile(rf"{_SET}{_AMOUNT}{_UNIT} timer", re.I),
+    re.compile(rf"(?:{_SET})?{_AMOUNT}{_UNIT} timer", re.I),
     re.compile(rf"remind me (?:in|after) {_AMOUNT}{_UNIT}", re.I),
 )
-_AFTER = re.compile(rf"remind me after {_AMOUNT}{_UNIT} to (.{{1,200}})", re.I)
+_AFTER = re.compile(rf"remind me (?:in|after) {_AMOUNT}{_UNIT} to (.{{1,200}})", re.I)
 _TASK_FIRST = re.compile(
     rf"remind me to (.{{1,200}}) (?:in|after) {_AMOUNT}{_UNIT}", re.I
 )
@@ -43,13 +43,23 @@ _SEARCH = re.compile(
 )
 _PLAY = re.compile(r"play (.{1,120}?) on youtube", re.I)
 _SECONDS = {"second": 1, "minute": 60, "hour": 3600}
+_SHORT = {"sec": "second", "min": "minute", "hr": "hour"}
+_POLITE = re.compile(
+    r"^(?:(?:can|could|would|will) you )?(?:please )?|,? please$", re.I
+)
+_WANTS_TIMER = re.compile(r"(?:set|start|create|put)\b.*\b(?:timer|alarm)\b.*", re.I)
 
 Tool = Callable[[str, dict[str, Any], str], str]
 
 
+def _unit(spoken: str) -> str:
+    unit = spoken.lower()
+    return _SHORT.get(unit, unit)
+
+
 def _seconds(amount: str, unit: str) -> int | None:
     count = 1 if amount.lower() in {"a", "an"} else voice_numbers.number(amount)
-    total = (count or 0) * _SECONDS[unit.lower()]
+    total = (count or 0) * _SECONDS[_unit(unit)]
     return total if 1 <= total <= 7 * 86400 else None
 
 
@@ -64,8 +74,9 @@ def _save(kind: str, label: str, due: float) -> None:
 def _timer(amount: str, unit: str) -> str | None:
     if not (seconds := _seconds(amount, unit)):
         return None
-    count = seconds // _SECONDS[unit.lower()]
-    label = f"{count} {unit.lower()}{'' if count == 1 else 's'}"
+    unit = _unit(unit)
+    count = seconds // _SECONDS[unit]
+    label = f"{count} {unit}{'' if count == 1 else 's'}"
     _save("Timer", label, datetime.now().timestamp() + seconds)
     return f"Timer set for {label}."
 
@@ -125,7 +136,7 @@ def _search(text: str) -> tuple[str, str] | None:
 
 def run(conv: str, text: str, tool: Tool | None = None) -> str | None:
     """Act on a direct command, or return None so it is handled elsewhere."""
-    text = text.strip().rstrip(".?! ")
+    text = _POLITE.sub("", text.strip().rstrip(".?! "))
     if tool and (match := _OPEN.fullmatch(text)):
         url = _SITES[match[1].lower()]
         return tool("open_website", {"url_or_search": url}, text)
@@ -140,6 +151,10 @@ def run(conv: str, text: str, tool: Tool | None = None) -> str | None:
     timer = next((m for p in _TIMERS if (m := p.fullmatch(text))), None)
     alarm, cancel = _ALARM.fullmatch(text), _CANCEL.fullmatch(text)
     if not (timer or alarm or cancel):
+        if _WANTS_TIMER.fullmatch(text):
+            return (
+                "Say, for example, set a timer for 5 minutes, or set an alarm for 7 AM."
+            )
         return None
     if not voice_modes.allows(conv, "set_reminder"):
         return voice_modes.DENIED
