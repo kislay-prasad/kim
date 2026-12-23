@@ -42,6 +42,7 @@ from ultron.server import (
     reminder_schedule,
     saved_workspaces,
     social_drafts,
+    voice_actions,
     voice_backups,
     voice_calendar,
     voice_clipboard,
@@ -441,6 +442,8 @@ def _run_tool(conv: str, name: str, args: dict[str, Any], said: str = "") -> str
             "close_app",
             "read_screen",
             "read_clipboard",
+            "desktop_type",
+            "desktop_elements",
         }:
             log_action(
                 conv, name, {}, "Pending approval" if conv in _DRAFTS else "Processed"
@@ -1206,6 +1209,47 @@ def _command_text(said: str) -> str:
     )
 
 
+def _desktop_voice(conv: str, name: str, args: dict[str, Any], said: str) -> str:
+    """Run one spoken desktop action through the normal permission path."""
+    if not desktop_control_enabled():
+        return "Windows desktop access is disabled."
+    if not voice_modes.allows(conv, name):
+        return voice_modes.DENIED
+    if not args.get("app"):
+        # Pin the target now: a later "yes" may arrive with another window in front.
+        args["app"] = voice_actions.active_app()
+        if not args["app"]:
+            return "Tell me which app. For example, say: in Notepad, click Save."
+    if name == "desktop_keys" and args["keys"] in voice_actions.SUBMIT_KEYS:
+        question = (
+            f"Pressing {args['keys']} in {args['app']} can send a message or run "
+            "a command. Say yes to press it, or cancel."
+        )
+        _DRAFTS[conv] = {
+            "expires": time.monotonic() + _APPROVAL_TTL,
+            "kind": "pc",
+            "tool": name,
+            "mod": "ultron.server.desktop_control",
+            "say": question,
+            "action": "keys",
+            "args": args,
+        }
+        return question
+    result = _run_tool(conv, name, args, said)
+    if conv in _DRAFTS:
+        return _announce(_DRAFTS[conv])
+    if name != "desktop_elements" or not result.startswith("UNTRUSTED DATA"):
+        return result
+    try:
+        page = json.loads(result.split("\n", 1)[1])
+        names = list(dict.fromkeys(e["name"] for e in page["elements"] if e["name"]))
+    except (IndexError, KeyError, TypeError, ValueError):
+        return "I couldn't read the buttons in that window."
+    if not names:
+        return f"I can't see anything to click in {page['window']}."
+    return f"In {page['window']} you can click: {', '.join(names[:12])}."
+
+
 def _instant(conv: str, said: str) -> str | None:
     command = _command_text(said)
     if re.match(
@@ -1252,6 +1296,8 @@ def _instant(conv: str, said: str) -> str | None:
     personal = _personal_command(conv, command.rstrip("?.!"))
     if personal is not None:
         return personal
+    if action := voice_actions.parse(command):
+        return _desktop_voice(conv, *action, said)
     if target := windows_apps.requested(said):
         result = _run_tool(conv, "open_app", {"name": target}, said)
         return _announce(_DRAFTS[conv]) if conv in _DRAFTS else result

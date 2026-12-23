@@ -85,6 +85,11 @@
     "examples": ["Open Claude Desktop", "Why is my laptop slow?", "Check my laptop health", "Run diagnostics", "Check my Wi-Fi connection", "Set volume to 40%", "Brightness 70", "Lock my PC"]
   },
   {
+    "title": "Click and type",
+    "hint": "Works offline on Windows. Name the app if the KIM window is in front. Risky buttons and the Enter key wait for your yes.",
+    "examples": ["In Notepad type Hello there", "Click Save in Notepad", "Scroll down in Chrome", "In Notepad press control s", "What can I click in Notepad?"]
+  },
+  {
     "title": "Screen and clipboard",
     "hint": "Hide sensitive details before approving. Screen commands need a local Ollama vision model.",
     "examples": ["Describe my screen", "Translate my screen into Tamil", "Translate my screen into English", "Translate the left half of this window into Tamil", "What did I just copy?"]
