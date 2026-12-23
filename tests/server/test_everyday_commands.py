@@ -125,6 +125,8 @@ def test_due_timer_is_delivered_even_when_you_are_not_typing(kim, monkeypatch):
 def api(kim, monkeypatch):
     monkeypatch.setattr(ultron_brain, "_check", lambda *a, **k: None)
     monkeypatch.setattr(app_tracker, "desktop_active", lambda: True)
+    # Another test's listening voice screen would otherwise keep the events.
+    monkeypatch.setattr(assistant_tools, "_HUD_LISTENING", {"at": 0.0})
     app = FastAPI()
     app.include_router(ultron_brain.ultron_router)
     return TestClient(app)
