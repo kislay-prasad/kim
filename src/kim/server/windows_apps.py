@@ -28,10 +28,11 @@ class App:
 
 
 def requested(said: str) -> str | None:
-    match = _COMMAND.fullmatch(said.strip())
+    said = re.sub(r",? (?:for me|please)[?.!]*$", "", said.strip(), flags=re.I)
+    match = _COMMAND.fullmatch(said)
     if not match:
         return None
-    target = match[1].rstrip(". ").casefold()
+    target = match[1].rstrip(". ").casefold().removeprefix("the ")
     target = re.sub(
         r"^(?:my |the )?(downloads|documents|pictures|music|videos)(?: folder)?$",
         r"\1",

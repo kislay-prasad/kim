@@ -12,9 +12,13 @@ from kim.server.kim_safety import _lock, db, log_action
 
 _AMOUNT = r"(\d{1,4}|an?|[a-z]+(?:[ -][a-z]+)?)"
 _UNIT = r"[ -]?(second|sec|minute|min|hour|hr)s?"
-_SET = r"(?:set|start|create|put)(?: up)? (?:a |an |the )?"
+_SET = r"(?:set|start|create|put|i need|i want|give)(?: me)?(?: up)? (?:a |an |the )?"
 _TIMERS = (
-    re.compile(rf"(?:{_SET})?timer (?:for |of )?{_AMOUNT}{_UNIT}", re.I),
+    re.compile(rf"(?:{_SET})?timer (?:on )?(?:for |of )?{_AMOUNT}{_UNIT}", re.I),
+    re.compile(rf"(?:{_SET})?countdown (?:for |of )?{_AMOUNT}{_UNIT}", re.I),
+    re.compile(rf"(?:{_SET})?{_AMOUNT}{_UNIT} countdown", re.I),
+    re.compile(rf"wake me(?: up)? (?:in|after) {_AMOUNT}{_UNIT}", re.I),
+    re.compile(rf"{_AMOUNT}{_UNIT} ka timer(?: lagao| laga do| set karo)?", re.I),
     re.compile(rf"(?:{_SET})?{_AMOUNT}{_UNIT} timer", re.I),
     re.compile(rf"remind me (?:in|after) {_AMOUNT}{_UNIT}", re.I),
 )
@@ -42,6 +46,7 @@ _SEARCH = re.compile(
     re.I,
 )
 _PLAY = re.compile(r"play (.{1,120}?) on youtube", re.I)
+_BARE = re.compile(rf"(?:{_SET})?timer (?:for )?(\d{{1,4}})", re.I)  # minutes
 _SECONDS = {"second": 1, "minute": 60, "hour": 3600}
 _SHORT = {"sec": "second", "min": "minute", "hr": "hour"}
 _POLITE = re.compile(
@@ -61,7 +66,8 @@ def _unit(spoken: str) -> str:
 
 
 def _seconds(amount: str, unit: str) -> int | None:
-    count = 1 if amount.lower() in {"a", "an"} else voice_numbers.number(amount)
+    one = amount.lower() in {"a", "an", "ek"}
+    count = 1 if one else voice_numbers.number(amount)
     total = (count or 0) * _SECONDS[_unit(unit)]
     return total if 1 <= total <= 7 * 86400 else None
 
@@ -157,6 +163,8 @@ def run(conv: str, text: str, tool: Tool | None = None) -> str | None:
         )
         return tool("open_website", {"url_or_search": path + quote_plus(query)}, text)
     timer = next((m for p in _TIMERS if (m := p.fullmatch(text))), None)
+    if not timer and (bare := _BARE.fullmatch(text)):
+        timer = re.fullmatch(r"(\d+) (minute)", f"{bare[1]} minute")
     alarm, cancel = _ALARM.fullmatch(text), _CANCEL.fullmatch(text)
     if not (timer or alarm or cancel):
         if _WANTS_TIMER.fullmatch(text):

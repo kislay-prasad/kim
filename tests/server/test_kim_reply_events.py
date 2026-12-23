@@ -121,9 +121,10 @@ def test_history_excludes_tool_rounds(brain, monkeypatch, rounds):
 
 
 def test_history_excludes_shortcuts_and_partial_local_chat(brain, monkeypatch):
+    chat = [{"role": "user", "content": "tell me about otters"}]
     monkeypatch.setattr(brain, "LOCAL_URL", "http://127.0.0.1:11434")
     monkeypatch.setattr(brain, "_local", lambda *_: iter(["Local reply"]))
-    assert list(brain.reply_events("local", MSGS)) == [
+    assert list(brain.reply_events("local", chat)) == [
         "Local reply",
         {"type": "chat_complete"},
     ]
@@ -133,9 +134,9 @@ def test_history_excludes_shortcuts_and_partial_local_chat(brain, monkeypatch):
         raise ValueError
 
     monkeypatch.setattr(brain, "_local", interrupted)
-    assert {"type": "chat_complete"} not in list(brain.reply_events("local", MSGS))
+    assert {"type": "chat_complete"} not in list(brain.reply_events("local", chat))
     monkeypatch.setattr(brain, "_instant", lambda *_: "Private reminder")
-    assert list(brain.reply_events("local", MSGS)) == ["Private reminder"]
+    assert list(brain.reply_events("local", chat)) == ["Private reminder"]
 
 
 def test_local_reply_text_cannot_create_a_chat_status_frame(brain, monkeypatch):

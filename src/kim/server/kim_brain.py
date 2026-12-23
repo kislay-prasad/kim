@@ -939,7 +939,7 @@ _INSTANT: list[tuple[re.Pattern[str], Any]] = [
     ),
     (
         re.compile(
-            r"(turn )?(the )?volume (up|down)|(increase|raise) (the )?volume|(decrease|lower|reduce) (the )?volume",
+            r"(turn )?(the )?volume (up|down)|turn (up|down) (the )?volume|(increase|raise) (the )?volume|(decrease|lower|reduce) (the )?volume",
             re.I,
         ),
         lambda m: (
@@ -1314,6 +1314,33 @@ def _message(conv: str, request: dict[str, str], said: str) -> str:
     if conv in _DRAFTS:
         return _announce(_DRAFTS[conv])
     return result
+
+
+# Requests to do something. The on-device chat model has no tools, so when no
+# command matches one of these it would only pretend to have done it.
+_ACTION = re.compile(
+    r"(?:(?:set|start|create|cancel|stop|delete)\b.*\b(?:timer|alarm|reminder|countdown)\b"
+    r"|(?:remind|wake) me\b"
+    r"|(?:open|close|launch|call|message|text|play|pause|lock|mute|unmute|restart"
+    r"|reboot|delete|send)\b"
+    r"|shut ?down\b|turn (?:on|off|up|down)\b|.*\b(?:timer|alarm) laga)",
+    re.I,
+)
+_LEAD_IN = re.compile(
+    r"^\W*(?:(?:hey|hi|ok|okay)\s+)?(?:kim\b\W*)?"
+    r"(?:(?:can|could|would|will) you\s+)?(?:please\s+)?",
+    re.I,
+)
+_NOT_DONE = (
+    "I didn't do that. I don't have a command for those words yet, so nothing "
+    "happened. Try something like: set a timer for 5 minutes, open calculator, "
+    "or remind me to stretch in 30 minutes."
+)
+
+
+def _asks_for_action(said: str) -> bool:
+    text = _LEAD_IN.sub("", said.strip())
+    return len(text.split()) <= 14 and bool(_ACTION.match(text))
 
 
 def _instant(conv: str, said: str) -> str | None:
@@ -1695,6 +1722,9 @@ def _turn(
         ):
             pending.update(model=local_model, service=LOCAL_URL)
         yield quick
+        return
+    if local_only and _asks_for_action(last):
+        yield _NOT_DONE
         return
     if commands_only:
         return
