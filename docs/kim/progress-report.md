@@ -1,4 +1,4 @@
-# KIM progress report · 21 December 2026
+# KIM progress report · 23 December 2026
 
 **No feature has evidence of full engineering completion. No feature has recorded acceptance on the target laptop.** KIM can already handle parts of many spoken requests. For example, it can preview a backup restore and check for a changed destination. It can also search local files, exported email subjects and message transcripts alongside saved app totals in one approved request.
 
@@ -13,9 +13,9 @@ Physical acceptance is a separate measure. **0 verified, 43 unverified** means t
 
 ## Scope and traceability
 
-The latest reviewed integration for this update is [#181 at `69105cb`](https://github.com/kislay-prasad/kim/commit/69105cb024d4e0e9d76fbe1ccaaa66654083c972). The earlier line-by-line comparison used [the merge of #161](https://github.com/kislay-prasad/kim/commit/f0faf5df306682cb51a217e3a40921d271141ee0) on `kim/desktop-local-policy`. This is the integrated development branch. [Main at audit time](https://github.com/kislay-prasad/kim/commit/44fb4f31f37fa3a54d7cb042fb1ebc2a2e6d07f0) is a separate snapshot. The original register's SHA-256 is `fcda3eb611690369423ea2ba98b9a98c6840f79deee8c749503e09b8352d3070`.
+The latest integration for this update is [`4c003a9`](https://github.com/kislay-prasad/kim/commit/4c003a92657e9ecfec673c4d8a05350404e01bf8), which contains #182 and #184 through #197. This update reconciled merge status, CI, the installer and the affected features. It did not repeat the line-by-line audit of all 43 areas, so the status counts are unchanged. The earlier line-by-line comparison used [the merge of #161](https://github.com/kislay-prasad/kim/commit/f0faf5df306682cb51a217e3a40921d271141ee0) on `kim/desktop-local-policy`. This is the integrated development branch. [Main at audit time](https://github.com/kislay-prasad/kim/commit/44fb4f31f37fa3a54d7cb042fb1ebc2a2e6d07f0) is a separate snapshot. The original register's SHA-256 is `fcda3eb611690369423ea2ba98b9a98c6840f79deee8c749503e09b8352d3070`.
 
-All 43 titles, tiers and acceptance targets match the supplied register. Each ID links to its evidence, gap, next engineering step and original acceptance target. The audit follows the KIM user path. Inherited OpenUltron utilities, test doubles and proposed changes alone cannot establish a working integration. PR references are selected history. Source links establish what was present at audit time.
+All 43 titles, tiers and acceptance targets match the supplied register. Each ID links to its evidence, gap, next engineering step and original acceptance target. The audit follows the KIM user path. Inherited KIM utilities, test doubles and proposed changes alone cannot establish a working integration. PR references are selected history. Source links establish what was present at audit time.
 
 | ID | Feature | Tier | Engineering | Windows 11 device |
 |---|---|---|---|---|
@@ -63,6 +63,44 @@ All 43 titles, tiers and acceptance targets match the supplied register. Each ID
 | [F42](feature-register.md#f42) | Cross-Device Continuity | Future | Missing | Unverified |
 | [F43](feature-register.md#f43) | Remote Companion | Future | Missing | Unverified |
 
+## Integrated state at `4c003a9`
+
+Every review listed as pending in the previous report is now on `kim/desktop-local-policy`. Git ancestry confirms the final head of #182 and of each review from #184 through #197. That includes #185, #192 and #193, which were merged through intermediate branches. [#197](https://github.com/kislay-prasad/kim/pull/197) was missing from the previous report and adds a one-minute health monitor for F12. No reviews were open at this snapshot.
+
+| Check | Result at `4c003a9` |
+|---|---|
+| [Hosted CI](https://github.com/kislay-prasad/kim/actions/runs/50926998683) | All 13 jobs passed. Linux 3.11 and 3.12 each reported 11,294 passed and 90 skipped. The primary Windows 3.12 and 3.13 suites each reported 1,079 passed and one skipped. |
+| Semgrep in the same run | Full scan ran 222 rules on 1,154 files and the differential scan ran 200 rules on four files, both with zero findings. The blocking control detected both intentional violations. |
+| Local Linux rerun, Python 3.12 | The 11 Python test files covering these changes reported 553 passed and 12 skipped. Eleven skips need Windows or a pinned container image. One needs the optional `faster_whisper` package. |
+| Local frontend rerun, Node 22.24.0 | TypeScript passed. 259 tests passed in 40 files. |
+| [Windows x64 package](https://github.com/kislay-prasad/kim/actions/runs/50926998593) | Build, download verification and hosted install, restart and uninstall passed. See the installer section below. |
+
+Hosted runners, simulated devices and injected transcripts do not establish microphone, speaker, GPU or laptop behavior.
+
+### Online model services
+
+**Owner decision, 23 December:** online chat services are allowed as an opt-in. Each is off until the owner turns it on, KIM shows when a chat is online, and it never switches to one silently. This replaces the earlier rule that limited chat models to local Ollama and direct Gemini.
+
+The change is in review in [#198](https://github.com/kislay-prasad/kim/pull/198). It is not yet integrated or tried on the laptop, and no live request was sent to any service.
+
+| Behaviour in #198 | Automated evidence and limit |
+|---|---|
+| OpenAI, Anthropic, Google Gemini, OpenRouter, Atlas Cloud, MiniMax and DeepSeek chat requests are refused while off, even with a saved key | [`test_online_services.py`](../../tests/server/test_online_services.py) covers the direct router and the cloud engine with dummy keys. |
+| An online chat from the main screen gets the typed conversation only, with no local agent or PC tools, saved memory or persona files | Tested on the streaming route with a fake service. Earlier turns of the same conversation are sent, including local replies. |
+| OpenAI image generation, transcription and speech need the OpenAI switch | Unit tests. |
+| Switches sit in Settings and the model picker, and the chat box shows an online or off notice | Frontend tests. The Settings switches were also clicked in a Linux browser against a local backend. |
+
+Not covered by the switches:
+
+| Finding | Evidence and limit |
+|---|---|
+| Choosing Gemini in voice chat still works without the Gemini switch | It is its own explicit choice on the Voice Mode screen. |
+| Research agents under `agents/hybrid` create their own provider clients | No default configuration selecting them was found. |
+| Separately configured LiteLLM, NIM or custom endpoints | Selecting one is a deliberate setup step. |
+| An OmniRoute engine remains | [`openai_compat_engines.py`](https://github.com/kislay-prasad/kim/blob/4c003a92657e9ecfec673c4d8a05350404e01bf8/src/ultron/engine/openai_compat_engines.py) defines it. No default configuration selecting it was found. |
+| Telegram voice replies try online Edge TTS first | [`telegram.py`](https://github.com/kislay-prasad/kim/blob/4c003a92657e9ecfec673c4d8a05350404e01bf8/src/ultron/channels/telegram.py) calls [`kim_voice.py`](https://github.com/kislay-prasad/kim/blob/4c003a92657e9ecfec673c4d8a05350404e01bf8/src/ultron/ultron_voice.py) before local Kokoro. Edge TTS is still an unresolved owner decision. This needs the Telegram channel to be configured. |
+| `render.yaml` describes a public OpenAI-backed server | The file enables automatic deployment. No evidence of an active deployment was found. |
+
 ## Changes since the first audit
 
 - **F16 moved from missing to partial.** [Local export search](local-search.md) can locate matches across three export folders and retained app totals in one approved query. The integration still lacks a persistent index and live connectors. [#134](https://github.com/kislay-prasad/kim/pull/134) closed when its base branch was removed. Its [replacement #136](https://github.com/kislay-prasad/kim/pull/136) adds app-name search. Say “Search local files and activity for Excel” and review the request before confirming.
@@ -74,7 +112,7 @@ All 43 titles, tiers and acceptance targets match the supplied register. Each ID
 
 - **F03** · [Spoken help](https://github.com/kislay-prasad/kim/pull/141) covers eight topics. “Voice commands for search” gives two examples without running a search. Test with an approval pending and confirm that asking for help leaves the change unsaved.
 - **F19 and F31** · [Project updates](https://github.com/kislay-prasad/kim/pull/140) skip entries without a task or deadline. Say “Read project updates before project three” to continue below project 3. Changes to lower-numbered projects appear on the next request.
-- **F31** · [Morning notices](https://github.com/kislay-prasad/kim/pull/142) require a saved schedule or explicit `ULTRON_BRIEF_TIME` configuration. Only the generic notice is scheduled. Test a locked session, an idle desktop, a restart before pickup and a wake after noon. Confirm that no private content plays automatically.
+- **F31** · [Morning notices](https://github.com/kislay-prasad/kim/pull/142) require a saved schedule or explicit `KIM_BRIEF_TIME` configuration. Only the generic notice is scheduled. Test a locked session, an idle desktop, a restart before pickup and a wake after noon. Confirm that no private content plays automatically.
 
 ## Integrated changes since #142
 
@@ -114,15 +152,15 @@ After #161 the integration gained #162, #170, #171, #169, #168, #166 and the #16
 |---|---|
 | Integrated [#179](https://github.com/kislay-prasad/kim/pull/179) | At the 20-second cutoff KIM pauses input. Stale recognition expires after 15 seconds. Local simulated tests passed. Measure the cutoff and latency with real speech. |
 | Integrated [#181](https://github.com/kislay-prasad/kim/pull/181) | A weather or search preview identifies Open-Meteo or Bing. Only “confirm” authorizes the reviewed query. The local mode rejects pending online approvals. Results stay out of model history. The legacy brief directs users to request live data separately. Tests used synthetic responses. Live availability remains unknown. |
-| Pending [#182](https://github.com/kislay-prasad/kim/pull/182) | This restores [#180](https://github.com/kislay-prasad/kim/pull/180) at `746642b` after the parent branch disappeared. Chat capture uses local Whisper, returns editable text and drops late callbacks. Local Kokoro read-aloud requires tray handoff. The integrated installer below excludes these changes. |
+| Integrated [#182](https://github.com/kislay-prasad/kim/pull/182) | This restores [#180](https://github.com/kislay-prasad/kim/pull/180) at `746642b` after the parent branch disappeared. Chat capture uses local Whisper, returns editable text and drops late callbacks. Local Kokoro read-aloud requires tray handoff. The current installer includes these changes. |
 
 An isolated checkout containing the integrated application code plus [#182](https://github.com/kislay-prasad/kim/pull/182) passed 2,274 selected Python tests with 120 skipped and 928 warnings. TypeScript and 233 frontend tests passed. The local differential and full scans initially flagged the low-level HTTPS client. After the transport change in `d710968`, differential Semgrep checked 27 files and full Semgrep checked 1,145 files with zero findings. The control found both intentional violations. No rules or exceptions changed.
 
 On Windows, test dictation while the tray has an approval pending, interrupt during transcription and repeat after sleep. For chat, switch conversation before a transcript arrives and verify the destination draft stays unchanged. Stop playback if the shared service disconnects. For online lookups use disposable text, cancel the preview and verify no query leaves the computer. Any live transmission needs separate permission.
 
-### Pending core assistant changes through #196
+### Core assistant changes through #197
 
-These reviews target the integration above. [#185](https://github.com/kislay-prasad/kim/pull/185) depends on [#184](https://github.com/kislay-prasad/kim/pull/184). [#192](https://github.com/kislay-prasad/kim/pull/192) depends on [#191](https://github.com/kislay-prasad/kim/pull/191). [#193](https://github.com/kislay-prasad/kim/pull/193) depends on [#189](https://github.com/kislay-prasad/kim/pull/189). No test installer for the combined changes has been verified.
+These reviews are integrated. The counts below were recorded per review before merging. [#185](https://github.com/kislay-prasad/kim/pull/185) depends on [#184](https://github.com/kislay-prasad/kim/pull/184). [#192](https://github.com/kislay-prasad/kim/pull/192) depends on [#191](https://github.com/kislay-prasad/kim/pull/191). [#193](https://github.com/kislay-prasad/kim/pull/193) depends on [#189](https://github.com/kislay-prasad/kim/pull/189). The current installer contains all of them.
 
 | Review | Change and local verification |
 |---|---|
@@ -139,6 +177,7 @@ These reviews target the integration above. [#185](https://github.com/kislay-pra
 | [#194](https://github.com/kislay-prasad/kim/pull/194) `9bb31e6` | Create a reviewed folder under local Documents or Downloads, move one file into it and undo that move. Redirection is refused for these destinations. 336 passed and five skipped. |
 | [#195](https://github.com/kislay-prasad/kim/pull/195) `5422fb9` | Review a monitor by number, then verify its identity and work area before moving both windows. Recheck desktop access and approval through workspace restore. 206 passed and two skipped. |
 | [#196](https://github.com/kislay-prasad/kim/pull/196) `06ec874` | Replace termination of matching processes with one WM_CLOSE for a reviewed foreground window. Check ownership, process start, handles, dialogs and authorization. 217 passed and one skipped. |
+| [#197](https://github.com/kislay-prasad/kim/pull/197) `715e1a9` | Collect 12 health samples over one approved minute, then report them on request. Discard readings on stop, lock or mode change. 189 passed. |
 
 **Hosted CI.** [#182](https://github.com/kislay-prasad/kim/pull/182) passed all 13 [CI jobs](https://github.com/kislay-prasad/kim/actions/runs/50814949842). Each Linux job passed 11,147 tests with 88 skips. Each Windows job passed 939 with one skip. Full Semgrep checked 1,145 files and differential checked 10 with zero findings. The control caught both violations.
 
@@ -164,9 +203,9 @@ The later [#186 Linux run](https://github.com/kislay-prasad/kim/actions/runs/508
 
 **Local combined verification.** Applied #182 through #187 to `69105cb` in a disposable checkout. After the fixture correction, 2,316 selected Python tests passed with 120 skipped and 928 warnings. TypeScript and 245 frontend tests passed. A full scan timed out on one voice page rule in the first run. The unchanged blocking policy passed on rerun with zero findings from 222 rules on 1,145 files, including all 139 tracked frontend TypeScript and TSX files. Differential Semgrep checked 18 files with zero findings. The negative control blocked both fixtures. Adding frontend-only #188 to the combined checkout passed TypeScript and 251 frontend tests. These checks use simulated devices and services. They do not measure speech quality or timing on the laptop.
 
-**Combined checkout through #192.** Applied #182 through #192 locally to `69105cb`, including #186 at `d622d84` and the earlier documentation revision `6c70a5d`. The server, voice ID, security, KIM deployment and local selection tests passed 2,365 cases with 120 skips and 928 warnings. TypeScript and 256 frontend tests passed. Ruff passed from the checkout root and verified formatting for 1,532 files. Full Semgrep ran 222 rules on 1,148 files, including all 141 tracked frontend TypeScript and TSX files. Differential Semgrep ran 221 rules on 26 files. Both returned zero findings and no scan errors. The control detected both intentional violations. The combined checkout has no physical acceptance or installer result.
+**Combined checkout through #192.** Applied #182 through #192 locally to `69105cb`, including #186 at `d622d84` and the earlier documentation revision `6c70a5d`. The server, voice ID, security, KIM deployment and local selection tests passed 2,365 cases with 120 skips and 928 warnings. TypeScript and 256 frontend tests passed. Ruff passed from the checkout root and verified formatting for 1,532 files. Full Semgrep ran 222 rules on 1,148 files, including all 141 tracked frontend TypeScript and TSX files. Differential Semgrep ran 221 rules on 26 files. Both returned zero findings and no scan errors. The control detected both intentional violations. That checkout had no physical acceptance or installer result.
 
-**Combined checkout through #196.** Applied the review diffs locally over `69105cb` with #183 at `e80a107` and #186 at `6774013`. Selected Python tests passed 2,420 with 122 skipped. TypeScript and 259 frontend tests passed, as did Ruff checks, formatting and the offline session, backup and redacted memory probes. Full Semgrep ran 222 rules across 1,153 files with zero findings. Differential ran 221 rules across 37 files with zero findings. Both seeded violations blocked as expected. This Linux run includes test doubles. The [#191 Windows failure](https://github.com/kislay-prasad/kim/actions/runs/50819189409/job/156836978119) timed out in a PowerShell alias probe. A hosted retry was requested. Checks for #186, #191, #195 and #196 were still pending at this snapshot.
+**Combined checkout through #196.** Applied the review diffs locally over `69105cb` with #183 at `e80a107` and #186 at `6774013`. Selected Python tests passed 2,420 with 122 skipped. TypeScript and 259 frontend tests passed, as did Ruff checks, formatting and the offline session, backup and redacted memory probes. Full Semgrep ran 222 rules across 1,153 files with zero findings. Differential ran 221 rules across 37 files with zero findings. Both seeded violations blocked as expected. This Linux run includes test doubles. The [#191 Windows failure](https://github.com/kislay-prasad/kim/actions/runs/50819189409/job/156836978119) timed out in a PowerShell alias probe. A hosted retry was requested. Checks for #186, #191, #195 and #196 were still pending when this was recorded. [#191 CI](https://github.com/kislay-prasad/kim/actions/runs/50890878781) later passed at `ea47084`, and the integrated run above covers all four.
 
 **Windows follow-up.** Select disposable text, ask for a summary, switch windows before confirmation and verify refusal. Change the selection during inference and check that the answer is withheld. Repeat with a password field and a locked desktop. With a harmless action pending, play back a recording of the prompt, try an immediate “sure,” then cancel and check the action log. Test a fresh confirmation after silence. Suspend during capture, then verify the previous audio cannot authorize an action. Measure speech end, transcription, first reply and audible playback separately.
 
@@ -188,7 +227,18 @@ An isolated checkout applied the seven implementation changes over #161 without 
 
 [The earlier #167 Windows run](https://github.com/kislay-prasad/kim/actions/runs/50698368964/job/156441320080) timed out during the PowerShell Store alias test. [Replacement #169](https://github.com/kislay-prasad/kim/actions/runs/50698866242) passed with the same head. No timeouts or test gates changed.
 
-### Verified x64 test installer
+### Current x64 test installer
+
+[Download the unsigned test artifact](https://github.com/kislay-prasad/kim/actions/runs/50926998593/artifacts/17491509965) before its scheduled expiry on 28 December 2026. The [Windows run](https://github.com/kislay-prasad/kim/actions/runs/50926998593) built integration commit `4c003a92657e9ecfec673c4d8a05350404e01bf8`, which includes every change through #197. Use this build for laptop acceptance.
+
+| File | SHA-256 |
+|---|---|
+| KIM_1.0.1_x64-setup.exe | `1127da8e23c844af466d93393ded4b639e46213f8924ae7924dae895d58639f9` |
+| Artifact ZIP | `278034b15f8c08f680153e1b5cbc730e745c376f914b01aa656bce990fe25123` |
+
+The [build job](https://github.com/kislay-prasad/kim/actions/runs/50926998593/job/157209506690) recorded 14,622 runtime files. The [download check](https://github.com/kislay-prasad/kim/actions/runs/50926998593/job/157218021828) matched both hashes. A [hosted Windows runner](https://github.com/kislay-prasad/kim/actions/runs/50926998593/job/157218100025) verified install, restart and uninstall. This covers one unsigned build, without an independent rebuild comparison or a physical laptop test. The version number is the same as the earlier build, so compare hashes before installing.
+
+### Earlier x64 test installer through #181
 
 [Download the unsigned test artifact](https://github.com/kislay-prasad/kim/actions/runs/50768763792/artifacts/17423694695) before its scheduled expiry on 28 December 2026. The [Windows run](https://github.com/kislay-prasad/kim/actions/runs/50768763792) built integration commit `69105cb024d4e0e9d76fbe1ccaaa66654083c972`. This build includes the WebView session changes and excludes #182.
 
@@ -228,7 +278,7 @@ PYTHONPATH="$PWD/src" PYTHONDONTWRITEBYTECODE=1 python -m pytest tests/server te
 
 ## Recommended order of work
 
-1. **Verify local provider isolation on Windows.** [Startup](https://github.com/kislay-prasad/kim/blob/c2236726eeed50d51107ff8325105b0cd01f9b1e/src/ultron/cli/serve.py#L268-L365) now pins configured or explicit Ollama, skips ambient cloud initialization and checks installed models. [Local chat and vision](https://github.com/kislay-prasad/kim/blob/75ff93d3246f745c943ebd49e499dd04f8310b52/src/ultron/server/voice_ollama.py#L110) reject ambiguous remote metadata. Run the packaged desktop with dummy keys, proxy settings, an unavailable model and network monitoring. Verify every entry point uses only the chosen local model or fails clearly. Allow Gemini direct only by explicit choice. Claude Desktop remains a launchable application.
+1. **Verify model isolation on Windows.** After #198 is integrated, run the packaged desktop with dummy keys, proxy settings, an unavailable model and network monitoring. With every switch off, verify each entry point uses only the chosen local model or fails clearly. Turn one service on and confirm only that service is contacted. [Startup](https://github.com/kislay-prasad/kim/blob/c2236726eeed50d51107ff8325105b0cd01f9b1e/src/ultron/cli/serve.py#L268-L365) pins configured or explicit Ollama and [local chat and vision](https://github.com/kislay-prasad/kim/blob/75ff93d3246f745c943ebd49e499dd04f8310b52/src/ultron/server/voice_ollama.py#L110) reject ambiguous remote metadata. Claude Desktop remains a launchable application.
 2. **Prove one control path.** Trace tray, command centre, shortcuts, legacy tools and roles through one orchestrator, permission system and memory. Require approval by default for every consequential action. Test cancellation, stale targets, account changes, revocation and restart across surfaces. Prioritize F03, F15, F38, F39 and F41.
 3. **Prove the independent Windows installation and daily voice loop.** Install on a clean Windows 11 account without developer tools. Test offline launch, wake, microphone changes, interruption, speech output, reboot, recovery and uninstall. Exercise F08, F09, F14, F21, F24 and F31 against real files, windows and reminders.
 4. **Resolve product decisions before enabling sensitive integrations.** F27 and F28 need participant consent and withdrawal rules. F32 references a section 7b absent from the supplied architecture review, which goes from section 7 to 8. Recover the test-contact criteria before sign-off. F33 needs a licensed, approved model path within the existing provider policy. F40 needs publisher trust governance. Keep F42 and F43 disabled until pairing, revocation and reduced privileges pass review.
@@ -237,6 +287,8 @@ PYTHONPATH="$PWD/src" PYTHONDONTWRITEBYTECODE=1 python -m pytest tests/server te
 
 | Area | Recommended default | Alternative and trade-off |
 |---|---|---|
+| Edge TTS | Block it and use local Kokoro only. | Allowing it as a fallback sends reply text to an online service and needs explicit approval. |
+| OmniRoute | Leave it unselected. It is outside the opt-in decision. | Adding it as a switchable service needs explicit approval. |
 | F27 and F28 | Keep capture off. Require reviewed jurisdiction rules, explicit all-party consent per session, immediate withdrawal and deletion controls. Use synthetic fixtures only pending agreement. | A policy for specific jurisdictions requires legal review and clear retention limits. |
 | F33 | Keep generation off. Evaluate a licensed local model within the memory budget before any installation. | A separately approved direct Gemini image capability could reduce local GPU demand but sends content off-device. No cloud image path is approved here. |
 | F32 | Obtain the original section 7b contact tests. | Approve replacement criteria covering recipient identity, preview changes, cancellation and independently confirmed delivery. |

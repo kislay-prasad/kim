@@ -9,7 +9,7 @@ from typing import Generator
 
 import pytest
 
-from ultron.telemetry.batch import BatchMetrics, EnergyBatch
+from kim.telemetry.batch import BatchMetrics, EnergyBatch
 
 # ---------------------------------------------------------------------------
 # BatchMetrics defaults

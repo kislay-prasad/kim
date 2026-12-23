@@ -1,12 +1,12 @@
-site_name: Ultron
-site_url: https://codeWithNitish01.github.io/OpenUltron/
+site_name: KIM
+site_url: https://github.com/kislay-prasad/kim/tree/main/docs/
 site_description: Personal AI, On Personal Devices
-site_author: Ultron Contributors
-repo_url: https://github.com/codeWithNitish01/OpenUltron
-repo_name: codeWithNitish01/OpenUltron
+site_author: KIM Contributors
+repo_url: https://github.com/kislay-prasad/kim
+repo_name: kislay-prasad/kim
 edit_uri: edit/main/docs/
 
-copyright: Copyright &copy; 2026 Ultron Contributors
+copyright: Copyright &copy; 2026 KIM Contributors
 
 theme:
   name: material
@@ -136,10 +136,10 @@ extra:
   algolia:
     app_id: ""       # Fill after DocSearch approval
     api_key: ""      # Search-only key
-    index_name: ""   # e.g. "openjarvis"
+    index_name: ""   # e.g. "kim"
   social:
     - icon: fontawesome/brands/github
-      link: https://github.com/codeWithNitish01/OpenUltron
+      link: https://github.com/kislay-prasad/kim
 
 nav:
   - Home: index.md

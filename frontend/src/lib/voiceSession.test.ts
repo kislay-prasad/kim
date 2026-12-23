@@ -1,9 +1,10 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { canAnnounceEvent, PreviewPlayback, rememberTurn, voiceCommand } from './voiceSession';
 
-it('accepts KIM and the legacy wake word at the beginning', () => {
+it('accepts only KIM as the wake word, at the beginning', () => {
   expect(voiceCommand('Hey Kim, what time is it?', false)).toBe('what time is it?');
-  expect(voiceCommand('Ultron, list reminders', false)).toBe('list reminders');
+  expect(voiceCommand('Kim, list reminders', false)).toBe('list reminders');
+  expect(voiceCommand('Ultron, list reminders', false)).toBeNull();
   expect(voiceCommand('Kimberly, yes', false)).toBeNull();
   expect(voiceCommand('Tell Kim yes', false)).toBeNull();
 });
@@ -46,4 +47,15 @@ it('withholds approvals for silent, partial and interrupted playback', () => {
   expect(prompt.receipt(id, false)).toBeNull();
   expect(prompt.receipt(id, true)).toBe(id);
   expect(prompt.receipt(null, true)).toBeNull();
+});
+
+describe('how speech-to-text spells Hey Kim', () => {
+  it.each(['Hey Kym, open notepad', 'Hey, Keem open notepad', 'Hey Gim open notepad', 'Hey Tim, open notepad', 'Heykim open notepad'])(
+    'hears %s', (said) => expect(voiceCommand(said, false)).toBe('open notepad'),
+  );
+
+  it('does not wake on a name without "hey"', () => {
+    expect(voiceCommand('Tim, open notepad', false)).toBeNull();
+    expect(voiceCommand('hey there, open notepad', false)).toBeNull();
+  });
 });

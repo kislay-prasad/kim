@@ -6,8 +6,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from ultron.core.registry import SpeechRegistry
-from ultron.speech.faster_whisper import FasterWhisperBackend
+from kim.core.registry import SpeechRegistry
+from kim.speech.faster_whisper import FasterWhisperBackend
 
 
 @pytest.fixture(autouse=True)
@@ -24,7 +24,7 @@ def test_faster_whisper_backend_registers():
 
 def test_faster_whisper_transcribe(cached_model):
     """Transcribe returns a TranscriptionResult."""
-    from ultron.speech._stubs import TranscriptionResult
+    from kim.speech._stubs import TranscriptionResult
 
     mock_model = MagicMock()
     mock_segment = MagicMock()
@@ -41,10 +41,10 @@ def test_faster_whisper_transcribe(cached_model):
     mock_model.transcribe.return_value = ([mock_segment], mock_info)
 
     with patch(
-        "ultron.speech.faster_whisper.WhisperModel",
+        "kim.speech.faster_whisper.WhisperModel",
         return_value=mock_model,
     ):
-        from ultron.speech.faster_whisper import FasterWhisperBackend
+        from kim.speech.faster_whisper import FasterWhisperBackend
 
         backend = FasterWhisperBackend(model_size="base", device="cpu")
         result = backend.transcribe(b"fake audio bytes")
@@ -82,7 +82,7 @@ def test_faster_whisper_transcribe_temp_file_reopenable_and_removed(cached_model
     mock_model.transcribe.side_effect = fake_transcribe
 
     with patch(
-        "ultron.speech.faster_whisper.WhisperModel",
+        "kim.speech.faster_whisper.WhisperModel",
         return_value=mock_model,
     ):
         backend = FasterWhisperBackend(model_size="base", device="cpu")
@@ -106,7 +106,7 @@ def test_faster_whisper_transcribe_removes_temp_file_on_error(cached_model):
     mock_model.transcribe.side_effect = fake_transcribe
 
     with patch(
-        "ultron.speech.faster_whisper.WhisperModel",
+        "kim.speech.faster_whisper.WhisperModel",
         return_value=mock_model,
     ):
         backend = FasterWhisperBackend(model_size="base", device="cpu")
@@ -123,11 +123,11 @@ def test_faster_whisper_falls_back_from_unsupported_float16(cached_model):
 
     with (
         patch(
-            "ultron.speech.faster_whisper.WhisperModel",
+            "kim.speech.faster_whisper.WhisperModel",
             return_value=mock_model,
         ) as mock_whisper,
         patch(
-            "ultron.speech.faster_whisper.ctranslate2",
+            "kim.speech.faster_whisper.ctranslate2",
             MagicMock(
                 get_supported_compute_types=MagicMock(return_value={"float32", "int8"})
             ),
@@ -150,7 +150,7 @@ def test_faster_whisper_falls_back_from_unsupported_float16(cached_model):
 
 
 def test_faster_whisper_missing_dependency_hint_uses_desktop_extra():
-    with patch("ultron.speech.faster_whisper.WhisperModel", new=None):
+    with patch("kim.speech.faster_whisper.WhisperModel", new=None):
         backend = FasterWhisperBackend()
 
         with pytest.raises(ImportError) as excinfo:
@@ -163,7 +163,7 @@ def test_faster_whisper_missing_dependency_hint_uses_desktop_extra():
 def test_faster_whisper_health_no_model():
     """Health returns False before model is loaded."""
     with patch(
-        "ultron.speech.faster_whisper.WhisperModel",
+        "kim.speech.faster_whisper.WhisperModel",
         new=None,
     ):
         backend = FasterWhisperBackend()
@@ -173,7 +173,7 @@ def test_faster_whisper_health_no_model():
 
 def test_faster_whisper_health_captures_load_error(cached_model):
     with patch(
-        "ultron.speech.faster_whisper.WhisperModel",
+        "kim.speech.faster_whisper.WhisperModel",
         side_effect=RuntimeError("missing cublas64_12.dll"),
     ):
         backend = FasterWhisperBackend()
@@ -183,8 +183,8 @@ def test_faster_whisper_health_captures_load_error(cached_model):
 
 def test_faster_whisper_supported_formats():
     """Backend supports standard audio formats."""
-    with patch("ultron.speech.faster_whisper.WhisperModel"):
-        from ultron.speech.faster_whisper import FasterWhisperBackend
+    with patch("kim.speech.faster_whisper.WhisperModel"):
+        from kim.speech.faster_whisper import FasterWhisperBackend
 
         backend = FasterWhisperBackend.__new__(FasterWhisperBackend)
         formats = backend.supported_formats()
@@ -217,7 +217,7 @@ def test_incomplete_snapshot_stops_before_model_load_and_retries(
     else:
         asset.unlink()
     backend = FasterWhisperBackend()
-    with patch("ultron.speech.faster_whisper.WhisperModel") as load:
+    with patch("kim.speech.faster_whisper.WhisperModel") as load:
         assert not backend.health()
         assert "incomplete" in backend.last_error()
         load.assert_not_called()
@@ -230,7 +230,7 @@ def test_incomplete_snapshot_stops_before_model_load_and_retries(
 def test_cache_miss_is_private_and_does_not_retry_online(cached_model, caplog):
     cached_model.side_effect = OSError("private cache path")
     backend = FasterWhisperBackend()
-    with patch("ultron.speech.faster_whisper.WhisperModel") as load:
+    with patch("kim.speech.faster_whisper.WhisperModel") as load:
         with pytest.raises(FileNotFoundError, match="not cached"):
             backend.transcribe(b"audio")
         load.assert_not_called()
@@ -241,7 +241,7 @@ def test_cache_miss_is_private_and_does_not_retry_online(cached_model, caplog):
 
 def test_local_directory_bypasses_hub_lookup(cached_model):
     backend = FasterWhisperBackend(model_size=cached_model.return_value)
-    with patch("ultron.speech.faster_whisper.WhisperModel") as load:
+    with patch("kim.speech.faster_whisper.WhisperModel") as load:
         assert backend.health()
         assert backend.health()
         cached_model.assert_not_called()
@@ -254,7 +254,26 @@ def test_local_directory_bypasses_hub_lookup(cached_model):
     "path", [r"\\host\share", "//host/share", "https://host/model"]
 )
 def test_network_paths_are_rejected_before_lookup(cached_model, path):
-    with patch("ultron.speech.faster_whisper.WhisperModel") as load:
+    with patch("kim.speech.faster_whisper.WhisperModel") as load:
         assert not FasterWhisperBackend(model_size=path).health()
         cached_model.assert_not_called()
         load.assert_not_called()
+
+
+def test_missing_cuda_libraries_fall_back_to_the_processor(cached_model):
+    """An NVIDIA PC without the CUDA files must still understand speech."""
+    broken = MagicMock()
+    broken.transcribe.side_effect = RuntimeError(
+        "Library cublas64_12.dll is not found or cannot be loaded"
+    )
+    working = MagicMock()
+    working.transcribe.return_value = (
+        [SimpleNamespace(text=" hey kim", start=0.0, end=1.0)],
+        SimpleNamespace(language="en", language_probability=0.9, duration=1.0),
+    )
+    with patch(
+        "kim.speech.faster_whisper.WhisperModel", side_effect=[broken, working]
+    ) as model:
+        backend = FasterWhisperBackend(model_size="base", device="auto")
+        assert backend.transcribe(b"audio").text == "hey kim"
+    assert model.call_args_list[-1].kwargs["device"] == "cpu"

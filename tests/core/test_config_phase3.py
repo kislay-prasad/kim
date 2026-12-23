@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from ultron.core.config import (
+from kim.core.config import (
     AgentConfig,
     HardwareInfo,
+    KimConfig,
     ServerConfig,
-    UltronConfig,
     generate_default_toml,
 )
 
@@ -49,14 +49,14 @@ class TestServerConfig:
         assert cfg.port == 9000
 
 
-class TestUltronConfig:
+class TestKimConfig:
     def test_has_server(self):
-        cfg = UltronConfig()
+        cfg = KimConfig()
         assert hasattr(cfg, "server")
         assert isinstance(cfg.server, ServerConfig)
 
     def test_agent_config_expanded(self):
-        cfg = UltronConfig()
+        cfg = KimConfig()
         assert hasattr(cfg.agent, "default_tools")  # backward-compat property
         assert hasattr(cfg.agent, "tools")
         assert hasattr(cfg.agent, "objective")

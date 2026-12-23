@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { ConversationList } from './ConversationList';
 import { useAppStore } from '../../lib/store';
+import { LavaLogo } from '../LavaLogo';
 
 export function Sidebar() {
   const navigate = useNavigate();
@@ -55,7 +56,7 @@ export function Sidebar() {
 
   const navItems = [
     { path: '/', icon: MessageSquare, label: 'Chat' },
-    { path: '/ultron', icon: AudioLines, label: 'Voice Mode' },
+    { path: '/kim', icon: AudioLines, label: 'Voice Mode' },
     { path: '/dashboard', icon: BarChart3, label: 'Dashboard' },
     { path: '/data-sources', icon: Database, label: 'Data Sources' },
     { path: '/agents', icon: Bot, label: 'Agents' },
@@ -104,6 +105,10 @@ export function Sidebar() {
             >
               <PanelLeftClose size={18} />
             </button>
+            <div className="flex items-center gap-1 mr-auto">
+              <LavaLogo size={48} className="rounded-xl bg-[#0b0706]" />
+              <span className="font-semibold tracking-widest" style={{ color: 'var(--color-text)' }}>KIM</span>
+            </div>
             <div className="flex items-center gap-1">
               <button
                 onClick={() => updateSettings({ theme: nextTheme })}

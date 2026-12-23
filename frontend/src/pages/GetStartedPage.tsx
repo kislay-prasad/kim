@@ -19,7 +19,7 @@ import {
 import { isTauri, checkHealth } from '../lib/api';
 
 const GITHUB_BASE =
-  'https://github.com/codeWithNitish01/OpenUltron/releases/latest/download';
+  'https://github.com/kislay-prasad/kim/releases';
 
 interface Platform {
   id: string;
@@ -34,35 +34,35 @@ const PLATFORMS: Platform[] = [
     id: 'mac-arm',
     label: 'macOS (Apple Silicon)',
     shortLabel: 'macOS (Apple Silicon)',
-    file: 'Ultron_universal.dmg',
+    file: 'KIM_universal.dmg',
     icon: Apple,
   },
   {
     id: 'mac-intel',
     label: 'macOS (Intel)',
     shortLabel: 'macOS (Intel)',
-    file: 'Ultron_universal.dmg',
+    file: 'KIM_universal.dmg',
     icon: Apple,
   },
   {
     id: 'windows',
     label: 'Windows (64-bit)',
     shortLabel: 'Windows (64-bit)',
-    file: 'Ultron_x64-setup.exe',
+    file: 'KIM_x64-setup.exe',
     icon: Monitor,
   },
   {
     id: 'linux-deb',
     label: 'Linux (DEB)',
     shortLabel: 'Linux (DEB)',
-    file: 'Ultron_amd64.deb',
+    file: 'KIM_amd64.deb',
     icon: Terminal,
   },
   {
     id: 'linux-rpm',
     label: 'Linux (RPM)',
     shortLabel: 'Linux (RPM)',
-    file: 'Ultron_x86_64.rpm',
+    file: 'KIM_x86_64.rpm',
     icon: Terminal,
   },
 ];
@@ -199,7 +199,7 @@ function HostedView() {
         <Sparkles size={32} />
       </div>
       <h1 className="text-3xl font-bold mb-2" style={{ color: 'var(--color-text)' }}>
-        Ultron
+        KIM
       </h1>
       <p
         className="text-sm mb-6 leading-relaxed max-w-md mx-auto"
@@ -263,7 +263,7 @@ function DesktopView() {
           <Sparkles size={32} />
         </div>
         <h1 className="text-3xl font-bold mb-2" style={{ color: 'var(--color-text)' }}>
-          Ultron Desktop
+          KIM Desktop
         </h1>
         <p
           className="text-sm mb-4 leading-relaxed max-w-md mx-auto"
@@ -336,7 +336,7 @@ function SelfHostedView() {
           <Sparkles size={32} />
         </div>
         <h1 className="text-3xl font-bold mb-2" style={{ color: 'var(--color-text)' }}>
-          Ultron
+          KIM
         </h1>
         <p
           className="text-sm mb-4 leading-relaxed max-w-md mx-auto"
@@ -370,7 +370,7 @@ function SelfHostedView() {
           </p>
 
           <a
-            href={`${GITHUB_BASE}/${primary.file}`}
+            href={GITHUB_BASE}
             className="inline-flex items-center gap-2.5 px-6 py-3 rounded-xl text-sm font-medium transition-opacity cursor-pointer"
             style={{ background: 'var(--color-accent)', color: 'var(--color-on-accent)' }}
             onMouseEnter={(e) => (e.currentTarget.style.opacity = '0.9')}
@@ -387,7 +387,7 @@ function SelfHostedView() {
             {others.map((p) => (
               <a
                 key={p.id}
-                href={`${GITHUB_BASE}/${p.file}`}
+                href={GITHUB_BASE}
                 className="text-[11px] underline underline-offset-2 transition-colors"
                 style={{ color: 'var(--color-text-secondary)' }}
                 onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--color-accent)')}
@@ -406,18 +406,18 @@ function SelfHostedView() {
           <p className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
             Clone and install (Python 3.10+ required):
           </p>
-          <CodeBlock code={"git clone https://github.com/codeWithNitish01/OpenUltron.git\ncd OpenUltron\nuv sync"} />
+          <CodeBlock code={"git clone https://github.com/kislay-prasad/kim.git\ncd kim\nuv sync"} />
           <p className="text-xs mt-1" style={{ color: 'var(--color-text-secondary)' }}>
             Then get started:
           </p>
-          <CodeBlock code={"ultron init\nultron doctor\nultron chat"} />
+          <CodeBlock code={"kim init\nkim doctor\nkim chat"} />
         </Section>
 
         <Section icon={Globe} title="Browser App (Self-Hosted)">
           <p className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
             Launch the API server to get the full UI in your browser:
           </p>
-          <CodeBlock code={"git clone https://github.com/codeWithNitish01/OpenUltron.git\ncd OpenUltron\nuv sync --extra desktop\nultron serve --port 8000"} />
+          <CodeBlock code={"git clone https://github.com/kislay-prasad/kim.git\ncd kim\nuv sync --extra desktop\nkim serve --port 8000"} />
           <p className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
             The chat, dashboard, energy profiling, and cost comparison all run
             locally on your machine.
@@ -428,7 +428,7 @@ function SelfHostedView() {
           <p className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
             Deploy with Docker Compose for a zero-setup hosted instance:
           </p>
-          <CodeBlock code={"git clone https://github.com/codeWithNitish01/OpenUltron.git\ncd OpenUltron\ndocker compose -f deploy/docker/docker-compose.yml up -d"} />
+          <CodeBlock code={"git clone https://github.com/kislay-prasad/kim.git\ncd kim\ndocker compose -f deploy/docker/docker-compose.yml up -d"} />
           <p className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
             This starts both the API server and Ollama. The web UI is bundled and
             served automatically at port 8000.

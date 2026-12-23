@@ -6,14 +6,14 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from ultron.bench.throughput import ThroughputBenchmark
-from ultron.core.registry import BenchmarkRegistry
+from kim.bench.throughput import ThroughputBenchmark
+from kim.core.registry import BenchmarkRegistry
 
 
 @pytest.fixture(autouse=True)
 def _register_throughput():
     """Re-register throughput benchmark after registry clear."""
-    from ultron.bench.throughput import ensure_registered
+    from kim.bench.throughput import ensure_registered
 
     ensure_registered()
 

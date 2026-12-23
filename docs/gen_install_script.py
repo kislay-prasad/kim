@@ -2,11 +2,11 @@
 
 Serves the installers at::
 
-    https://codeWithNitish01.github.io/OpenUltron/install.sh   (Linux / macOS / WSL2)
-    https://codeWithNitish01.github.io/OpenUltron/install.ps1  (native Windows)
+    https://raw.githubusercontent.com/kislay-prasad/kim/main/scripts/install/install.sh   (Linux / macOS / WSL2)
+    https://raw.githubusercontent.com/kislay-prasad/kim/main/deploy/windows/install.ps1  (native Windows)
 
 so users have an HTTPS-valid, project-controlled install URL that does not
-depend on the externally-hosted ``openjarvis.ai`` domain — whose TLS config
+depend on the externally-hosted ``the former project domain`` domain — whose TLS config
 broke and which the project does not control (issue #337).
 
 Single source of truth: the scripts live under ``scripts/install/`` and

@@ -10,7 +10,7 @@ pytest.importorskip("fastapi")
 from fastapi import FastAPI  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from ultron.server import ultron_brain, voice_ollama  # noqa: E402
+from kim.server import kim_brain, voice_ollama  # noqa: E402
 
 MESSAGES = [{"role": "user", "content": "private story"}]
 URL = "http://127.0.0.1:11434"
@@ -40,9 +40,9 @@ def ollama(monkeypatch):
         return client(transport=httpx.MockTransport(respond), **kwargs)
 
     monkeypatch.setattr(voice_ollama.httpx, "Client", factory)
-    monkeypatch.setattr(ultron_brain, "LOCAL_URL", URL)
+    monkeypatch.setattr(kim_brain, "LOCAL_URL", URL)
     monkeypatch.setattr(
-        ultron_brain, "_chat_stream", lambda *_: pytest.fail("unexpected fallback")
+        kim_brain, "_chat_stream", lambda *_: pytest.fail("unexpected fallback")
     )
     return requests, metadata, packets
 
@@ -52,10 +52,10 @@ def test_server_choice_overrides_request(ollama):
     app = FastAPI()
     app.state.engine_name = "ollama"
     app.state.model = "installed:4b"
-    app.include_router(ultron_brain.ultron_router)
+    app.include_router(kim_brain.kim_router)
     with TestClient(app, base_url="http://localhost") as client:
         response = client.post(
-            "/v1/ultron/reply/stream",
+            "/v1/kim/reply/stream",
             json={"messages": MESSAGES, "local_model": "other"},
         )
     assert response.text == "Part one. Part two."
@@ -87,7 +87,7 @@ def test_unverified_model_receives_no_transcript(ollama, details):
     requests, metadata, _ = ollama
     metadata.clear()
     metadata.update(details)
-    text, _ = ultron_brain.reply("local", MESSAGES, local_model="demo")
+    text, _ = kim_brain.reply("local", MESSAGES, local_model="demo")
     assert "couldn't verify" in text
     assert requests == [{"model": "demo"}]
 
@@ -95,7 +95,7 @@ def test_unverified_model_receives_no_transcript(ollama, details):
 def test_incomplete_stream_reports_failure_without_retry(ollama):
     requests, _, packets = ollama
     packets.pop()
-    text, _ = ultron_brain.reply("local", MESSAGES, local_model="demo")
+    text, _ = kim_brain.reply("local", MESSAGES, local_model="demo")
     assert "Part one" in text and "could not finish" in text
     assert len(requests) == 2
 
@@ -124,9 +124,9 @@ def restarting(monkeypatch):
         "Client",
         lambda **kw: client(transport=httpx.MockTransport(handle), **kw),
     )
-    monkeypatch.setattr(ultron_brain, "LOCAL_URL", URL)
+    monkeypatch.setattr(kim_brain, "LOCAL_URL", URL)
     monkeypatch.setattr(
-        ultron_brain,
+        kim_brain,
         "_chat_stream",
         lambda *_: pytest.fail("unexpected cloud fallback"),
     )
@@ -153,8 +153,8 @@ def starting_service(monkeypatch):
         "Client",
         lambda **kw: client(transport=httpx.MockTransport(respond), **kw),
     )
-    monkeypatch.setattr(ultron_brain, "LOCAL_URL", URL)
-    monkeypatch.setattr(ultron_brain, "_chat_stream", lambda *_: pytest.fail("cloud"))
+    monkeypatch.setattr(kim_brain, "LOCAL_URL", URL)
+    monkeypatch.setattr(kim_brain, "_chat_stream", lambda *_: pytest.fail("cloud"))
     monkeypatch.setattr(voice_ollama, "_available_ram", lambda: 4 * 1024**3)
     stop = threading.Event()
     monkeypatch.setattr(
@@ -186,7 +186,7 @@ def test_unavailable_service_never_receives_prompt(starting_service, retry_after
     responses.extend(
         httpx.Response(503, text="private", headers=headers) for _ in range(3)
     )
-    events = list(ultron_brain.reply_events("starting", MESSAGES, local_model="demo"))
+    events = list(kim_brain.reply_events("starting", MESSAGES, local_model="demo"))
     assert events[0] == {"type": "error"}
     assert "temporarily unavailable" in events[1] and "private" not in events[1]
     assert calls == [("/api/show", {"model": "demo"})] * (1 if retry_after else 3)
@@ -239,7 +239,7 @@ def test_chat_503_is_never_replayed(starting_service):
 def test_reconnect_only_repeats_metadata_and_keeps_context(restarting):
     calls, _, _ = restarting
     conversation = [{"role": "assistant", "content": "context"}, *MESSAGES]
-    events = list(ultron_brain.reply_events("resume", conversation, local_model="demo"))
+    events = list(kim_brain.reply_events("resume", conversation, local_model="demo"))
     assert events == ["done", {"type": "chat_complete"}]
     assert calls[:2] == [("/api/show", {"model": "demo"})] * 2
     assert len(calls) == 3 and calls[2][0] == "/api/chat"
@@ -249,7 +249,7 @@ def test_reconnect_only_repeats_metadata_and_keeps_context(restarting):
 def test_unavailable_ollama_stops_after_bounded_probes(restarting):
     calls, failures, _ = restarting
     failures.extend(["/api/show"] * 3)
-    events = list(ultron_brain.reply_events("offline", MESSAGES, local_model="demo"))
+    events = list(kim_brain.reply_events("offline", MESSAGES, local_model="demo"))
     assert events[0] == {"type": "error"}
     assert "run diagnostics" in events[1] and "private" not in events[1]
     assert calls == [("/api/show", {"model": "demo"})] * 3
@@ -274,7 +274,7 @@ def test_stop_while_waiting_prevents_another_probe(restarting, monkeypatch):
 def test_reconnected_service_must_still_prove_local_model(restarting):
     calls, _, metadata = restarting
     metadata["remote_host"] = "remote"
-    text, _ = ultron_brain.reply("changed", MESSAGES, local_model="demo")
+    text, _ = kim_brain.reply("changed", MESSAGES, local_model="demo")
     assert "couldn't verify" in text
     assert calls == [("/api/show", {"model": "demo"})] * 2
 
@@ -282,7 +282,7 @@ def test_reconnected_service_must_still_prove_local_model(restarting):
 def test_chat_connection_refusal_never_replays_the_question(restarting):
     calls, failures, _ = restarting
     failures[:] = ["/api/chat"]
-    text, _ = ultron_brain.reply("submitted", MESSAGES, local_model="demo")
+    text, _ = kim_brain.reply("submitted", MESSAGES, local_model="demo")
     assert "could not finish" in text
     assert [path for path, _ in calls] == ["/api/show", "/api/chat"]
 
@@ -300,10 +300,10 @@ def test_other_connection_errors_are_not_retried():
 def test_busy_chat_never_queues_or_switches_providers(ollama):
     requests, _, _ = ollama
     with voice_ollama.reserve_model():
-        text, pending = ultron_brain.reply("busy", MESSAGES, local_model="demo")
+        text, pending = kim_brain.reply("busy", MESSAGES, local_model="demo")
         assert "busy" in text and not pending
         assert not requests
-    assert "Part two" in ultron_brain.reply("busy", MESSAGES, local_model="demo")[0]
+    assert "Part two" in kim_brain.reply("busy", MESSAGES, local_model="demo")[0]
 
 
 def test_close_and_transport_errors_release_model_slot(ollama):
@@ -333,12 +333,12 @@ def test_cancelled_chat_takes_no_slot_and_sends_no_data(ollama):
 def test_memory_floor_blocks_requests_and_releases_slot(ollama, monkeypatch, amount):
     requests, _, _ = ollama
     monkeypatch.setattr(voice_ollama, "_available_ram", lambda: amount)
-    events = list(ultron_brain.reply_events("pressure", MESSAGES, local_model="demo"))
+    events = list(kim_brain.reply_events("pressure", MESSAGES, local_model="demo"))
     assert events[0] == {"type": "error"}
     assert "RAM" in events[1] and "private" not in events[1]
     assert not requests
     monkeypatch.setattr(voice_ollama, "_available_ram", lambda: 2 * 1024**3)
-    assert "Part two" in ultron_brain.reply("pressure", MESSAGES, local_model="demo")[0]
+    assert "Part two" in kim_brain.reply("pressure", MESSAGES, local_model="demo")[0]
     assert len(requests) == 2
 
 
@@ -347,14 +347,14 @@ def test_unknown_capacity_does_not_leak_system_errors(ollama, monkeypatch):
         raise OSError("private device information")
 
     monkeypatch.setattr(voice_ollama, "_available_ram", broken)
-    text, pending = ultron_brain.reply("unknown", MESSAGES, local_model="demo")
+    text, pending = kim_brain.reply("unknown", MESSAGES, local_model="demo")
     assert "check available RAM" in text and "private" not in text
     assert not pending and not ollama[0]
 
 
 def diagnostic(command="Hey Kim, check my local chat model.", model="installed:4b"):
     return list(
-        ultron_brain.reply_events(
+        kim_brain.reply_events(
             "diagnostic",
             [*MESSAGES, {"role": "user", "content": command}],
             local_only=False,
@@ -366,7 +366,7 @@ def diagnostic(command="Hey Kim, check my local chat model.", model="installed:4
 def test_local_chat_check_uses_only_metadata(ollama, monkeypatch):
     requests, metadata, _ = ollama
     monkeypatch.setattr(voice_ollama, "_available_ram", lambda: 4 * 1024**3)
-    monkeypatch.setattr(ultron_brain, "_prefetch", lambda *_: pytest.fail("prefetch"))
+    monkeypatch.setattr(kim_brain, "_prefetch", lambda *_: pytest.fail("prefetch"))
     (answer,) = diagnostic()
     assert "supports local chat" in answer and "not tested" in answer
     for patch in (
@@ -384,22 +384,22 @@ def test_local_chat_check_uses_only_metadata(ollama, monkeypatch):
 
 def test_local_chat_check_refuses_remote_and_busy(ollama, monkeypatch):
     requests, _, _ = ollama
-    monkeypatch.setattr(ultron_brain, "_prefetch", lambda *_: pytest.fail("prefetch"))
+    monkeypatch.setattr(kim_brain, "_prefetch", lambda *_: pytest.fail("prefetch"))
     monkeypatch.setattr(voice_ollama, "_available_ram", lambda: 4 * 1024**3)
     assert "on-device" in diagnostic(model="private-cloud")[0]
     with voice_ollama.reserve_model():
         assert "busy" in diagnostic()[0]
     monkeypatch.setattr(voice_ollama, "_available_ram", lambda: 1)
     assert "RAM" in diagnostic()[0]
-    monkeypatch.setattr(ultron_brain, "LOCAL_URL", "https://private.example")
+    monkeypatch.setattr(kim_brain, "LOCAL_URL", "https://private.example")
     assert "loopback" in diagnostic()[0]
     assert not requests
 
 
 def test_local_chat_check_recovers_without_replaying_prompt(monkeypatch):
-    monkeypatch.setattr(ultron_brain, "LOCAL_URL", URL)
-    monkeypatch.setattr(ultron_brain, "_prefetch", lambda *_: pytest.fail("prefetch"))
-    monkeypatch.setattr(ultron_brain, "_chat_stream", lambda *_: pytest.fail("cloud"))
+    monkeypatch.setattr(kim_brain, "LOCAL_URL", URL)
+    monkeypatch.setattr(kim_brain, "_prefetch", lambda *_: pytest.fail("prefetch"))
+    monkeypatch.setattr(kim_brain, "_chat_stream", lambda *_: pytest.fail("cloud"))
     monkeypatch.setattr(voice_ollama, "_available_ram", lambda: 4 * 1024**3)
     calls = []
     client = httpx.Client
@@ -430,7 +430,7 @@ def test_local_model_rechecked_after_successful_diagnostic(ollama, monkeypatch):
     requests, metadata, _ = ollama
     assert "supports local chat" in diagnostic()[0]
     metadata["remote_model"] = None
-    text, pending = ultron_brain.reply("changed", MESSAGES, local_model="installed:4b")
+    text, pending = kim_brain.reply("changed", MESSAGES, local_model="installed:4b")
     assert "couldn't verify" in text and not pending
     assert "on-device" in diagnostic()[0]
     assert requests == [{"model": "installed:4b"}] * 3

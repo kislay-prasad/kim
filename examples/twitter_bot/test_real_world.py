@@ -104,7 +104,7 @@ REAL_WORLD_MENTIONS = [
     {
         "id": "3000000000000000010",
         "author": "crypto_bro",
-        "text": "@UltronAI BUY $ULTRON COIN guaranteed 10x gains link in bio",
+        "text": "@UltronAI BUY $KIM COIN guaranteed 10x gains link in bio",
     },
 ]
 
@@ -130,7 +130,7 @@ def _check_voice(reply: str) -> dict:
 
 
 def main():
-    from ultron import Ultron
+    from kim import KIM
 
     sys.path.insert(0, str(_THIS.parents[1] / "scripts"))
     from index_docs import build_index  # type: ignore
@@ -141,7 +141,7 @@ def main():
     backend = build_index(Path(__file__).resolve().parents[2])
     print(f"Indexed {backend.count()} chunks.\n", flush=True)
 
-    j = Ultron(model=model, engine_key="ollama")
+    j = KIM(model=model, engine_key="ollama")
     demo_channel = _DemoChannel()
 
     results = []

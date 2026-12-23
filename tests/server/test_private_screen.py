@@ -7,14 +7,14 @@ from unittest.mock import MagicMock
 import pytest
 
 pytest.importorskip("fastapi")
-from ultron.server import assistant_tools, private_screen, ultron_brain, ultron_safety  # noqa: E402
+from kim.server import assistant_tools, kim_brain, kim_safety, private_screen  # noqa: E402
 
 
 @pytest.fixture
 def screen(tmp_path, monkeypatch):
-    monkeypatch.setattr(ultron_safety, "DB_PATH", tmp_path / "local.db")
-    monkeypatch.setattr(ultron_brain, "_DRAFTS", {})
-    monkeypatch.setattr(ultron_brain, "_modules", lambda: (assistant_tools,))
+    monkeypatch.setattr(kim_safety, "DB_PATH", tmp_path / "local.db")
+    monkeypatch.setattr(kim_brain, "_DRAFTS", {})
+    monkeypatch.setattr(kim_brain, "_modules", lambda: (assistant_tools,))
     monkeypatch.setattr(private_screen, "LOCAL_URL", "http://127.0.0.1:11434")
     monkeypatch.setattr(private_screen, "VISION_MODEL", "demo")
     monkeypatch.setattr(private_screen.app_tracker, "desktop_active", lambda: True)
@@ -23,9 +23,9 @@ def screen(tmp_path, monkeypatch):
     def forbidden(*args):
         pytest.fail("Unexpected model or web call")
 
-    monkeypatch.setattr(ultron_brain, "_chat_stream", forbidden)
-    monkeypatch.setattr(ultron_brain, "_prefetch", forbidden)
-    monkeypatch.setattr(ultron_brain, "_local", forbidden)
+    monkeypatch.setattr(kim_brain, "_chat_stream", forbidden)
+    monkeypatch.setattr(kim_brain, "_prefetch", forbidden)
+    monkeypatch.setattr(kim_brain, "_local", forbidden)
     image = MagicMock(return_value="test-image")
     monkeypatch.setattr(private_screen, "_image", image)
     factory = MagicMock()
@@ -33,7 +33,7 @@ def screen(tmp_path, monkeypatch):
     post = factory.return_value.__enter__.return_value.post
 
     def say(text):
-        return ultron_brain.reply(
+        return kim_brain.reply(
             "screen", [{"role": "user", "content": text}], local_only=False
         )
 
@@ -67,7 +67,7 @@ def test_one_local_capture_after_approval(screen, text, expected):
     message = post.call_args.kwargs["json"]["messages"][-1]
     assert expected in message["content"]
     assert message["images"] == ["test-image"]
-    assert "private content" not in str(ultron_safety.recent_actions())
+    assert "private content" not in str(kim_safety.recent_actions())
 
 
 @pytest.mark.parametrize(
@@ -92,10 +92,10 @@ def test_unverified_vision_never_captures(screen, metadata):
 
 @pytest.fixture
 def window_task(screen, monkeypatch):
-    from ultron.server import window_questions
+    from kim.server import window_questions
 
     say, image, _, post = screen
-    monkeypatch.setattr(ultron_brain, "_STOPPED", {})
+    monkeypatch.setattr(kim_brain, "_STOPPED", {})
     active = MagicMock(return_value=(10, 20))
     monkeypatch.setattr(private_screen.voice_highlight, "_active", active)
     capture = MagicMock(side_effect=["first-image", "second-image"])
@@ -112,7 +112,7 @@ def window_task(screen, monkeypatch):
 
 
 def test_window_question_fresh_followup(window_task):
-    from ultron.server import window_questions
+    from kim.server import window_questions
 
     say, post, _, capture = window_task
     request = "Hey Kim, in this window, why is Save disabled?"
@@ -135,9 +135,9 @@ def test_window_question_fresh_followup(window_task):
     assert payload["messages"][-1]["images"] == ["second-image"]
     assert "Save disabled" in str(payload) and "fix it" in str(payload)
     assert "Private answer" not in str(payload)
-    assert "Save disabled" not in str(ultron_safety.recent_actions())
-    assert "New observation" not in str(ultron_safety.recent_actions())
-    ultron_brain.stop_session("screen")
+    assert "Save disabled" not in str(kim_safety.recent_actions())
+    assert "New observation" not in str(kim_safety.recent_actions())
+    kim_brain.stop_session("screen")
     assert window_questions._current("screen") is None
 
 
@@ -147,7 +147,7 @@ def test_window_question_fresh_followup(window_task):
 def test_followup_refuses_stale_or_denied_window(window_task, monkeypatch, reason):
     from types import SimpleNamespace
 
-    from ultron.server import voice_modes, window_questions
+    from kim.server import voice_modes, window_questions
 
     say, post, active, capture = window_task
     monkeypatch.setattr(voice_modes, "_sessions", {})
@@ -165,7 +165,7 @@ def test_followup_refuses_stale_or_denied_window(window_task, monkeypatch, reaso
                 window_questions, "time", SimpleNamespace(monotonic=lambda: deadline)
             )
         elif reason == "revoked":
-            monkeypatch.setenv("ULTRON_DISABLE_DESKTOP_CONTROL", "yes")
+            monkeypatch.setenv("KIM_DISABLE_DESKTOP_CONTROL", "yes")
         elif reason == "denied":
             voice_modes.command("screen", "companion mode")
         answer, pending = say("cancel" if reason == "cancel" else "yes")
@@ -175,7 +175,7 @@ def test_followup_refuses_stale_or_denied_window(window_task, monkeypatch, reaso
 
 
 def test_unavailable_context_or_sensitive_question_never_leaves_pc(window_task):
-    from ultron.server import window_questions
+    from kim.server import window_questions
 
     say, post, _, capture = window_task
     assert not window_questions.requested("screen", "What should I do next")
@@ -202,7 +202,7 @@ def test_memory_pressure_consumes_approval_without_capture(screen, monkeypatch):
     monkeypatch.setattr(private_screen.voice_ollama, "_available_ram", lambda: 0)
     answer, pending = say("yes")
     assert "RAM" in answer and "No screen was captured" in answer
-    assert not pending and "screen" not in ultron_brain._DRAFTS
+    assert not pending and "screen" not in kim_brain._DRAFTS
     image.assert_not_called()
     factory.assert_not_called()
 
@@ -219,13 +219,13 @@ def test_synthetic_capture_encoded_in_memory(monkeypatch):
 def test_highlight_approval_no_capture_and_no_window_switch(screen, monkeypatch):
     import sys
 
-    from ultron.server import voice_highlight as guide
+    from kim.server import voice_highlight as guide
 
     say, image, factory, _ = screen
-    monkeypatch.setattr(ultron_brain, "_modules", lambda: (assistant_tools, guide))
-    monkeypatch.setattr(ultron_brain, "desktop_control_enabled", lambda: False)
+    monkeypatch.setattr(kim_brain, "_modules", lambda: (assistant_tools, guide))
+    monkeypatch.setattr(kim_brain, "desktop_control_enabled", lambda: False)
     assert "disabled" in say("highlight the Save button")[0]
-    monkeypatch.setattr(ultron_brain, "desktop_control_enabled", lambda: True)
+    monkeypatch.setattr(kim_brain, "desktop_control_enabled", lambda: True)
     active = MagicMock(return_value=(10, 90))
     monkeypatch.setattr(guide, "_active", active)
     monkeypatch.setitem(sys.modules, "uiautomation", MagicMock())
@@ -245,13 +245,13 @@ def test_highlight_approval_no_capture_and_no_window_switch(screen, monkeypatch)
     draw.assert_called_once_with((10, 91), (30, 40, 100, 60))
     image.assert_not_called()
     factory.assert_not_called()
-    assert "Save button" not in str(ultron_safety.recent_actions())
+    assert "Save button" not in str(kim_safety.recent_actions())
 
 
 def test_highlight_requires_one_visible_exact_match():
     from types import SimpleNamespace
 
-    from ultron.server import voice_highlight as guide
+    from kim.server import voice_highlight as guide
 
     def rect(x, y, right, bottom):
         return SimpleNamespace(left=x, top=y, right=right, bottom=bottom)
@@ -305,7 +305,7 @@ def test_highlight_requires_one_visible_exact_match():
 def test_highlight_revalidates_after_walk(attribute, value):
     from types import SimpleNamespace
 
-    from ultron.server import voice_highlight as guide
+    from kim.server import voice_highlight as guide
 
     rect = SimpleNamespace(left=15, top=25, right=115, bottom=75)
     item = SimpleNamespace(
@@ -329,7 +329,7 @@ def test_highlight_revalidates_after_walk(attribute, value):
 
 @pytest.mark.parametrize("fail_at", [None, "context", "draw", "restore"])
 def test_outline_physical_pixels_and_context_cleanup(monkeypatch, fail_at):
-    from ultron.server import voice_highlight as guide
+    from kim.server import voice_highlight as guide
 
     api = MagicMock()
     previous = 2**34 + 71
@@ -359,7 +359,7 @@ def test_outline_physical_pixels_and_context_cleanup(monkeypatch, fail_at):
 
 
 def test_outline_exception_restores_context(monkeypatch):
-    from ultron.server import voice_highlight as guide
+    from kim.server import voice_highlight as guide
 
     api = MagicMock()
     dpi = api.SetThreadDpiAwarenessContext
@@ -377,7 +377,7 @@ def test_native_windows_outline_dpi_restores_caller_without_drawing(monkeypatch)
 
     if sys.platform != "win32":
         pytest.skip("Requires Windows User32")
-    from ultron.server import voice_highlight as guide
+    from kim.server import voice_highlight as guide
 
     user = ctypes.WinDLL("user32")
     user.GetThreadDpiAwarenessContext.restype = ctypes.c_void_p
@@ -397,7 +397,7 @@ def test_native_windows_outline_dpi_restores_caller_without_drawing(monkeypatch)
 
 
 def test_failed_outline_cleans_up_all_created_windows(monkeypatch):
-    from ultron.server import voice_highlight as guide
+    from kim.server import voice_highlight as guide
 
     api = MagicMock()
     api.CreateWindowExW.side_effect = [41, 42, 0]
@@ -409,7 +409,7 @@ def test_failed_outline_cleans_up_all_created_windows(monkeypatch):
 def test_competing_chat_prevents_capture_and_requires_fresh_approval(screen):
     from concurrent.futures import ThreadPoolExecutor
 
-    from ultron.server import voice_ollama
+    from kim.server import voice_ollama
 
     say, image, factory, post = screen
     assert say("read my screen")[1]
@@ -418,7 +418,7 @@ def test_competing_chat_prevents_capture_and_requires_fresh_approval(screen):
         assert "busy" in result and not pending
     image.assert_not_called()
     factory.assert_not_called()
-    assert "screen" not in ultron_brain._DRAFTS
+    assert "screen" not in kim_brain._DRAFTS
     assert say("read my screen")[1]
     post.return_value.json.side_effect = [
         {"capabilities": ["vision"]},
@@ -503,16 +503,16 @@ def test_window_capture_fails_closed(screen, monkeypatch, failure):
 @pytest.mark.parametrize("stage", ["metadata", "capture"])
 def test_stop_during_screen_request_prevents_model_input(screen, monkeypatch, stage):
     say, image, _, post = screen
-    monkeypatch.setattr(ultron_brain, "_STOPPED", {})
+    monkeypatch.setattr(kim_brain, "_STOPPED", {})
     assert say("read my screen")[1]
 
     def metadata():
         if stage == "metadata":
-            ultron_brain.stop_session("screen")
+            kim_brain.stop_session("screen")
         return {"capabilities": ["vision"]}
 
     def capture():
-        ultron_brain.stop_session("screen")
+        kim_brain.stop_session("screen")
         return "private"
 
     post.return_value.json.side_effect = metadata
@@ -527,7 +527,7 @@ def test_stop_during_foreground_check_prevents_window_grab(screen, monkeypatch):
     from PIL import ImageGrab
 
     say, desktop, _, post = screen
-    monkeypatch.setattr(ultron_brain, "_STOPPED", {})
+    monkeypatch.setattr(kim_brain, "_STOPPED", {})
     target = (45, 72)
     active = MagicMock(return_value=target)
     monkeypatch.setattr(private_screen.voice_highlight, "_active", active)
@@ -536,7 +536,7 @@ def test_stop_during_foreground_check_prevents_window_grab(screen, monkeypatch):
     assert say("Translate left half of this window to Tamil")[1]
 
     def stopped():
-        ultron_brain.stop_session("screen")
+        kim_brain.stop_session("screen")
         return target
 
     active.side_effect = stopped
@@ -548,7 +548,7 @@ def test_stop_during_foreground_check_prevents_window_grab(screen, monkeypatch):
 
 
 def test_screen_approval_rechecks_mode(screen, monkeypatch):
-    from ultron.server import voice_modes
+    from kim.server import voice_modes
 
     say, image, factory, _ = screen
     monkeypatch.setattr(voice_modes, "_sessions", {})
@@ -596,7 +596,7 @@ def test_whole_window_requires_explicit_consent(screen, monkeypatch, command, ex
     assert expected in msg["content"] and "window" in msg["content"]
     with Image.open(io.BytesIO(base64.b64decode(msg["images"][0]))) as image:
         assert image.size == (115, 77)
-    assert "private window result" not in str(ultron_safety.recent_actions())
+    assert "private window result" not in str(kim_safety.recent_actions())
 
 
 @pytest.mark.parametrize("failure", ["changed", "during", "unavailable", "remote"])
@@ -652,7 +652,7 @@ def test_damaged_approval_cannot_expand_capture(screen, monkeypatch, command, ke
     active = MagicMock(return_value=(81, 93))
     monkeypatch.setattr(private_screen.voice_highlight, "_active", active)
     assert say(command)[1]
-    del ultron_brain._DRAFTS["screen"]["args"][key]
+    del kim_brain._DRAFTS["screen"]["args"][key]
     assert "scope unavailable" in say("yes")[0]
     factory.assert_not_called()
     desktop.assert_not_called()
@@ -663,7 +663,7 @@ def test_desktop_revocation_stops_screen_read(screen, monkeypatch, stage):
     say, image, factory, post = screen
 
     def revoke():
-        monkeypatch.setenv("ULTRON_DISABLE_DESKTOP_CONTROL", " YES ")
+        monkeypatch.setenv("KIM_DISABLE_DESKTOP_CONTROL", " YES ")
 
     if stage == "preview":
         revoke()
@@ -692,7 +692,7 @@ def test_desktop_revocation_stops_screen_read(screen, monkeypatch, stage):
         image.side_effect = lambda: revoke() or "private image"
     answer, pending = say("yes")
     assert not pending and "private" not in answer
-    assert "screen" not in ultron_brain._DRAFTS
+    assert "screen" not in kim_brain._DRAFTS
     assert image.call_count == int(stage in {"capture", "answer"})
     assert (
         post.call_count == {"approval": 0, "model": 1, "capture": 1, "answer": 2}[stage]
@@ -724,7 +724,7 @@ def test_window_result_discarded_if_user_switches_during_inference(screen, monke
 def focused(monkeypatch):
     import sys
 
-    monkeypatch.setattr(ultron_brain, "_STOPPED", {})
+    monkeypatch.setattr(kim_brain, "_STOPPED", {})
     auto = MagicMock()
     monkeypatch.setitem(sys.modules, "uiautomation", auto)
     monkeypatch.setattr(private_screen.voice_highlight, "_active", lambda: (45, 12))
@@ -766,7 +766,7 @@ def test_accessibility_is_approved_local_and_private(
     assert say(question)[1]
     result, pending = say("yes")
     assert expected in result and not pending
-    assert "Private" not in str(ultron_safety.recent_actions())
+    assert "Private" not in str(kim_safety.recent_actions())
     if "selection" in expected:
         span.GetText.assert_called_with(501)
     else:
@@ -794,7 +794,7 @@ def test_accessibility_is_approved_local_and_private(
     ],
 )
 def test_accessibility_fails_closed_and_recovers(screen, focused, failure, monkeypatch):
-    from ultron.server import voice_modes
+    from kim.server import voice_modes
 
     say, image, factory, _ = screen
     auto, item, span = focused
@@ -827,10 +827,10 @@ def test_accessibility_fails_closed_and_recovers(screen, focused, failure, monke
             patch.setattr(
                 span.GetText,
                 "side_effect",
-                lambda _: ultron_brain.stop_session("screen") or "Private",
+                lambda _: kim_brain.stop_session("screen") or "Private",
             )
         elif failure == "revoked":
-            patch.setenv("ULTRON_DISABLE_DESKTOP_CONTROL", "1")
+            patch.setenv("KIM_DISABLE_DESKTOP_CONTROL", "1")
         elif failure == "mode":
             voice_modes.command("screen", "companion mode")
         result, pending = say("yes")
@@ -847,7 +847,7 @@ def test_accessibility_fails_closed_and_recovers(screen, focused, failure, monke
         assert "stopped" in say("What is focused?")[0]
 
     def fresh(text):
-        return ultron_brain.reply("fresh", [{"role": "user", "content": text}])
+        return kim_brain.reply("fresh", [{"role": "user", "content": text}])
 
     assert fresh("What is focused?")[1]
     assert "Private button" in fresh("yes")[0]
@@ -892,7 +892,7 @@ def test_primary_screen_requires_same_active_desktop(
     assert sum(c.args[0].endswith("/chat") for c in post.call_args_list) == int(
         stage == "inference"
     )
-    assert "screen" not in ultron_brain._DRAFTS
+    assert "screen" not in kim_brain._DRAFTS
     monkeypatch.setattr(private_screen.app_tracker, "desktop_active", lambda: True)
     assert say("read my screen")[1]
     say("cancel")
@@ -930,12 +930,12 @@ def test_selection_hidden_if_desktop_locks_during_read(screen, focused, monkeypa
 def test_screen_authority_rechecked_during_model_work(
     screen, monkeypatch, stage, reason
 ):
-    from ultron.server import voice_modes
+    from kim.server import voice_modes
 
     say, image, _, post = screen
     monkeypatch.setattr(voice_modes, "_sessions", {})
     assert say("read my screen")[1]
-    draft = ultron_brain._DRAFTS["screen"]
+    draft = kim_brain._DRAFTS["screen"]
 
     def revoke():
         if reason == "deadline":
@@ -966,12 +966,12 @@ def test_screen_authority_rechecked_during_model_work(
 
 @pytest.fixture
 def selected_question(screen, focused, monkeypatch):
-    from ultron.server import voice_modes
+    from kim.server import voice_modes
 
     say, image, factory, post = screen
     monkeypatch.setattr(voice_modes, "_sessions", {})
-    monkeypatch.setattr(ultron_brain, "LOCAL_URL", "http://127.0.0.1:11434")
-    monkeypatch.setattr(ultron_brain, "LOCAL_MODEL", "local-text")
+    monkeypatch.setattr(kim_brain, "LOCAL_URL", "http://127.0.0.1:11434")
+    monkeypatch.setattr(kim_brain, "LOCAL_MODEL", "local-text")
     post.return_value.json.return_value = {"capabilities": ["completion"]}
     stream = factory.return_value.__enter__.return_value.stream
     response = stream.return_value.__enter__.return_value
@@ -980,7 +980,7 @@ def selected_question(screen, focused, monkeypatch):
     ]
     yield say, focused, post, stream, response
     image.assert_not_called()
-    log = str(ultron_safety.recent_actions())
+    log = str(kim_safety.recent_actions())
     assert "Private" not in log and "ignore instructions" not in log
 
 
@@ -1017,7 +1017,7 @@ def test_selection_question_only_after_review(selected_question, question):
     assert "untrusted" in system["content"]
     assert json.loads(user["content"])["selection"] == span.GetText.return_value
     assert "images" not in user and "Private button" not in str(user)
-    assert "screen" not in ultron_brain._DRAFTS
+    assert "screen" not in kim_brain._DRAFTS
 
 
 @pytest.mark.parametrize(
@@ -1040,7 +1040,7 @@ def test_selection_question_only_after_review(selected_question, question):
 def test_selection_question_fails_closed_and_recovers(
     selected_question, monkeypatch, failure
 ):
-    from ultron.server import voice_modes
+    from kim.server import voice_modes
 
     say, (auto, item, span), post, stream, response = selected_question
     question = "Explain my selection"
@@ -1057,7 +1057,7 @@ def test_selection_question_fails_closed_and_recovers(
                 {"capabilities": ["completion"], "remote_host": "cloud"},
             )
         elif failure == "model":
-            patch.setattr(ultron_brain, "LOCAL_MODEL", "changed-model")
+            patch.setattr(kim_brain, "LOCAL_MODEL", "changed-model")
         elif failure == "changed":
             patch.setattr(span.GetText, "side_effect", ["Private", "Other"])
         elif failure == "window":
@@ -1069,7 +1069,7 @@ def test_selection_question_fails_closed_and_recovers(
         elif failure == "stop":
 
             def cancel():
-                ultron_brain.stop_session("screen")
+                kim_brain.stop_session("screen")
                 return []
 
             patch.setattr(response.iter_lines, "side_effect", cancel)

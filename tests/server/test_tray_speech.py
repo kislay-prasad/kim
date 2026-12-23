@@ -7,7 +7,7 @@ from unittest.mock import Mock, call
 
 import pytest
 
-from ultron import ultron_desktop as desktop
+from kim import kim_desktop as desktop
 
 
 @pytest.fixture
@@ -78,7 +78,7 @@ def test_failure_does_not_repeat_text_or_log_it_and_next_turn_recovers(speaker, 
 
 
 def test_failure_notice_has_no_transcript():
-    app = desktop.UltronApp.__new__(desktop.UltronApp)
+    app = desktop.KimApp.__new__(desktop.KimApp)
     app.icon = Mock()
     app.done = False
     app._speech_failed()
@@ -163,7 +163,7 @@ def test_worker_purges_interrupted_sapi_even_when_cross_thread_stop_fails(
 def test_tray_reminder_rechecks_presence_and_age(
     monkeypatch, active, age, spoken, received
 ):
-    from ultron.server import app_tracker
+    from kim.server import app_tracker
 
     app = SimpleNamespace(
         hud_listening=False, mouth=Mock(), icon=Mock(), brain=Mock(tray_epoch="a" * 32)
@@ -190,7 +190,7 @@ def test_tray_reminder_rechecks_presence_and_age(
         SimpleNamespace(time=lambda: 1000, sleep=Mock(side_effect=StopIteration)),
     )
     with pytest.raises(StopIteration):
-        desktop.UltronApp._events(app)
+        desktop.KimApp._events(app)
     assert app.mouth.say.called is spoken
     assert app.icon.notify.called is received
     assert post.called is received
@@ -203,7 +203,7 @@ def test_output_loss_retires_every_turn_even_when_notice_is_suppressed(
 ):
     _, factory, _, _ = speaker
     monkeypatch.setitem(sys.modules, "sounddevice", Mock())
-    app = desktop.UltronApp()
+    app = desktop.KimApp()
     app.icon = Mock()
     factory.side_effect = OSError("audio unavailable")
     for gen in (0, 1):

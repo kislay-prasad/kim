@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
@@ -7,7 +8,25 @@ use tauri_plugin_autostart::MacosLauncher;
 use tokio::sync::Mutex;
 
 const OLLAMA_PORT: u16 = 11434;
-const ULTRON_PORT: u16 = 8000;
+
+/// Set while "Always listen for Hey Kim" is on: closing the window then only
+/// hides it, so the microphone keeps working from the tray.
+static BACKGROUND_LISTENING: AtomicBool = AtomicBool::new(false);
+
+#[tauri::command]
+fn set_background_listening(enabled: bool) {
+    BACKGROUND_LISTENING.store(enabled, Ordering::SeqCst);
+}
+
+#[tauri::command]
+fn show_kim_window(app: tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+const KIM_PORT: u16 = 8000;
 #[cfg(not(all(target_os = "windows", target_arch = "aarch64")))]
 const DESKTOP_UV_SYNC_COMMAND: &str =
     "uv sync --locked --extra server --extra desktop --extra inference-cloud --extra inference-google --group desktop-native";
@@ -114,9 +133,9 @@ struct BootPlan {
     model_to_pull: Option<String>,
     /// Optional `(engine_key, bare_host)` override for a custom endpoint,
     /// e.g. `("lmstudio", "http://localhost:1234")`. Written into
-    /// ~/.openjarvis/config.toml so `ultron serve` picks it up.
+    /// ~/.kim/config.toml so `kim serve` picks it up.
     engine_host: Option<(String, String)>,
-    /// Args appended after `uv run ultron serve --port <port>`.
+    /// Args appended after `uv run kim serve --port <port>`.
     serve_args: Vec<String>,
 }
 
@@ -160,7 +179,7 @@ fn boot_plan(cfg: &InferenceConfig, ram_gb: f64) -> BootPlan {
                 .clone()
                 .filter(|h| !h.is_empty())
                 .map(|h| (engine.clone(), h));
-            // `model` may be empty if the config is malformed; `ultron serve`
+            // `model` may be empty if the config is malformed; `kim serve`
             // surfaces a clear error then (there is no universal default model
             // for an arbitrary endpoint).
             let model = cfg.model.clone().unwrap_or_default();
@@ -290,7 +309,7 @@ fn is_kim_backend(root: &std::path::Path) -> bool {
     root.is_absolute()
         && root.join("pyproject.toml").is_file()
         && root.join("uv.lock").is_file()
-        && root.join("src/ultron/server/ultron_brain.py").is_file()
+        && root.join("src/kim/server/kim_brain.py").is_file()
         && std::fs::read_to_string(root.join("KIM_BACKEND"))
             .is_ok_and(|marker| marker.trim() == include_str!("../../../KIM_BACKEND").trim())
 }
@@ -298,6 +317,15 @@ fn is_kim_backend(root: &std::path::Path) -> bool {
 // Only installer builds opt in. A broken installation must never select
 // another checkout or resolve a replacement interpreter from PATH.
 const BUNDLED_RUNTIME: bool = cfg!(feature = "kim-runtime");
+
+/// Whether the server already on our port is one KIM may use. The installed app
+/// must not adopt another app's engine, such as an older assistant still running.
+fn may_attach(bundled: bool, health_body: &str) -> bool {
+    !bundled
+        || serde_json::from_str::<serde_json::Value>(health_body)
+            .map(|health| health["app"] == "kim")
+            .unwrap_or(false)
+}
 
 fn runtime_beside(exe: &std::path::Path) -> Option<std::path::PathBuf> {
     let root = exe.parent()?.join("kim-runtime");
@@ -312,9 +340,9 @@ fn runtime_beside(exe: &std::path::Path) -> Option<std::path::PathBuf> {
         ("KIM_BACKEND", false),
         ("Lib", true),
         ("Lib/site-packages", true),
-        ("Lib/site-packages/ultron", true),
-        ("Lib/site-packages/ultron/server", true),
-        ("Lib/site-packages/ultron/server/ultron_brain.py", false),
+        ("Lib/site-packages/kim", true),
+        ("Lib/site-packages/kim/server", true),
+        ("Lib/site-packages/kim/server/kim_brain.py", false),
     ] {
         let path = if entry.is_empty() { root.clone() } else { root.join(entry) };
         let info = std::fs::symlink_metadata(path).ok()?;
@@ -336,11 +364,11 @@ fn runtime_beside(exe: &std::path::Path) -> Option<std::path::PathBuf> {
 fn backend_command(root: &std::path::Path, bundled: bool) -> tokio::process::Command {
     let mut cmd = if bundled {
         let mut python = tokio::process::Command::new(root.join("python.exe"));
-        python.args(["-I", "-B", "-m", "ultron.cli", "--quiet"]);
+        python.args(["-I", "-B", "-m", "kim.cli", "--quiet"]);
         python
     } else {
         let mut uv = tokio::process::Command::new(resolve_bin("uv"));
-        uv.args(["run", "--no-sync", "ultron"]);
+        uv.args(["run", "--no-sync", "kim"]);
         uv
     };
     cmd.current_dir(root);
@@ -351,7 +379,7 @@ fn find_project_root() -> Option<std::path::PathBuf> {
     if BUNDLED_RUNTIME {
         return runtime_beside(&std::env::current_exe().ok()?);
     }
-    for name in ["KIM_BACKEND_ROOT", "OPENJARVIS_ROOT"] {
+    for name in ["KIM_BACKEND_ROOT", "KIM_ROOT"] {
         if let Some(root) = std::env::var_os(name) {
             let path = std::path::PathBuf::from(root);
             return is_kim_backend(&path).then_some(path);
@@ -402,7 +430,7 @@ fn project_root_near_executable(exe: &std::path::Path) -> Option<std::path::Path
 }
 
 // ---------------------------------------------------------------------------
-// BackendManager — owns the Ollama + Ultron server child processes
+// BackendManager — owns the Ollama + KIM server child processes
 // ---------------------------------------------------------------------------
 
 struct ChildHandle {
@@ -427,10 +455,10 @@ fn spawn_owned_child(cmd: &mut tokio::process::Command) -> std::io::Result<tokio
     cmd.spawn()
 }
 
-/// Rolling buffer holding the most recent ~16 KB of ultron stderr.
+/// Rolling buffer holding the most recent ~16 KB of kim stderr.
 ///
 /// Populated by a background drainer task spawned at boot so the pipe
-/// never fills and back-pressures `ultron serve`; consumed by the boot
+/// never fills and back-pressures `kim serve`; consumed by the boot
 /// path when surfacing failure messages.
 type StderrTail = Arc<Mutex<Vec<u8>>>;
 
@@ -438,9 +466,9 @@ const STDERR_TAIL_LIMIT: usize = 16 * 1024;
 
 struct BackendManager {
     ollama: Option<ChildHandle>,
-    ultron: Option<ChildHandle>,
+    kim: Option<ChildHandle>,
     voice_session: Option<String>,
-    ultron_stderr_tail: StderrTail,
+    kim_stderr_tail: StderrTail,
     boot_task: Option<tauri::async_runtime::JoinHandle<()>>,
 }
 
@@ -448,9 +476,9 @@ impl Default for BackendManager {
     fn default() -> Self {
         Self {
             ollama: None,
-            ultron: None,
+            kim: None,
             voice_session: None,
-            ultron_stderr_tail: Arc::new(Mutex::new(Vec::new())),
+            kim_stderr_tail: Arc::new(Mutex::new(Vec::new())),
             boot_task: None,
         }
     }
@@ -465,10 +493,10 @@ impl BackendManager {
             // not-yet-registered child and cannot write config after reset.
             let _ = task.await;
         }
-        if let Some(ref mut h) = self.ultron {
+        if let Some(ref mut h) = self.kim {
             h.kill().await;
         }
-        self.ultron = None;
+        self.kim = None;
         self.voice_session = None;
         if let Some(ref mut h) = self.ollama {
             h.kill().await;
@@ -516,7 +544,7 @@ impl Default for SetupStatus {
     fn default() -> Self {
         Self {
             phase: "awaiting_source".into(),
-            detail: "Choose where OpenUltron should run models.".into(),
+            detail: "Choose where KIM should run models.".into(),
             ollama_ready: false,
             server_ready: false,
             model_ready: false,
@@ -588,29 +616,29 @@ async fn endpoint_reachable(host: &str, timeout: Duration) -> bool {
     false
 }
 
-/// Outcome of waiting for `ultron serve` to become healthy.
+/// Outcome of waiting for `kim serve` to become healthy.
 ///
 /// Unlike [`wait_for_url`] this differentiates "server is up but degraded"
 /// (HTTP 503 — usually inference engine failed to load) from "server never
 /// came up" and from "child process died before serving anything", because
 /// each needs a different user-facing message.
 #[derive(Debug)]
-enum UltronStartResult {
+enum KimStartResult {
     /// `/health` returned 2xx.
     Ready,
     /// Server replied 503. The body is the actionable message (typically
     /// "engine not ready" or a model-load error).
     ServiceUnavailable(String),
-    /// The `ultron serve` child exited before `/health` returned 2xx.
+    /// The `kim serve` child exited before `/health` returned 2xx.
     EarlyExit { code: Option<i32>, stderr: String },
     /// Deadline elapsed without ever seeing 2xx or an early exit.
     Timeout,
 }
 
-/// Spawn a detached task that continuously drains `ultron serve`'s
+/// Spawn a detached task that continuously drains `kim serve`'s
 /// stderr into a rolling tail buffer.
 ///
-/// We MUST keep reading stderr for as long as the child runs — `ultron
+/// We MUST keep reading stderr for as long as the child runs — `kim
 /// serve` is chatty (engine load progress, request logs), and the OS
 /// pipe buffer is small (4 KB on Windows, 64 KB on Linux). Once full,
 /// the child's next stderr write blocks indefinitely and the server
@@ -620,7 +648,7 @@ enum UltronStartResult {
 ///
 /// Returns immediately after spawning the task; the task ends naturally
 /// when the child closes stderr (i.e. exits).
-fn spawn_ultron_stderr_drainer(mut stderr: tokio::process::ChildStderr, tail: StderrTail) {
+fn spawn_kim_stderr_drainer(mut stderr: tokio::process::ChildStderr, tail: StderrTail) {
     use tokio::io::AsyncReadExt;
     tokio::spawn(async move {
         let mut buf = vec![0u8; 4096];
@@ -645,25 +673,25 @@ fn spawn_ultron_stderr_drainer(mut stderr: tokio::process::ChildStderr, tail: St
 ///
 /// Safe to call at any time; returns an empty string before the
 /// drainer has seen any bytes. Trimmed.
-async fn read_ultron_stderr_tail(backend: &SharedBackend) -> String {
-    let tail = backend.lock().await.ultron_stderr_tail.clone();
+async fn read_kim_stderr_tail(backend: &SharedBackend) -> String {
+    let tail = backend.lock().await.kim_stderr_tail.clone();
     let bytes = tail.lock().await.clone();
     String::from_utf8_lossy(&bytes).trim().to_string()
 }
 
-/// Poll `ultron serve` health, watching the child process state so we
+/// Poll `kim serve` health, watching the child process state so we
 /// never wait 10 minutes for a process that crashed in the first second.
-async fn wait_for_ultron_health(
+async fn wait_for_kim_health(
     url: &str,
     timeout: Duration,
     backend: &SharedBackend,
-) -> UltronStartResult {
+) -> KimStartResult {
     let client = match reqwest::Client::builder()
         .timeout(Duration::from_secs(2))
         .build()
     {
         Ok(c) => c,
-        Err(_) => return UltronStartResult::Timeout,
+        Err(_) => return KimStartResult::Timeout,
     };
     let deadline = tokio::time::Instant::now() + timeout;
     loop {
@@ -673,14 +701,14 @@ async fn wait_for_ultron_health(
         // the full HTTP timeout window.
         let exit_status = {
             let mut mgr = backend.lock().await;
-            match mgr.ultron.as_mut() {
+            match mgr.kim.as_mut() {
                 Some(h) => h.child.try_wait().ok().flatten(),
                 None => None,
             }
         };
         if let Some(status) = exit_status {
-            let stderr = read_ultron_stderr_tail(backend).await;
-            return UltronStartResult::EarlyExit {
+            let stderr = read_kim_stderr_tail(backend).await;
+            return KimStartResult::EarlyExit {
                 code: status.code(),
                 stderr,
             };
@@ -691,14 +719,14 @@ async fn wait_for_ultron_health(
             Ok(resp) => {
                 let status = resp.status();
                 if status.is_success() {
-                    return UltronStartResult::Ready;
+                    return KimStartResult::Ready;
                 }
                 if status == reqwest::StatusCode::SERVICE_UNAVAILABLE {
                     // Server is up but the inference engine is not. This
                     // is a terminal-for-us state — polling won't change
                     // anything; the user has to fix their engine config.
                     let body = resp.text().await.unwrap_or_default();
-                    return UltronStartResult::ServiceUnavailable(body);
+                    return KimStartResult::ServiceUnavailable(body);
                 }
                 // Other non-2xx (e.g. 404 during a brief routing-table
                 // warmup window) — fall through and keep polling.
@@ -710,7 +738,7 @@ async fn wait_for_ultron_health(
         }
 
         if tokio::time::Instant::now() >= deadline {
-            return UltronStartResult::Timeout;
+            return KimStartResult::Timeout;
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
@@ -888,7 +916,7 @@ fn format_uv_sync_failure(root: &std::path::Path, exit_code: Option<i32>, stderr
 
 /// Strip AppImage-injected environment from a subprocess command (#455).
 ///
-/// When the OpenUltron desktop binary is shipped as an AppImage, the AppImage
+/// When the KIM desktop binary is shipped as an AppImage, the AppImage
 /// runtime sets `LD_LIBRARY_PATH` (and friends) to the extracted-to-/tmp
 /// bundled lib dir. Any child we spawn inherits that env by default — but the
 /// children we spawn (`uv`, `ollama`, `git`) live outside the AppImage and
@@ -924,7 +952,7 @@ fn prepare_subprocess_for_appimage(cmd: &mut tokio::process::Command) {
 fn format_uv_sync_spawn_error(root: &std::path::Path, uv_bin: &str, err: &str) -> String {
     format!(
         "Could not run `uv sync`: {}. Verify uv is installed at \
-         `{}` and the OpenUltron repo is at `{}`.",
+         `{}` and the KIM repo is at `{}`.",
         err,
         uv_bin,
         root.display(),
@@ -937,7 +965,7 @@ fn rust_toolchain_install_hint() -> &'static str {
             for its x64 Python backend. Install Rust from https://rustup.rs, run \
             `rustup target add --toolchain stable x86_64-pc-windows-msvc`, then relaunch.";
     #[cfg(not(all(target_os = "windows", target_arch = "aarch64")))]
-    "The desktop app needs the Rust toolchain to build `openjarvis_rust`. \
+    "The desktop app needs the Rust toolchain to build `kim_rust`. \
      Install Rust from https://rustup.rs. On Windows, also install Visual Studio \
      Build Tools with the C++ workload, then relaunch."
 }
@@ -967,8 +995,8 @@ fn prepare_backend_python(cmd: &mut tokio::process::Command) {
 fn looks_like_rust_extension_build_error(stderr: &str) -> bool {
     let lower = stderr.to_ascii_lowercase();
     [
-        "openjarvis-rust",
-        "openjarvis_rust",
+        "kim-rust",
+        "kim_rust",
         "maturin",
         "cargo",
         "rustc",
@@ -991,11 +1019,11 @@ fn format_missing_rust_toolchain() -> String {
 fn format_extension_import_failure(root: &std::path::Path, stderr: &str) -> String {
     let tail = uv_sync_stderr_tail(stderr, 4000);
     format!(
-        "`openjarvis_rust` is still not importable after building. Last output:\n\n{}\n\n\
+        "`kim_rust` is still not importable after building. Last output:\n\n{}\n\n\
          Run these manually for the full build log:\n\n\
            cd {}\n\
            {}\n\
-           uv run python -c \"import openjarvis_rust\"",
+           uv run python -c \"import kim_rust\"",
         if tail.is_empty() {
             "(no stderr output)"
         } else {
@@ -1021,12 +1049,12 @@ fn add_cargo_bin_to_path(cmd: &mut tokio::process::Command) {
     }
 }
 
-async fn verify_openjarvis_rust_extension(
+async fn verify_kim_rust_extension(
     root: &std::path::Path,
     uv_bin: &str,
 ) -> Result<(), String> {
     let mut cmd = tokio::process::Command::new(uv_bin);
-    cmd.args(["run", "--no-sync", "python", "-c", "import openjarvis_rust"])
+    cmd.args(["run", "--no-sync", "python", "-c", "import kim_rust"])
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped())
         .current_dir(root);
@@ -1042,7 +1070,7 @@ async fn verify_openjarvis_rust_extension(
             Err(format_extension_import_failure(root, &stderr))
         }
         Err(e) => Err(format!(
-            "Could not verify `openjarvis_rust`: {}. Verify uv is installed at `{}`.",
+            "Could not verify `kim_rust`: {}. Verify uv is installed at `{}`.",
             e, uv_bin
         )),
     }
@@ -1050,29 +1078,29 @@ async fn verify_openjarvis_rust_extension(
 
 fn port_owner_hint() -> String {
     if cfg!(target_os = "windows") {
-        format!("netstat -ano | findstr :{}", ULTRON_PORT)
+        format!("netstat -ano | findstr :{}", KIM_PORT)
     } else {
-        format!("lsof -i :{}", ULTRON_PORT)
+        format!("lsof -i :{}", KIM_PORT)
     }
 }
 
 fn format_port_unavailable(port: u16, reason: &str) -> String {
     format!(
         "Port {} is not available: {}. Stop the process using that port or \
-         change the OpenUltron port, then relaunch.\n\nTo identify it:\n  {}",
+         change the KIM port, then relaunch.\n\nTo identify it:\n  {}",
         port,
         reason,
         port_owner_hint(),
     )
 }
 
-fn check_ultron_port_available() -> Result<(), String> {
-    match std::net::TcpListener::bind(("127.0.0.1", ULTRON_PORT)) {
+fn check_kim_port_available() -> Result<(), String> {
+    match std::net::TcpListener::bind(("127.0.0.1", KIM_PORT)) {
         Ok(listener) => {
             drop(listener);
             Ok(())
         }
-        Err(err) => Err(format_port_unavailable(ULTRON_PORT, &err.to_string())),
+        Err(err) => Err(format_port_unavailable(KIM_PORT, &err.to_string())),
     }
 }
 
@@ -1237,8 +1265,8 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
             ));
             return;
         }
-        // Point `ultron serve` at the user's endpoint by writing the engine
-        // host into ~/.openjarvis/config.toml (the env var alone is shadowed by
+        // Point `kim serve` at the user's endpoint by writing the engine
+        // host into ~/.kim/config.toml (the env var alone is shadowed by
         // the engine's non-empty default host in the Python layer).
         if let Some((engine, host)) = &plan.engine_host {
             if let Err(e) = set_engine_host_in_config(engine, host) {
@@ -1255,7 +1283,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
         }
     }
 
-    // Phase 3: Start ultron serve
+    // Phase 3: Start kim serve
     {
         let mut s = status.lock().await;
         s.phase = "server".into();
@@ -1299,16 +1327,16 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
     //
     // The OLD behaviour was: any HTTP response (even 404) → `fuser -k 8000/tcp`
     // / `taskkill /PID /F`. That broke the legitimate case where a user had
-    // already started `ultron serve` in a terminal and then launched the
+    // already started `kim serve` in a terminal and then launched the
     // desktop app — the app killed their server, then raced to spawn its
     // own, sometimes losing the race and hanging.
     //
     // New behaviour, by response shape:
-    //   * 2xx /health        — healthy ultron serve. Attach to it; skip the
+    //   * 2xx /health        — healthy kim serve. Attach to it; skip the
     //                          uv-sync + spawn dance entirely. Done.
     //   * 503                — server is up but engine isn't ready. Surface
     //                          an actionable message; don't kill (matches
-    //                          our wait_for_ultron_health 503 contract).
+    //                          our wait_for_kim_health 503 contract).
     //   * any other status   — something else is listening on the port. Tell
     //                          the user via the error banner instead of
     //                          force-killing a foreign service.
@@ -1316,14 +1344,14 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
     //
     // TODO(#455 follow-up): validate /health response body before attaching
     // so a multi-user host can't trivially spoof us. Also accept a port
-    // override from config instead of hard-coding ULTRON_PORT.
+    // override from config instead of hard-coding KIM_PORT.
     {
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(2))
             .build()
             .unwrap();
         match client
-            .get(format!("http://127.0.0.1:{}/health", ULTRON_PORT))
+            .get(format!("http://127.0.0.1:{}/health", KIM_PORT))
             .send()
             .await
         {
@@ -1334,12 +1362,25 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                 // snapshot. Small sleep between to give the server room.
                 tokio::time::sleep(Duration::from_millis(500)).await;
                 let confirm = client
-                    .get(format!("http://127.0.0.1:{}/health", ULTRON_PORT))
+                    .get(format!("http://127.0.0.1:{}/health", KIM_PORT))
                     .send()
                     .await
-                    .map(|r| r.status().is_success())
-                    .unwrap_or(false);
-                if !confirm {
+                    .ok()
+                    .filter(|r| r.status().is_success());
+                let confirmed = confirm.is_some();
+                let body = match confirm {
+                    Some(r) => r.text().await.unwrap_or_default(),
+                    None => String::new(),
+                };
+                if confirmed && !may_attach(BUNDLED_RUNTIME, &body) {
+                    let mut s = status.lock().await;
+                    s.error = Some(format!(
+                        "Another app is already using port {}. Quit any older assistant app, restart the PC, then open KIM again.",
+                        KIM_PORT,
+                    ));
+                    return;
+                }
+                if !confirmed {
                     // First probe was 2xx but the second wasn't — fall
                     // through to the spawn path. The server probably went
                     // away between probes.
@@ -1353,8 +1394,8 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                         Ok(true) => {
                             let mut s = status.lock().await;
                             s.error = Some(format!(
-                                "An API server is already running on port {}, but OpenUltron cannot securely apply your new inference API key to a server it did not start. Stop that server, then try setup again.",
-                                ULTRON_PORT,
+                                "An API server is already running on port {}, but KIM cannot securely apply your new inference API key to a server it did not start. Stop that server, then try setup again.",
+                                KIM_PORT,
                             ));
                             return;
                         }
@@ -1380,7 +1421,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                     let mut s = status.lock().await;
                     s.phase = "ready".into();
                     s.detail =
-                        format!("Connected to existing API server on port {}.", ULTRON_PORT,);
+                        format!("Connected to existing API server on port {}.", KIM_PORT,);
                     s.server_ready = true;
                     s.model_ready = true;
                     s.ollama_ready = true;
@@ -1392,9 +1433,9 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                 s.error = Some(format!(
                     "An API server is already running on port {} but its \
                      inference engine isn't ready (HTTP 503). If this is your \
-                     `ultron serve`, wait for it to finish loading and relaunch. \
+                     `kim serve`, wait for it to finish loading and relaunch. \
                      Otherwise, stop that service or change the port.",
-                    ULTRON_PORT,
+                    KIM_PORT,
                 ));
                 return;
             }
@@ -1406,8 +1447,8 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                 s.error = Some(format!(
                     "Port {} is already in use by another service (it answered \
                      /health with HTTP {}). Stop that service or change the \
-                     OpenUltron port, then relaunch.\n\nTo identify it:\n  {}",
-                    ULTRON_PORT,
+                     KIM port, then relaunch.\n\nTo identify it:\n  {}",
+                    KIM_PORT,
                     resp.status(),
                     port_owner_hint(),
                 ));
@@ -1419,7 +1460,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
         }
     }
 
-    if let Err(err) = check_ultron_port_available() {
+    if let Err(err) = check_kim_port_available() {
         let mut s = status.lock().await;
         s.error = Some(err);
         return;
@@ -1440,9 +1481,9 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
         // Previously we ran `uv sync` with both stdout AND stderr piped to
         // /dev/null and discarded the exit code (`let _ = …`). When `uv sync`
         // failed — Windows path issues, network problems, lockfile conflicts —
-        // the user saw no error, the boot continued, `uv run ultron serve`
+        // the user saw no error, the boot continued, `uv run kim serve`
         // then ran in an under-provisioned venv, and the user waited the full
-        // 600s health-check window before getting "Ultron server did not
+        // 600s health-check window before getting "KIM server did not
         // become healthy in time" with no actionable detail (issue #331).
         //
         // Now: capture stderr, check the exit status, surface a useful error
@@ -1466,7 +1507,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                 "inference-cloud",
                 "--extra",
                 "inference-google",
-                // openjarvis_rust lives in a uv dependency group (not the published
+                // kim_rust lives in a uv dependency group (not the published
                 // `desktop` extra) so pip installs from PyPI don't require it (#584).
                 "--group",
                 "desktop-native",
@@ -1497,9 +1538,9 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
 
         {
             let mut s = status.lock().await;
-            s.detail = "Verifying Rust extension (openjarvis_rust)...".into();
+            s.detail = "Verifying Rust extension (kim_rust)...".into();
         }
-        if let Err(err) = verify_openjarvis_rust_extension(root, &uv_bin).await {
+        if let Err(err) = verify_kim_rust_extension(root, &uv_bin).await {
             let mut s = status.lock().await;
             s.error = Some(err);
             return;
@@ -1515,7 +1556,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
     let mut serve_argv: Vec<String> = vec![
         "serve".into(),
         "--port".into(),
-        ULTRON_PORT.to_string(),
+        KIM_PORT.to_string(),
     ];
     serve_argv.extend(plan.serve_args.iter().cloned());
     // If the Ollama pull fell back to a different tag than planned, serve the
@@ -1560,9 +1601,9 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
     } else {
         None
     };
-    let ultron_child = spawn_owned_child(&mut cmd);
+    let kim_child = spawn_owned_child(&mut cmd);
 
-    match ultron_child {
+    match kim_child {
         Ok(mut child) => {
             // Start draining stderr immediately. If we wait until the
             // health check returns we risk filling the 4 KB Windows pipe
@@ -1570,18 +1611,18 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
             // it can bind its HTTP port — exactly the symptom in #309.
             let stderr_handle = child.stderr.take();
             let mut mgr = backend.lock().await;
-            let tail = mgr.ultron_stderr_tail.clone();
-            mgr.ultron = Some(ChildHandle { child });
+            let tail = mgr.kim_stderr_tail.clone();
+            mgr.kim = Some(ChildHandle { child });
             mgr.voice_session = voice_session;
             drop(mgr);
             if let Some(stderr) = stderr_handle {
-                spawn_ultron_stderr_drainer(stderr, tail);
+                spawn_kim_stderr_drainer(stderr, tail);
             }
         }
         Err(e) => {
             let mut s = status.lock().await;
             s.error = Some(format!(
-                "Could not start ultron server: {}. \
+                "Could not start kim server: {}. \
                  Check the KIM backend installation at {}",
                 e,
                 root.display(),
@@ -1590,18 +1631,18 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
         }
     }
 
-    let server_url = format!("http://127.0.0.1:{}/health", ULTRON_PORT);
-    match wait_for_ultron_health(&server_url, Duration::from_secs(600), &backend).await {
-        UltronStartResult::Ready => {}
-        UltronStartResult::ServiceUnavailable(body) => {
+    let server_url = format!("http://127.0.0.1:{}/health", KIM_PORT);
+    match wait_for_kim_health(&server_url, Duration::from_secs(600), &backend).await {
+        KimStartResult::Ready => {}
+        KimStartResult::ServiceUnavailable(body) => {
             let mut s = status.lock().await;
             s.error = Some(format!(
-                "Ultron server is running but the inference engine is not available \
+                "KIM server is running but the inference engine is not available \
                  (HTTP 503). This usually means the configured model couldn't be loaded.\n\n\
                  Check the KIM server logs for port {}{} \
                  from {} to see the engine error.\n\n\
                  Server response:\n{}",
-                ULTRON_PORT,
+                KIM_PORT,
                 // Show the args actually passed (after `serve --port <port>`),
                 // including any post-fallback `--model` override.
                 match serve_argv.get(3..) {
@@ -1613,7 +1654,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
             ));
             return;
         }
-        UltronStartResult::EarlyExit { code, stderr } => {
+        KimStartResult::EarlyExit { code, stderr } => {
             // `None` here means the OS didn't expose an exit code — on
             // Unix that's a signal kill (SIGKILL/SIGSEGV/...), on Windows
             // it means the process was terminated externally (Task
@@ -1630,14 +1671,14 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                 )
             } else {
                 format!(
-                    "Ultron server exited (code {}) before becoming ready.\n\nStderr:\n{}",
+                    "KIM server exited (code {}) before becoming ready.\n\nStderr:\n{}",
                     code_str, stderr,
                 )
             });
             return;
         }
-        UltronStartResult::Timeout => {
-            let stderr = read_ultron_stderr_tail(&backend).await;
+        KimStartResult::Timeout => {
+            let stderr = read_kim_stderr_tail(&backend).await;
             let mut s = status.lock().await;
             s.error = Some(if stderr.is_empty() {
                 format!(
@@ -1646,7 +1687,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                 )
             } else {
                 format!(
-                    "Ultron server did not become ready within 10 minutes.\n\nStderr:\n{}",
+                    "KIM server did not become ready within 10 minutes.\n\nStderr:\n{}",
                     stderr,
                 )
             });
@@ -1682,7 +1723,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
 // ---------------------------------------------------------------------------
 
 fn api_base() -> String {
-    format!("http://127.0.0.1:{}", ULTRON_PORT)
+    format!("http://127.0.0.1:{}", KIM_PORT)
 }
 
 #[tauri::command]
@@ -1710,7 +1751,7 @@ async fn desktop_voice_session(
         return Err(denied.into());
     }
     let mut manager = backend.lock().await;
-    let owned = manager.ultron.as_mut().ok_or(denied)?;
+    let owned = manager.kim.as_mut().ok_or(denied)?;
     if owned.child.try_wait().map_err(|_| denied)?.is_some() {
         manager.voice_session = None;
         return Err(denied.into());
@@ -1726,7 +1767,7 @@ async fn start_backend(
 ) -> Result<(), String> {
     if read_configured_inference_config().is_none() {
         *status.lock().await = SetupStatus::default();
-        return Err("Choose an inference source before starting OpenUltron.".into());
+        return Err("Choose an inference source before starting KIM.".into());
     }
     let b = backend.inner().clone();
     let s = status.inner().clone();
@@ -1930,7 +1971,7 @@ async fn fetch_models(api_url: String) -> Result<serde_json::Value, String> {
 }
 
 #[tauri::command]
-async fn run_ultron_command(args: Vec<String>) -> Result<String, String> {
+async fn run_kim_command(args: Vec<String>) -> Result<String, String> {
     let root = find_project_root().ok_or_else(|| MISSING_BACKEND.to_string())?;
     let mut cmd = backend_command(&root, BUNDLED_RUNTIME);
     cmd.args(&args);
@@ -1943,7 +1984,7 @@ async fn run_ultron_command(args: Vec<String>) -> Result<String, String> {
         let output = cmd
             .output()
             .await
-            .map_err(|e| format!("Failed to launch ultron: {}", e))?;
+            .map_err(|e| format!("Failed to launch kim: {}", e))?;
         return if output.status.success() {
             Ok(String::from_utf8_lossy(&output.stdout).to_string())
         } else {
@@ -1951,7 +1992,7 @@ async fn run_ultron_command(args: Vec<String>) -> Result<String, String> {
         };
     }
 
-    // `ultron serve` is a long-running server that never exits. The old code
+    // `kim serve` is a long-running server that never exits. The old code
     // used `.output()`, which waits for the process to exit and so hung this
     // command forever — the "Start" button never resolved (#531). Spawn it
     // detached instead, drain stderr (a full 4 KB Windows pipe can otherwise
@@ -1960,18 +2001,18 @@ async fn run_ultron_command(args: Vec<String>) -> Result<String, String> {
         .stderr(std::process::Stdio::piped());
     let mut child = cmd
         .spawn()
-        .map_err(|e| format!("Failed to launch ultron serve: {}", e))?;
+        .map_err(|e| format!("Failed to launch kim serve: {}", e))?;
 
     let tail: StderrTail = Arc::new(Mutex::new(Vec::new()));
     if let Some(stderr) = child.stderr.take() {
-        spawn_ultron_stderr_drainer(stderr, tail.clone());
+        spawn_kim_stderr_drainer(stderr, tail.clone());
     }
 
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(2))
         .build()
         .map_err(|e| format!("Failed to build HTTP client: {}", e))?;
-    let url = format!("http://127.0.0.1:{}/health", ULTRON_PORT);
+    let url = format!("http://127.0.0.1:{}/health", KIM_PORT);
     let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
 
     loop {
@@ -1980,7 +2021,7 @@ async fn run_ultron_command(args: Vec<String>) -> Result<String, String> {
         if let Ok(Some(status)) = child.try_wait() {
             let stderr = String::from_utf8_lossy(tail.lock().await.as_slice()).into_owned();
             return Err(format!(
-                "ultron serve exited (code {:?}) before becoming healthy:\n{}",
+                "kim serve exited (code {:?}) before becoming healthy:\n{}",
                 status.code(),
                 stderr.trim()
             ));
@@ -1990,15 +2031,15 @@ async fn run_ultron_command(args: Vec<String>) -> Result<String, String> {
                 // Leave the server running (the Child is detached on drop —
                 // kill_on_drop defaults to false); `stop` tears it down.
                 return Ok(format!(
-                    "ultron serve is ready on http://127.0.0.1:{}",
-                    ULTRON_PORT
+                    "kim serve is ready on http://127.0.0.1:{}",
+                    KIM_PORT
                 ));
             }
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(format!(
-                "ultron serve did not become healthy on port {} within 120s.",
-                ULTRON_PORT
+                "kim serve did not become healthy on port {} within 120s.",
+                KIM_PORT
             ));
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
@@ -2099,11 +2140,13 @@ async fn submit_savings(
 // Cloud API key management
 // ---------------------------------------------------------------------------
 
-const SECURE_KEY_SERVICE: &str = "OpenUltron Cloud Keys";
+const SECURE_KEY_SERVICE: &str = "KIM Cloud Keys";
+// Keys saved by earlier versions are still read from here.
+const LEGACY_KEY_SERVICE: &str = "OpenUltron Cloud Keys";
 // A first-run custom credential is kept in its own secure-storage slot until
 // the managed backend has passed every readiness gate.  In particular, do not
 // overwrite an existing <ENGINE>_API_KEY while setup can still be cancelled.
-const PENDING_INFERENCE_API_KEY: &str = "OPENJARVIS_PENDING_INFERENCE_API_KEY";
+const PENDING_INFERENCE_API_KEY: &str = "KIM_PENDING_INFERENCE_API_KEY";
 const MANAGED_CLOUD_KEY_NAMES: &[&str] = &[
     "OPENAI_API_KEY",
     "ANTHROPIC_API_KEY",
@@ -2115,11 +2158,34 @@ const MANAGED_CLOUD_KEY_NAMES: &[&str] = &[
     "TAVILY_API_KEY",
 ];
 
+/// Earlier builds saved copies of their screens in a browser cache that kept
+/// being shown after an update. Settings and history are stored elsewhere.
+fn drop_saved_screens(app_data: &std::path::Path) {
+    let cache = app_data
+        .join("EBWebView")
+        .join("Default")
+        .join("Service Worker");
+    let _ = std::fs::remove_dir_all(cache);
+}
+
+/// The KIM folder. An earlier install keeps its folder under the old name.
+fn kim_home() -> std::path::PathBuf {
+    home_under(std::path::Path::new(&home_dir()))
+}
+
+fn home_under(user: &std::path::Path) -> std::path::PathBuf {
+    let current = user.join(".kim");
+    let old = user.join(".openjarvis");
+    if old.is_dir() && !current.exists() {
+        old
+    } else {
+        current
+    }
+}
+
 /// Legacy path used by older desktop builds. New saves never write here.
 fn legacy_cloud_keys_path() -> std::path::PathBuf {
-    let home = home_dir();
-    std::path::PathBuf::from(home)
-        .join(".openjarvis")
+    kim_home()
         .join("cloud-keys.env")
 }
 
@@ -2179,43 +2245,50 @@ fn managed_cloud_key_names() -> Vec<String> {
     names
 }
 
-fn secure_store_get(key_name: &str) -> Result<Option<String>, String> {
-    validate_cloud_key_name(key_name)?;
-    let entry = keyring::Entry::new(SECURE_KEY_SERVICE, key_name).map_err(|err| {
+fn secure_entry(service: &str, key_name: &str) -> Result<keyring::Entry, String> {
+    keyring::Entry::new(service, key_name).map_err(|err| {
         format!(
             "Failed to open secure key storage for {}: {}",
             key_name, err
         )
-    })?;
-    match entry.get_password() {
-        Ok(value) => Ok(Some(value)),
-        Err(keyring::Error::NoEntry) => Ok(None),
-        Err(err) => Err(format!(
-            "Failed to read {} from secure key storage: {}",
-            key_name, err
-        )),
+    })
+}
+
+fn secure_store_get(key_name: &str) -> Result<Option<String>, String> {
+    validate_cloud_key_name(key_name)?;
+    for service in [SECURE_KEY_SERVICE, LEGACY_KEY_SERVICE] {
+        match secure_entry(service, key_name)?.get_password() {
+            Ok(value) => return Ok(Some(value)),
+            Err(keyring::Error::NoEntry) => {}
+            Err(err) => {
+                return Err(format!(
+                    "Failed to read {} from secure key storage: {}",
+                    key_name, err
+                ))
+            }
+        }
     }
+    Ok(None)
 }
 
 fn secure_store_set(key_name: &str, key_value: &str) -> Result<(), String> {
     validate_cloud_key_name(key_name)?;
-    let entry = keyring::Entry::new(SECURE_KEY_SERVICE, key_name).map_err(|err| {
-        format!(
-            "Failed to open secure key storage for {}: {}",
-            key_name, err
-        )
-    })?;
     if key_value.is_empty() {
-        return match entry.delete_credential() {
-            Ok(()) => Ok(()),
-            Err(keyring::Error::NoEntry) => Ok(()),
-            Err(err) => Err(format!(
-                "Failed to remove {} from secure key storage: {}",
-                key_name, err
-            )),
-        };
+        // Remove the older copy too, or a removed key would come back.
+        for service in [SECURE_KEY_SERVICE, LEGACY_KEY_SERVICE] {
+            match secure_entry(service, key_name)?.delete_credential() {
+                Ok(()) | Err(keyring::Error::NoEntry) => {}
+                Err(err) => {
+                    return Err(format!(
+                        "Failed to remove {} from secure key storage: {}",
+                        key_name, err
+                    ))
+                }
+            }
+        }
+        return Ok(());
     }
-    entry
+    secure_entry(SECURE_KEY_SERVICE, key_name)?
         .set_password(key_value)
         .map_err(|err| format!("Failed to save {} in secure key storage: {}", key_name, err))
 }
@@ -2416,7 +2489,7 @@ async fn delete_ollama_model(model_name: String) -> Result<serde_json::Value, St
 }
 
 // ---------------------------------------------------------------------------
-// Inference-source selection (~/.openjarvis/inference.json)
+// Inference-source selection (~/.kim/inference.json)
 // ---------------------------------------------------------------------------
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -2454,10 +2527,9 @@ fn legacy_config_is_confirmed() -> bool {
     true
 }
 
-/// Path to the inference-source config (~/.openjarvis/inference.json).
+/// Path to the inference-source config (~/.kim/inference.json).
 fn inference_config_path() -> std::path::PathBuf {
-    std::path::PathBuf::from(home_dir())
-        .join(".openjarvis")
+    kim_home()
         .join("inference.json")
 }
 
@@ -2781,13 +2853,12 @@ fn upsert_engine_host(existing: &str, engine: &str, host: &str) -> Result<String
     Ok(doc.to_string())
 }
 
-/// Write the custom-endpoint host into ~/.openjarvis/config.toml so
-/// `ultron serve` (which reads that file via load_config) points at it.
+/// Write the custom-endpoint host into ~/.kim/config.toml so
+/// `kim serve` (which reads that file via load_config) points at it.
 /// The `<ENGINE>_HOST` env var is unreliable — it is shadowed by the engine's
 /// non-empty default host in the Python layer — so config.toml is the override.
 fn set_engine_host_in_config(engine: &str, host: &str) -> Result<(), String> {
-    let path = std::path::PathBuf::from(home_dir())
-        .join(".openjarvis")
+    let path = kim_home()
         .join("config.toml");
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
@@ -2875,8 +2946,7 @@ mod native_overlay {
     // ------------------------------------------------------------------
 
     fn conversation_path() -> std::path::PathBuf {
-        std::path::PathBuf::from(super::home_dir())
-            .join(".openjarvis")
+        super::kim_home()
             .join("overlay-conversation.json")
     }
 
@@ -2939,9 +3009,9 @@ mod native_overlay {
     /// Build the native overlay panel.  Call once during app setup.
     pub unsafe fn create(html: &str, api_port: u16) {
         // --- Custom NSPanel subclass that accepts keyboard input ------
-        if Class::get("UltronOverlayPanel").is_none() {
+        if Class::get("KimOverlayPanel").is_none() {
             let sup = Class::get("NSPanel").unwrap();
-            let mut decl = ClassDecl::new("UltronOverlayPanel", sup).unwrap();
+            let mut decl = ClassDecl::new("KimOverlayPanel", sup).unwrap();
             extern "C" fn yes(_: &Object, _: Sel) -> BOOL {
                 YES
             }
@@ -2953,9 +3023,9 @@ mod native_overlay {
         }
 
         // --- WKNavigationDelegate — re-apply transparency after load --
-        if Class::get("UltronOverlayNavDelegate").is_none() {
+        if Class::get("KimOverlayNavDelegate").is_none() {
             let sup = Class::get("NSObject").unwrap();
-            let mut decl = ClassDecl::new("UltronOverlayNavDelegate", sup).unwrap();
+            let mut decl = ClassDecl::new("KimOverlayNavDelegate", sup).unwrap();
             extern "C" fn did_finish(_: &Object, _: Sel, wv: *mut Object, _nav: *mut Object) {
                 unsafe {
                     force_transparent(wv);
@@ -2969,9 +3039,9 @@ mod native_overlay {
         }
 
         // --- WKScriptMessageHandler so JS can call hide() ------------
-        if Class::get("UltronOverlayMsgHandler").is_none() {
+        if Class::get("KimOverlayMsgHandler").is_none() {
             let sup = Class::get("NSObject").unwrap();
-            let mut decl = ClassDecl::new("UltronOverlayMsgHandler", sup).unwrap();
+            let mut decl = ClassDecl::new("KimOverlayMsgHandler", sup).unwrap();
             extern "C" fn on_msg(_: &Object, _: Sel, _ctrl: *mut Object, msg: *mut Object) {
                 unsafe {
                     let body: *mut Object = msg_send![msg, body];
@@ -3011,7 +3081,7 @@ mod native_overlay {
         // NSWindowStyleMaskNonactivatingPanel = 1 << 7
         let style: u64 = 1 << 7;
 
-        let cls = Class::get("UltronOverlayPanel").unwrap();
+        let cls = Class::get("KimOverlayPanel").unwrap();
         let panel: *mut Object = msg_send![cls, alloc];
         let panel: *mut Object = msg_send![panel,
             initWithContentRect: frame
@@ -3038,7 +3108,7 @@ mod native_overlay {
         let cfg: *mut Object = msg_send![cfg, init];
 
         // Attach message handler ("overlay" channel)
-        let hcls = Class::get("UltronOverlayMsgHandler").unwrap();
+        let hcls = Class::get("KimOverlayMsgHandler").unwrap();
         let handler: *mut Object = msg_send![hcls, alloc];
         let handler: *mut Object = msg_send![handler, init];
         let uc: *mut Object = msg_send![cfg, userContentController];
@@ -3057,7 +3127,7 @@ mod native_overlay {
         force_transparent(wv);
 
         // Set navigation delegate so we re-apply after page loads
-        let nav_cls = Class::get("UltronOverlayNavDelegate").unwrap();
+        let nav_cls = Class::get("KimOverlayNavDelegate").unwrap();
         let nav_del: *mut Object = msg_send![nav_cls, alloc];
         let nav_del: *mut Object = msg_send![nav_del, init];
         let _: () = msg_send![wv, setNavigationDelegate: nav_del];
@@ -3215,6 +3285,11 @@ async fn hide_overlay() -> Result<(), String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let context = tauri::generate_context!();
+    // Before any window exists, so the screens shipped in this build are shown.
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        drop_saved_screens(&std::path::Path::new(&local).join(&context.config().identifier));
+    }
     let backend: SharedBackend = Arc::new(Mutex::new(BackendManager::default()));
     let configured_at_launch = match read_configured_inference_config() {
         Some(cfg) if cfg.confirmed => {
@@ -3269,7 +3344,7 @@ pub fn run() {
             let health = MenuItemBuilder::with_id("health", "Health: starting...")
                 .enabled(false)
                 .build(app)?;
-            let quit = MenuItemBuilder::with_id("quit", "Quit OpenUltron").build(app)?;
+            let quit = MenuItemBuilder::with_id("quit", "Quit KIM").build(app)?;
 
             let menu = MenuBuilder::new(app)
                 .item(&show)
@@ -3281,7 +3356,7 @@ pub fn run() {
 
             let _tray = TrayIconBuilder::with_id("main")
                 .icon(app.default_window_icon().unwrap().clone())
-                .tooltip("OpenUltron")
+                .tooltip("KIM")
                 .menu(&menu)
                 .on_menu_event(move |app, event| match event.id().as_ref() {
                     "show" => {
@@ -3301,10 +3376,17 @@ pub fn run() {
                 })
                 .build(app)?;
 
+            // Started by Windows: stay out of the way until "Hey Kim".
+            if configured_at_launch.is_some() && std::env::args().any(|a| a == "--hidden") {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.hide();
+                }
+            }
+
             // Create native macOS overlay panel
             #[cfg(target_os = "macos")]
             unsafe {
-                native_overlay::create(include_str!("overlay.html"), ULTRON_PORT);
+                native_overlay::create(include_str!("overlay.html"), KIM_PORT);
             }
 
             // Windows brings the voice view forward. Recording remains a separate
@@ -3360,6 +3442,8 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            set_background_listening,
+            show_kim_window,
             get_setup_status,
             get_api_base,
             desktop_voice_session,
@@ -3377,7 +3461,7 @@ pub fn run() {
             search_memory,
             fetch_agents,
             fetch_models,
-            run_ultron_command,
+            run_kim_command,
             fetch_savings,
             submit_savings,
             transcribe_audio,
@@ -3392,8 +3476,16 @@ pub fn run() {
             hide_overlay,
             get_overlay_conversation,
         ])
-        .build(tauri::generate_context!())
-        .expect("error while building OpenUltron Desktop")
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" && BACKGROUND_LISTENING.load(Ordering::SeqCst) {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
+        .build(context)
+        .expect("error while building KIM Desktop")
         .run(move |_app, event| {
             if let tauri::RunEvent::ExitRequested { .. } = event {
                 let b = backend.clone();
@@ -3410,6 +3502,14 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn installed_app_attaches_only_to_a_kim_server() {
+        assert!(super::may_attach(true, r#"{"status":"ok","app":"kim"}"#));
+        assert!(!super::may_attach(true, r#"{"status":"ok"}"#));
+        assert!(!super::may_attach(true, "not json"));
+        assert!(super::may_attach(false, r#"{"status":"ok"}"#));
+    }
+
     use super::{
         boot_plan, default_local_model, discard_pending_inference_setup_at,
         format_extension_import_failure, format_missing_rust_toolchain, format_port_unavailable,
@@ -3472,7 +3572,7 @@ mod tests {
             .unwrap()
             .as_nanos();
         std::env::temp_dir().join(format!(
-            "openjarvis-{}-{}-{}",
+            "kim-{}-{}-{}",
             label,
             std::process::id(),
             nonce
@@ -3482,15 +3582,15 @@ mod tests {
     #[test]
     fn project_root_installed_desktop_finds_checkout_beside_executable() {
         let root = unique_test_root("installed-desktop-root");
-        let install_dir = root.join("localappdata").join("OpenUltron");
+        let install_dir = root.join("localappdata").join("KIM");
         let bundled_checkout = install_dir.join("src");
-        let unrelated_clone = root.join("home").join("OpenUltron");
+        let unrelated_clone = root.join("home").join("KIM");
         std::fs::create_dir_all(&bundled_checkout).unwrap();
         std::fs::create_dir_all(&unrelated_clone).unwrap();
         std::fs::write(bundled_checkout.join("pyproject.toml"), "[project]\n").unwrap();
         std::fs::write(unrelated_clone.join("pyproject.toml"), "[project]\n").unwrap();
 
-        let exe = install_dir.join("openjarvis-desktop.exe");
+        let exe = install_dir.join("kim-desktop.exe");
         assert_eq!(project_root_near_executable(&exe), Some(bundled_checkout));
 
         std::fs::remove_dir_all(root).unwrap();
@@ -3502,8 +3602,8 @@ mod tests {
         let exe = dir.join("KIM.exe");
         let root = dir.join("kim-runtime");
         assert_eq!(super::runtime_beside(&exe), None);
-        std::fs::create_dir_all(root.join("Lib/site-packages/ultron/server")).unwrap();
-        for name in ["python.exe", "python312.dll", "python3.dll", "Lib/site-packages/ultron/server/ultron_brain.py"] {
+        std::fs::create_dir_all(root.join("Lib/site-packages/kim/server")).unwrap();
+        for name in ["python.exe", "python312.dll", "python3.dll", "Lib/site-packages/kim/server/kim_brain.py"] {
             std::fs::write(root.join(name), "").unwrap();
         }
         std::fs::write(root.join("KIM_BACKEND"), "wrong").unwrap();
@@ -3515,7 +3615,7 @@ mod tests {
         assert_eq!(cmd.as_std().get_current_dir(), Some(root.as_path()));
         assert_eq!(
             cmd.as_std().get_args().map(|v| v.to_str().unwrap()).collect::<Vec<_>>(),
-            ["-I", "-B", "-m", "ultron.cli", "--quiet"]
+            ["-I", "-B", "-m", "kim.cli", "--quiet"]
         );
         std::fs::remove_file(root.join("python312.dll")).unwrap();
         assert_eq!(super::runtime_beside(&exe), None);
@@ -3525,9 +3625,9 @@ mod tests {
     #[test]
     fn kim_backend_rejects_unrelated_or_incomplete_checkout() {
         let root = unique_test_root("kim-backend");
-        std::fs::create_dir_all(root.join("src/ultron/server")).unwrap();
+        std::fs::create_dir_all(root.join("src/kim/server")).unwrap();
         std::fs::write(root.join("pyproject.toml"), "[project]").unwrap();
-        std::fs::write(root.join("src/ultron/server/ultron_brain.py"), "").unwrap();
+        std::fs::write(root.join("src/kim/server/kim_brain.py"), "").unwrap();
         assert!(!super::is_kim_backend(&root));
         std::fs::write(root.join("KIM_BACKEND"), "kim-desktop-v1").unwrap();
         assert!(!super::is_kim_backend(&root));
@@ -3545,7 +3645,7 @@ mod tests {
         std::fs::create_dir_all(&exe_dir).unwrap();
         std::fs::write(root.join("pyproject.toml"), "[project]\n").unwrap();
 
-        let exe = exe_dir.join("openjarvis-desktop");
+        let exe = exe_dir.join("kim-desktop");
         assert_eq!(project_root_near_executable(&exe), Some(root.clone()));
 
         std::fs::remove_dir_all(root).unwrap();
@@ -3584,12 +3684,12 @@ mod tests {
     #[test]
     fn failure_message_includes_exit_code_and_tail_and_hint() {
         let msg = format_uv_sync_failure(
-            Path::new("/home/u/.openjarvis/src"),
+            Path::new("/home/u/.kim/src"),
             Some(2),
             "error: failed to resolve numpy==2.1.3",
         );
         assert!(msg.contains("exit 2"));
-        assert!(msg.contains("/home/u/.openjarvis/src"));
+        assert!(msg.contains("/home/u/.kim/src"));
         assert!(msg.contains("failed to resolve numpy==2.1.3"));
         assert!(msg.contains(DESKTOP_UV_SYNC_COMMAND)); // actionable next step
     }
@@ -3619,16 +3719,16 @@ mod tests {
         let msg = format_missing_rust_toolchain();
         assert!(msg.contains("cargo"));
         assert!(msg.contains("https://rustup.rs"));
-        assert!(msg.contains("openjarvis_rust"));
+        assert!(msg.contains("kim_rust"));
         assert!(msg.contains("Visual Studio Build Tools"));
     }
 
     #[test]
     fn uv_sync_rust_failure_mentions_toolchain() {
         let msg = format_uv_sync_failure(
-            Path::new("C:\\Users\\me\\OpenUltron"),
+            Path::new("C:\\Users\\me\\KIM"),
             Some(1),
-            "maturin failed: linker `link.exe` not found while building openjarvis-rust",
+            "maturin failed: linker `link.exe` not found while building kim-rust",
         );
         assert!(msg.contains("exit 1"));
         assert!(msg.contains("link.exe"));
@@ -3639,12 +3739,12 @@ mod tests {
     #[test]
     fn extension_import_failure_names_verification_command() {
         let msg = format_extension_import_failure(
-            Path::new("C:\\Users\\me\\OpenUltron"),
-            "ModuleNotFoundError: No module named 'openjarvis_rust'",
+            Path::new("C:\\Users\\me\\KIM"),
+            "ModuleNotFoundError: No module named 'kim_rust'",
         );
-        assert!(msg.contains("openjarvis_rust"));
+        assert!(msg.contains("kim_rust"));
         assert!(msg.contains(DESKTOP_UV_SYNC_COMMAND));
-        assert!(msg.contains("uv run python -c \"import openjarvis_rust\""));
+        assert!(msg.contains("uv run python -c \"import kim_rust\""));
         assert!(msg.contains("ModuleNotFoundError"));
     }
 
@@ -3967,7 +4067,7 @@ mod tests {
     #[test]
     fn pending_config_rolls_back_unless_boot_confirms_it() {
         let root = std::env::temp_dir().join(format!(
-            "openjarvis-pending-inference-{}",
+            "kim-pending-inference-{}",
             std::process::id()
         ));
         std::fs::create_dir_all(&root).unwrap();
@@ -4214,7 +4314,7 @@ mod tests {
 
     #[test]
     fn voice_session_only_for_the_packaged_main_window() {
-        let app = tauri::Url::parse("http://tauri.localhost/ultron").unwrap();
+        let app = tauri::Url::parse("http://tauri.localhost/kim").unwrap();
         assert!(super::main_voice_window("main", &app));
         assert!(!super::main_voice_window("other", &app));
         for url in ["http://tauri.localhost:5173", "http://tauri.localhost.example", "https://example.org"] {
@@ -4281,10 +4381,10 @@ mod tests {
 
     #[test]
     fn owned_child_process_helper() {
-        let Some(started) = std::env::var_os("OPENJARVIS_OWNED_CHILD_STARTED") else {
+        let Some(started) = std::env::var_os("KIM_OWNED_CHILD_STARTED") else {
             return;
         };
-        let completed = std::env::var_os("OPENJARVIS_OWNED_CHILD_COMPLETED").unwrap();
+        let completed = std::env::var_os("KIM_OWNED_CHILD_COMPLETED").unwrap();
         std::fs::write(started, "started").unwrap();
         std::thread::sleep(std::time::Duration::from_millis(500));
         std::fs::write(completed, "completed").unwrap();
@@ -4297,7 +4397,7 @@ mod tests {
             .unwrap()
             .as_nanos();
         let root = std::env::temp_dir().join(format!(
-            "openjarvis-owned-child-{}-{unique}",
+            "kim-owned-child-{}-{unique}",
             std::process::id()
         ));
         std::fs::create_dir_all(&root).unwrap();
@@ -4314,8 +4414,8 @@ mod tests {
                 "tests::owned_child_process_helper",
                 "--nocapture",
             ])
-            .env("OPENJARVIS_OWNED_CHILD_STARTED", started_for_child)
-            .env("OPENJARVIS_OWNED_CHILD_COMPLETED", completed_for_child)
+            .env("KIM_OWNED_CHILD_STARTED", started_for_child)
+            .env("KIM_OWNED_CHILD_COMPLETED", completed_for_child)
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null());
             let child = spawn_owned_child(&mut cmd).unwrap();
@@ -4463,5 +4563,33 @@ mod tests {
                 std::env::remove_var("APPIMAGE");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod saved_screen_tests {
+    #[test]
+    fn only_the_saved_screens_are_removed() {
+        let app = std::env::temp_dir().join(format!("kim-screens-{}", std::process::id()));
+        let profile = app.join("EBWebView").join("Default");
+        std::fs::create_dir_all(profile.join("Service Worker").join("CacheStorage")).unwrap();
+        std::fs::create_dir_all(profile.join("Local Storage")).unwrap();
+        super::drop_saved_screens(&app);
+        assert!(!profile.join("Service Worker").exists());
+        assert!(profile.join("Local Storage").exists());
+        std::fs::remove_dir_all(app).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod home_tests {
+    #[test]
+    fn an_earlier_install_keeps_its_folder() {
+        let user = std::env::temp_dir().join(format!("kim-home-{}", std::process::id()));
+        std::fs::create_dir_all(user.join(".openjarvis")).unwrap();
+        assert_eq!(super::home_under(&user), user.join(".openjarvis"));
+        std::fs::create_dir_all(user.join(".kim")).unwrap();
+        assert_eq!(super::home_under(&user), user.join(".kim"));
+        std::fs::remove_dir_all(user).unwrap();
     }
 }

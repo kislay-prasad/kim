@@ -3,7 +3,7 @@
 import pytest
 
 pytest.importorskip("fastapi")
-from ultron.server import assistant_tools, ultron_brain, ultron_safety  # noqa: E402
+from kim.server import assistant_tools, kim_brain, kim_safety  # noqa: E402
 
 
 @pytest.mark.parametrize("local_only", [True, False])
@@ -17,18 +17,18 @@ from ultron.server import assistant_tools, ultron_brain, ultron_safety  # noqa: 
     ],
 )
 def test_dictation_does_not_approve_or_infer(monkeypatch, tmp_path, phrase, local_only):
-    monkeypatch.setattr(ultron_safety, "DB_PATH", tmp_path / "test.db")
-    monkeypatch.setattr(ultron_brain, "_DRAFTS", {})
-    monkeypatch.setattr(ultron_brain, "_modules", lambda: (assistant_tools,))
+    monkeypatch.setattr(kim_safety, "DB_PATH", tmp_path / "test.db")
+    monkeypatch.setattr(kim_brain, "_DRAFTS", {})
+    monkeypatch.setattr(kim_brain, "_modules", lambda: (assistant_tools,))
 
     def forbidden(*a, **kw):
         pytest.fail("Dictation reached an inference or external service")
 
     for method in ("_chat_stream", "_prefetch", "_local"):
-        monkeypatch.setattr(ultron_brain, method, forbidden)
+        monkeypatch.setattr(kim_brain, method, forbidden)
 
     def ask(text):
-        return ultron_brain.reply(
+        return kim_brain.reply(
             "dictation-test", [{"role": "user", "content": text}], local_only=local_only
         )
 
@@ -36,4 +36,4 @@ def test_dictation_does_not_approve_or_infer(monkeypatch, tmp_path, phrase, loca
     result, pending = ask(phrase)
     assert "Dictate" in result and not pending
     assert not assistant_tools.memory_facts()
-    assert "colour" not in str(ultron_safety.recent_actions())
+    assert "colour" not in str(kim_safety.recent_actions())

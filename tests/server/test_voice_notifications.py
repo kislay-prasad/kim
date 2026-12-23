@@ -5,7 +5,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from ultron.server import voice_notifications as notices
+from kim.server import voice_notifications as notices
 
 
 @pytest.fixture(autouse=True)
@@ -58,19 +58,19 @@ def test_negated_priority_does_not_outrank_real_alerts(monkeypatch):
 
 def test_notification_consent_and_audit(monkeypatch, tmp_path):
     pytest.importorskip("fastapi")
-    from ultron.server import assistant_tools, ultron_brain, ultron_safety
+    from kim.server import assistant_tools, kim_brain, kim_safety
 
-    monkeypatch.setattr(ultron_safety, "DB_PATH", tmp_path / "test.sqlite")
-    monkeypatch.setattr(ultron_brain, "_DRAFTS", {})
-    monkeypatch.setattr(ultron_brain, "_modules", lambda: (assistant_tools,))
+    monkeypatch.setattr(kim_safety, "DB_PATH", tmp_path / "test.sqlite")
+    monkeypatch.setattr(kim_brain, "_DRAFTS", {})
+    monkeypatch.setattr(kim_brain, "_modules", lambda: (assistant_tools,))
     blocked = Mock(side_effect=AssertionError("Unexpected provider call"))
     for method in ("_local", "_prefetch", "_chat_stream"):
-        monkeypatch.setattr(ultron_brain, method, blocked)
+        monkeypatch.setattr(kim_brain, method, blocked)
     read = Mock(return_value=[notices.Notice("Login code AB-CD", time.time())])
     monkeypatch.setattr(notices, "_read_windows", read)
 
     def say(text):
-        return ultron_brain.reply("notice", [{"role": "user", "content": text}])
+        return kim_brain.reply("notice", [{"role": "user", "content": text}])
 
     assert say("Hey Kim, what did I miss?")[1]
     say("cancel")
@@ -79,7 +79,7 @@ def test_notification_consent_and_audit(monkeypatch, tmp_path):
     assert "0 available, 1 hidden" in say("yes")[0]
     read.assert_called_once()
     blocked.assert_not_called()
-    assert "AB-CD" not in str(ultron_safety.recent_actions())
+    assert "AB-CD" not in str(kim_safety.recent_actions())
 
 
 def test_windows_listener_must_be_allowed_and_only_returns_titles(monkeypatch):
@@ -146,21 +146,21 @@ def test_windows_listener_must_be_allowed_and_only_returns_titles(monkeypatch):
 @pytest.fixture
 def review(monkeypatch, tmp_path):
     pytest.importorskip("fastapi")
-    from ultron.server import assistant_tools, ultron_brain, ultron_safety, voice_modes
+    from kim.server import assistant_tools, kim_brain, kim_safety, voice_modes
 
-    monkeypatch.setattr(ultron_safety, "DB_PATH", tmp_path / "review.sqlite")
-    monkeypatch.setattr(ultron_brain, "_DRAFTS", {})
-    monkeypatch.setattr(ultron_brain, "_modules", lambda: (assistant_tools,))
+    monkeypatch.setattr(kim_safety, "DB_PATH", tmp_path / "review.sqlite")
+    monkeypatch.setattr(kim_brain, "_DRAFTS", {})
+    monkeypatch.setattr(kim_brain, "_modules", lambda: (assistant_tools,))
     monkeypatch.setattr(voice_modes, "_sessions", {})
     for method in ("_local", "_prefetch", "_chat_stream"):
-        monkeypatch.setattr(ultron_brain, method, lambda *_: pytest.fail("provider"))
+        monkeypatch.setattr(kim_brain, method, lambda *_: pytest.fail("provider"))
     windows = Mock(return_value=[notices.Notice("Budget meeting", time.time())])
     queued = Mock(return_value=[notices.Notice("Buy milk", time.time(), True)])
     monkeypatch.setattr(notices, "_read_windows", windows)
     monkeypatch.setattr(notices, "_pending", queued)
 
     def say(text):
-        return ultron_brain.reply("review", [{"role": "user", "content": text}])
+        return kim_brain.reply("review", [{"role": "user", "content": text}])
 
     return say, windows, queued
 
@@ -191,7 +191,7 @@ def test_windows_review_never_reads_reminders_even_when_unavailable(review):
 
 
 def test_revoked_notification_permission_prevents_both_reads(review):
-    from ultron.server import voice_modes
+    from kim.server import voice_modes
 
     say, windows, queued = review
     assert say("What did I miss?")[1]
@@ -248,7 +248,7 @@ def test_combined_review_rechecks_reminder_access_before_read(review, monkeypatc
     ],
 )
 def test_invalid_notice_scope_fails_closed(review, args):
-    from ultron.server import assistant_tools
+    from kim.server import assistant_tools
 
     _, windows, queued = review
     assert "new notification review" in assistant_tools.execute(
@@ -316,7 +316,7 @@ def test_invalid_page_stays_local_without_reading(review, page):
 
 @pytest.mark.parametrize("page", [True, 0, -1, "2", None, 10**12])
 def test_bad_page_argument_prevents_both_reads(review, page):
-    from ultron.server import assistant_tools
+    from kim.server import assistant_tools
 
     _, windows, queued = review
     args = {"session": "review", "scope": "both", "page": page}

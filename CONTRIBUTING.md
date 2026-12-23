@@ -1,16 +1,16 @@
-# Contributing to Ultron
+# Contributing to KIM
 
-Thank you for your interest in contributing to Ultron! This guide covers everything you need to know — from why to contribute, to how to submit your first pull request.
+Thank you for your interest in contributing to KIM! This guide covers everything you need to know — from why to contribute, to how to submit your first pull request.
 
 ---
 
 ## Why Contribute?
 
-Contributing to Ultron isn't just about code — it's about building the future of on-device AI together. Here's what you get:
+Contributing to KIM isn't just about code — it's about building the future of on-device AI together. Here's what you get:
 
 ### Paper Acknowledgment
 
-All contributors with merged pull requests will be acknowledged as contributors on the Ultron paper release.
+All contributors with merged pull requests will be acknowledged as contributors on the KIM paper release.
 
 ### Path to Maintainership
 
@@ -37,7 +37,7 @@ These are great starting points for new contributors:
 - New eval datasets and scorers
 - Test coverage improvements
 
-Look for issues labeled [`good-first-issue`](https://github.com/codeWithNitish01/OpenUltron/labels/good-first-issue).
+Look for issues labeled [`good-first-issue`](https://github.com/kislay-prasad/kim/labels/good-first-issue).
 
 ### Ideal Contributions
 
@@ -77,8 +77,8 @@ To avoid wasted effort, note that PRs in these categories are unlikely to be mer
 ### Setup
 
 ```bash
-git clone https://github.com/codeWithNitish01/OpenUltron.git
-cd OpenUltron
+git clone https://github.com/kislay-prasad/kim.git
+cd KIM
 uv sync --extra dev
 ```
 
@@ -98,8 +98,8 @@ For detailed development setup, code conventions, and project structure, see the
 
 ## Claiming Issues
 
-1. Browse the [Roadmap](https://codeWithNitish01.github.io/OpenUltron/development/roadmap/) for an item that interests you
-2. Check if a [GitHub issue](https://github.com/codeWithNitish01/OpenUltron/issues) already exists for it — if not, [open one](https://github.com/codeWithNitish01/OpenUltron/issues/new/choose) describing what you'd like to work on
+1. Browse the [Roadmap](https://github.com/kislay-prasad/kim/tree/main/docs/development/roadmap/) for an item that interests you
+2. Check if a [GitHub issue](https://github.com/kislay-prasad/kim/issues) already exists for it — if not, [open one](https://github.com/kislay-prasad/kim/issues/new/choose) describing what you'd like to work on
 3. Comment **"take"** on the issue to get auto-assigned
 4. Fork, branch, and start working
 
@@ -117,7 +117,7 @@ For small fixes (typos, doc improvements, simple bug fixes), go ahead and open a
 
 For larger changes — new features, refactors, new dependencies — **open an issue first** to discuss the approach. This saves everyone time by catching design issues early.
 
-Use the appropriate [issue template](https://github.com/codeWithNitish01/OpenUltron/issues/new/choose):
+Use the appropriate [issue template](https://github.com/kislay-prasad/kim/issues/new/choose):
 - **Bug Report** — for bugs with reproduction steps
 - **Feature Request** — for new functionality
 - **New Eval Dataset** — for contributing benchmarks
@@ -168,7 +168,7 @@ Keep the first line under 72 characters. Reference relevant issues (e.g., `fixes
 
 ## Contribution Areas
 
-Ultron is built on five composable primitives. Here's where you can contribute:
+KIM is built on five composable primitives. Here's where you can contribute:
 
 | Area | What to Build | Guide |
 |---|---|---|
@@ -191,5 +191,5 @@ This project follows the [Contributor Covenant Code of Conduct](CODE_OF_CONDUCT.
 
 ## Questions?
 
-- Open a [Discussion](https://github.com/codeWithNitish01/OpenUltron/discussions) for questions and help
-- Check the [documentation](https://codeWithNitish01.github.io/OpenUltron/) for guides and API reference
+- Open a [Discussion](https://github.com/kislay-prasad/kim/discussions) for questions and help
+- Check the [documentation](https://github.com/kislay-prasad/kim/tree/main/docs/) for guides and API reference

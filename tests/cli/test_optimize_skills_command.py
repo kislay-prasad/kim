@@ -1,4 +1,4 @@
-"""Tests for ultron optimize skills CLI command (Plan 2A)."""
+"""Tests for kim optimize skills CLI command (Plan 2A)."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from click.testing import CliRunner
 
-from ultron.cli import cli
+from kim.cli import cli
 
 
 class TestOptimizeSkillsCommand:
@@ -21,15 +21,15 @@ class TestOptimizeSkillsCommand:
                 return []
 
         with patch(
-            "ultron.cli.optimize_cmd._get_trace_store",
+            "kim.cli.optimize_cmd._get_trace_store",
             return_value=_EmptyStore(),
         ):
             result = CliRunner().invoke(cli, ["optimize", "skills", "--dry-run"])
             assert result.exit_code == 0
 
     def test_optimize_runs_with_mocked_optimizer(self, tmp_path: Path) -> None:
-        from ultron.core.types import StepType, Trace, TraceStep
-        from ultron.learning.agents.skill_optimizer import (
+        from kim.core.types import StepType, Trace, TraceStep
+        from kim.learning.agents.skill_optimizer import (
             SkillOptimizationResult,
         )
 
@@ -67,11 +67,11 @@ class TestOptimizeSkillsCommand:
         }
 
         with patch(
-            "ultron.cli.optimize_cmd._get_trace_store",
+            "kim.cli.optimize_cmd._get_trace_store",
             return_value=_Store(),
         ):
             with patch(
-                "ultron.learning.agents.skill_optimizer.SkillOptimizer.optimize",
+                "kim.learning.agents.skill_optimizer.SkillOptimizer.optimize",
                 return_value=fake_results,
             ):
                 result = CliRunner().invoke(

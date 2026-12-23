@@ -11,14 +11,14 @@ import importlib
 
 import pytest
 
-import ultron.channels  # noqa: F401 — trigger registration
-from ultron.channels._stubs import ChannelStatus
-from ultron.core.registry import ChannelRegistry
+import kim.channels  # noqa: F401 — trigger registration
+from kim.channels._stubs import ChannelStatus
+from kim.core.registry import ChannelRegistry
 
 # Collect channel classes at import time (before registry gets cleared).
 # We store the actual class objects, not registry keys, so they survive
 # the autouse _clean_registries fixture.
-importlib.reload(ultron.channels)
+importlib.reload(kim.channels)
 _ALL_CHANNELS = [(key, ChannelRegistry.get(key)) for key in ChannelRegistry.keys()]
 
 

@@ -1,9 +1,9 @@
-"""Tests for ultron.optimize.store module."""
+"""Tests for kim.optimize.store module."""
 
 from __future__ import annotations
 
-from ultron.learning.optimize.store import OptimizationStore
-from ultron.learning.optimize.types import (
+from kim.learning.optimize.store import OptimizationStore
+from kim.learning.optimize.types import (
     OptimizationRun,
     SampleScore,
     SearchDimension,

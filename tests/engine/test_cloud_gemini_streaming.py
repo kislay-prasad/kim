@@ -15,13 +15,13 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from kim.core.types import Message, Role
+from kim.engine.cloud import _iterate_in_thread
 from tests.engine.test_cloud_stream_full import (
     _google_stream_chunk,
     _google_types_modules,
     _make_cloud_engine,
 )
-from ultron.core.types import Message, Role
-from ultron.engine.cloud import _iterate_in_thread
 
 _DELAY = 0.15  # seconds the fake network waits before each chunk
 

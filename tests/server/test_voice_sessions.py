@@ -6,8 +6,8 @@ import pytest
 
 pytest.importorskip("fastapi")
 
-from ultron import ultron_desktop as desktop  # noqa: E402
-from ultron.server import ultron_brain as brain  # noqa: E402
+from kim import kim_desktop as desktop  # noqa: E402
+from kim.server import kim_brain as brain  # noqa: E402
 
 
 def test_desktop_wake_and_reset():
@@ -158,7 +158,7 @@ def test_tray_and_server_agree_on_chat_boundary(monkeypatch):
     from fastapi.testclient import TestClient
 
     app = FastAPI()
-    app.include_router(brain.ultron_router)
+    app.include_router(brain.kim_router)
     received = []
 
     def local(messages, *_):
@@ -217,9 +217,9 @@ def voice_api(tmp_path, monkeypatch):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from ultron.server import assistant_tools, ultron_safety
+    from kim.server import assistant_tools, kim_safety
 
-    monkeypatch.setattr(ultron_safety, "DB_PATH", tmp_path / "voice.sqlite")
+    monkeypatch.setattr(kim_safety, "DB_PATH", tmp_path / "voice.sqlite")
     monkeypatch.setattr(brain, "_modules", lambda: (assistant_tools,))
     monkeypatch.setattr(brain, "_DRAFTS", {})
     monkeypatch.setattr(brain, "_STOPPED", {})
@@ -228,14 +228,14 @@ def voice_api(tmp_path, monkeypatch):
     monkeypatch.setattr(assistant_tools, "_HUD_LISTENING", {"at": 0})
     monkeypatch.setattr(assistant_tools, "pop_events", lambda: [])
     app = FastAPI()
-    app.include_router(brain.ultron_router)
+    app.include_router(brain.kim_router)
     with TestClient(app, base_url="http://127.0.0.1") as client:
         yield client
 
 
 def _voice_request(client, text, preview_id=None, *, events=True):
     response = client.post(
-        "/v1/ultron/reply/stream",
+        "/v1/kim/reply/stream",
         json={
             "conversation_id": "voice",
             "messages": [{"role": "user", "content": text}],
@@ -249,7 +249,7 @@ def _voice_request(client, text, preview_id=None, *, events=True):
 
 @pytest.mark.parametrize("reason", ["missing", "replaced", "plain", "nonstream"])
 def test_only_matching_stream_preview_can_authorize(voice_api, reason):
-    from ultron.server import assistant_tools
+    from kim.server import assistant_tools
 
     first = _voice_request(voice_api, "Remember that I like tea")
     assert first[-1]["type"] == "approval_preview"
@@ -283,14 +283,14 @@ def test_disconnected_stream_discards_pending_preview(voice_api):
 
 
 def test_tray_confirmation_matches_only_the_received_preview(voice_api, monkeypatch):
-    from ultron.server import assistant_tools, ultron_safety
+    from kim.server import assistant_tools, kim_safety
 
     def serve(method, url, **kwargs):
         return voice_api.stream(method, url, json=kwargs["json"])
 
     monkeypatch.setattr(desktop.httpx, "stream", serve)
     tray = desktop.Brain(MagicMock(gen=1))
-    tray.tray_epoch = voice_api.get("/v1/ultron/events?client=desktop").json()[
+    tray.tray_epoch = voice_api.get("/v1/kim/events?client=desktop").json()[
         "tray_epoch"
     ]
     assert "Say yes" in tray.ask("Remember that I like tea")
@@ -306,7 +306,7 @@ def test_tray_confirmation_matches_only_the_received_preview(voice_api, monkeypa
     assert tray.ask("yes", expected=current) == ""
     assert tray.preview_id is None and not tray.history
     assert assistant_tools.memory_facts() == ["I like coffee"]
-    assert receipt not in str(ultron_safety.recent_actions())
+    assert receipt not in str(kim_safety.recent_actions())
 
 
 @pytest.mark.parametrize("fault", ["broken", "extra", "reset", "malformed"])
@@ -335,7 +335,7 @@ def test_tray_rejects_incomplete_preview_delivery(tray_chat, fault):
 
 
 def test_rich_confirmation_cannot_authorize_plain_draft(voice_api):
-    from ultron.server import assistant_tools
+    from kim.server import assistant_tools
 
     (prompt,) = _voice_request(voice_api, "Remember that I like tea", events=False)
     assert "Say yes" in prompt
@@ -345,20 +345,20 @@ def test_rich_confirmation_cannot_authorize_plain_draft(voice_api):
 
 
 def test_hud_invalidates_tray_even_if_it_misses_both_polls(voice_api):
-    from ultron.server import assistant_tools
+    from kim.server import assistant_tools
 
-    path = "/v1/ultron/events?client=desktop"
+    path = "/v1/kim/events?client=desktop"
     epoch = voice_api.get(path).json()["tray_epoch"]
     assert epoch
     body = {"conversation_id": "old", "events": True, "tray_epoch": epoch}
 
     def send(text):
         body["messages"] = [{"role": "user", "content": text}]
-        return voice_api.post("/v1/ultron/reply/stream", json=body).text
+        return voice_api.post("/v1/kim/reply/stream", json=body).text
 
     assert "Say yes" in send("Remember that I like tea")
     body["preview_id"] = brain._DRAFTS["old"]["preview_id"]
-    claim = "/v1/ultron/microphone"
+    claim = "/v1/kim/microphone"
     assert (
         voice_api.post(
             claim, json={}, headers={"origin": "https://invalid.example"}
@@ -389,7 +389,7 @@ def test_hud_cancels_active_tray_before_issuing_receipt(voice_api):
         tray_epoch=brain._TRAY_EPOCH,
     )
     assert "Say yes" in next(stream)
-    assert voice_api.get("/v1/ultron/events?client=hud&listening=true").json()[
+    assert voice_api.get("/v1/kim/events?client=hud&listening=true").json()[
         "hud_listening"
     ]
     assert brain._ACTIVE["live"].is_set()

@@ -3,24 +3,24 @@
 import pytest
 
 pytest.importorskip("fastapi")
-from ultron.server import assistant_tools, ultron_brain, ultron_safety  # noqa: E402
+from kim.server import assistant_tools, kim_brain, kim_safety  # noqa: E402
 
 
 @pytest.fixture
 def say(tmp_path, monkeypatch):
-    monkeypatch.setattr(ultron_safety, "DB_PATH", tmp_path / "goals.db")
-    monkeypatch.setattr(ultron_brain, "_DRAFTS", {})
-    monkeypatch.setattr(ultron_brain, "_modules", lambda: (assistant_tools,))
+    monkeypatch.setattr(kim_safety, "DB_PATH", tmp_path / "goals.db")
+    monkeypatch.setattr(kim_brain, "_DRAFTS", {})
+    monkeypatch.setattr(kim_brain, "_modules", lambda: (assistant_tools,))
 
     def fail(*a, **kw):
         pytest.fail("Unexpected provider or outbound call")
 
     for method in ("_local", "_chat_stream", "_prefetch"):
-        monkeypatch.setattr(ultron_brain, method, fail)
+        monkeypatch.setattr(kim_brain, method, fail)
     monkeypatch.setattr(assistant_tools.httpx, "post", fail)
 
     def send(text, session="goals"):
-        return ultron_brain.reply(
+        return kim_brain.reply(
             session, [{"role": "user", "content": text}], local_only=False
         )
 
@@ -45,7 +45,7 @@ def test_brief_tracks_goals_and_reminders(say):
     brief = say("Give me my morning briefing.")[0]
     for detail in ("learn Spanish", "read a novel", "water plants"):
         assert detail in brief
-        assert detail not in str(ultron_safety.recent_actions())
+        assert detail not in str(kim_safety.recent_actions())
     assert say("complete goal 1")[1]
     say("yes")
     assert "learn Spanish" not in say("morning brief")[0]
@@ -86,7 +86,7 @@ def test_suggestions_use_visible_approved_preferences_and_respect_edits(say):
     assert not pending
     assert "read a novel" in suggestion and "25 minutes" in suggestion
     assert "memory 1" in suggestion and "memory 2" in suggestion
-    assert "Spanish" not in str(ultron_safety.recent_actions())
+    assert "Spanish" not in str(kim_safety.recent_actions())
     approve("edit memory 1 to I prefer working on drawing")
     assert "sketch a tree" in say("suggest a next task")[0]
     approve("delete memory 2")
@@ -107,7 +107,7 @@ def test_no_automatic_actions_or_persistent_profile(say):
         assert say(command)[1]
         say("yes")
     assert "999" not in say("what should I work on?")[0]
-    with ultron_safety.db() as con:
+    with kim_safety.db() as con:
         assert con.execute("SELECT COUNT(*) FROM memory").fetchone() == (1,)
         assert con.execute("SELECT COUNT(*) FROM reminders").fetchone() == (0,)
     say("switch to developer mode", "locked")
@@ -116,7 +116,7 @@ def test_no_automatic_actions_or_persistent_profile(say):
 
 
 def test_daily_notice_approval_and_conflict(say, monkeypatch):
-    monkeypatch.setenv("ULTRON_BRIEF_TIME", "08:15")
+    monkeypatch.setenv("KIM_BRIEF_TIME", "08:15")
     query = "What time is my morning briefing?"
     prompt, pending = say("Hey Kim, set my morning briefing to 7:30 a.m.")
     assert pending and "07:30" in prompt and "notice" in prompt
@@ -128,7 +128,7 @@ def test_daily_notice_approval_and_conflict(say, monkeypatch):
     assert "10:05" in say("yes", "other")[0]
     assert "changed" in say("yes")[0]
     assert "10:05" in say(query)[0]
-    assert "10:05" not in str(ultron_safety.recent_actions())
+    assert "10:05" not in str(kim_safety.recent_actions())
     assert say("turn off my morning brief")[1]
     assert "off" in say("yes")[0]
     assert "off" in say(query)[0]
@@ -139,7 +139,7 @@ def test_daily_notice_approval_and_conflict(say, monkeypatch):
 def test_daily_notice_rejects_invalid_requests_locally(say, value):
     answer, pending = say("set morning brief to " + value)
     assert not pending and "morning" in answer
-    with ultron_safety.db() as con:
+    with kim_safety.db() as con:
         assert not con.execute("SELECT * FROM kv WHERE k LIKE 'brief_%'").fetchall()
 
 
@@ -147,7 +147,7 @@ def test_morning_notice_is_generic_once_per_day_and_can_be_withdrawn(say, monkey
     from collections import deque
     from datetime import datetime
 
-    from ultron.server import app_tracker, social_drafts
+    from kim.server import app_tracker, social_drafts
 
     class Clock(datetime):
         @classmethod
@@ -159,7 +159,7 @@ def test_morning_notice_is_generic_once_per_day_and_can_be_withdrawn(say, monkey
 
     monkeypatch.setattr(assistant_tools, "_EVENTS", deque(maxlen=50))
     monkeypatch.setattr(social_drafts, "take_reviews", lambda: [])
-    monkeypatch.setenv("ULTRON_BRIEF_TIME", "")
+    monkeypatch.setenv("KIM_BRIEF_TIME", "")
     morning = datetime(2099, 5, 1, 7, 30)
     assistant_tools._queue_brief(morning)
     assert not assistant_tools.pop_events()
@@ -187,13 +187,13 @@ def test_morning_notice_is_generic_once_per_day_and_can_be_withdrawn(say, monkey
 
 
 def test_notice_approval_rechecks_mode_and_expiry(say, monkeypatch):
-    from ultron.server import voice_modes
+    from kim.server import voice_modes
 
-    monkeypatch.setenv("ULTRON_BRIEF_TIME", "")
+    monkeypatch.setenv("KIM_BRIEF_TIME", "")
     command = "set morning briefing to seven thirty AM"
     answer, pending = say(command)
     assert pending and "07:30" in answer
-    ultron_brain._DRAFTS["goals"]["expires"] = 0
+    kim_brain._DRAFTS["goals"]["expires"] = 0
     assert "expired" in say("yes")[0]
     assert say(command)[1]
     try:
@@ -247,7 +247,7 @@ def test_spoken_goal_update_never_becomes_a_new_goal(say):
     assert "learn piano" not in say("morning briefing")[0]
     assert say("delete goal one")[1]
     assert "deleted" in say("yes")[0]
-    assert "learn piano" not in str(ultron_safety.recent_actions())
+    assert "learn piano" not in str(kim_safety.recent_actions())
 
 
 @pytest.mark.parametrize(
@@ -271,11 +271,11 @@ def test_invalid_spoken_updates_cannot_propose_creation(say, command):
     say("yes")
     answer, pending = say(command)
     assert not pending and "Add the goal" not in answer
-    assert "goals" not in ultron_brain._DRAFTS
+    assert "goals" not in kim_brain._DRAFTS
 
 
 def test_compound_spoken_goal_number_and_stale_approval(say):
-    with ultron_safety.db() as con:
+    with kim_safety.db() as con:
         con.executemany(
             "INSERT INTO goals(title) VALUES(?)", [(f"task {i}",) for i in range(1, 24)]
         )
@@ -292,7 +292,7 @@ def test_compound_spoken_goal_number_and_stale_approval(say):
 def test_brief_prioritizes_current_and_upcoming_local_appointments(say, monkeypatch):
     from datetime import datetime, timedelta
 
-    from ultron.server import goal_briefing
+    from kim.server import goal_briefing
 
     class Clock(datetime):
         @classmethod
@@ -301,7 +301,7 @@ def test_brief_prioritizes_current_and_upcoming_local_appointments(say, monkeypa
 
     monkeypatch.setattr(goal_briefing, "datetime", Clock)
     now = Clock.now()
-    with ultron_safety.db() as con:
+    with kim_safety.db() as con:
         for name, begin, end in [
             ("finished early", -180, -120),
             ("finished later", -120, -90),
@@ -333,13 +333,13 @@ def test_brief_prioritizes_current_and_upcoming_local_appointments(say, monkeypa
     full = say("show calendar 2030-06-04")[0]
     assert "finished early" in full and "late review" in full
     assert "tomorrow meeting" not in full
-    assert "in session" not in str(ultron_safety.recent_actions())
+    assert "in session" not in str(kim_safety.recent_actions())
 
 
 def test_brief_intervals_are_half_open_at_the_current_time(say, monkeypatch):
     from datetime import datetime
 
-    from ultron.server import goal_briefing
+    from kim.server import goal_briefing
 
     class Clock(datetime):
         @classmethod
@@ -348,7 +348,7 @@ def test_brief_intervals_are_half_open_at_the_current_time(say, monkeypatch):
 
     monkeypatch.setattr(goal_briefing, "datetime", Clock)
     now = Clock.now().timestamp()
-    with ultron_safety.db() as con:
+    with kim_safety.db() as con:
         con.executemany(
             "INSERT INTO appointments(title,start,finish) VALUES(?,?,?)",
             [("already done", now - 600, now), ("starting now", now, now + 600)],
@@ -371,7 +371,7 @@ def test_brief_intervals_are_half_open_at_the_current_time(say, monkeypatch):
     ],
 )
 def test_spoken_morning_minutes_need_approval(say, monkeypatch, spoken, time):
-    monkeypatch.setenv("ULTRON_BRIEF_TIME", "")
+    monkeypatch.setenv("KIM_BRIEF_TIME", "")
     request = "Hey Kim, schedule my morning briefing for " + spoken
     prompt, pending = say(request)
     assert pending and time in prompt and "only announce" in prompt
@@ -380,7 +380,7 @@ def test_spoken_morning_minutes_need_approval(say, monkeypatch, spoken, time):
     assert say(request)[1]
     assert time in say("yes")[0]
     assert time in say("what time is my morning briefing")[0]
-    assert time not in str(ultron_safety.recent_actions())
+    assert time not in str(kim_safety.recent_actions())
 
 
 @pytest.mark.parametrize(
@@ -400,8 +400,8 @@ def test_spoken_morning_minutes_need_approval(say, monkeypatch, spoken, time):
 def test_invalid_spoken_morning_times_never_create_a_draft(say, value):
     result, pending = say("set my morning brief for " + value)
     assert not pending and "morning time" in result
-    assert not ultron_brain._DRAFTS
-    with ultron_safety.db() as con:
+    assert not kim_brain._DRAFTS
+    with kim_safety.db() as con:
         assert not con.execute("SELECT * FROM kv WHERE k LIKE 'brief_%'").fetchall()
 
 
@@ -425,7 +425,7 @@ def test_focus_duration_uses_approved_spoken_memory(say):
 
 
 def test_brief_continues_by_goal_id_across_changes_and_sessions(say):
-    with ultron_safety.db() as con:
+    with kim_safety.db() as con:
         con.executemany(
             "INSERT INTO goals(title, progress, next_step) VALUES (?, ?, ?)",
             [
@@ -450,11 +450,11 @@ def test_brief_continues_by_goal_id_across_changes_and_sessions(say):
     last = say("list active goals after goal 8")[0]
     assert "Practice 9" in last and "after goal" not in last
     assert "No more active goals" in say("read active goals after goal nine")[0]
-    assert "Practice 6" not in str(ultron_safety.recent_actions())
+    assert "Practice 6" not in str(kim_safety.recent_actions())
 
 
 def test_brief_exact_limit_and_active_list_exclude_completed(say):
-    with ultron_safety.db() as con:
+    with kim_safety.db() as con:
         con.executemany(
             "INSERT INTO goals(title, progress) VALUES (?, ?)",
             [("finished", 100), ("first", 0), ("second", 5), ("third", 70)],
@@ -468,7 +468,7 @@ def test_brief_exact_limit_and_active_list_exclude_completed(say):
 
 @pytest.mark.parametrize("suffix", ["zero", "-1", "one or two", "9" * 13, ""])
 def test_invalid_goal_continuation_is_local_and_reveals_no_details(say, suffix):
-    with ultron_safety.db() as con:
+    with kim_safety.db() as con:
         con.execute("INSERT INTO goals(title) VALUES ('private topic')")
     answer, pending = say(f"read active goals after goal {suffix}".strip())
     assert not pending and "positive goal number" in answer
@@ -506,7 +506,7 @@ def test_brief_pages_project_updates_across_changes(say):
     assert "prepare maps" in more and "prepare charts" not in more
     assert "new work" not in more and "Delta" not in more
     assert "before project" not in more
-    assert "prepare maps" not in str(ultron_safety.recent_actions())
+    assert "prepare maps" not in str(kim_safety.recent_actions())
 
 
 def test_project_updates_exact_limit_and_empty_page(say):
@@ -532,7 +532,7 @@ def test_invalid_project_update_boundary_stays_local(say, suffix):
 
 
 def test_project_updates_require_project_permission(say, monkeypatch):
-    from ultron.server import voice_modes
+    from kim.server import voice_modes
 
     monkeypatch.setattr(
         voice_modes, "allows", lambda conv, name: name != "local_projects"
@@ -542,7 +542,7 @@ def test_project_updates_require_project_permission(say, monkeypatch):
 
 
 def test_no_implicit_morning_notice(say, monkeypatch):
-    monkeypatch.delenv("ULTRON_BRIEF_TIME", raising=False)
+    monkeypatch.delenv("KIM_BRIEF_TIME", raising=False)
     assert "off" in say("what time is my morning brief")[0]
     prompt, pending = say("set morning brief to seven AM")
     assert pending and "recent input" in prompt and "noon" in prompt
@@ -555,7 +555,7 @@ def morning(say, monkeypatch):
     from collections import deque
     from datetime import datetime
 
-    from ultron.server import app_tracker, social_drafts
+    from kim.server import app_tracker, social_drafts
 
     class Clock(datetime):
         current = datetime(2028, 6, 3, 9, 0)
@@ -564,7 +564,7 @@ def morning(say, monkeypatch):
         def now(cls):
             return cls.current
 
-    monkeypatch.setenv("ULTRON_BRIEF_TIME", "08:00")
+    monkeypatch.setenv("KIM_BRIEF_TIME", "08:00")
     monkeypatch.setattr(assistant_tools, "datetime", Clock)
     monkeypatch.setattr(assistant_tools, "_EVENTS", deque(maxlen=50))
     monkeypatch.setattr(social_drafts, "take_reviews", lambda: [])
@@ -576,7 +576,7 @@ def morning(say, monkeypatch):
 def test_brief_waits_without_blocking_other_events_and_survives_restart(
     morning, monkeypatch
 ):
-    from ultron.server import app_tracker
+    from kim.server import app_tracker
 
     assistant_tools.push_event("other", "unrelated")
     assert [e["kind"] for e in assistant_tools.pop_events()] == ["other"]
@@ -593,7 +593,7 @@ def test_brief_waits_without_blocking_other_events_and_survives_restart(
 
 @pytest.mark.parametrize("change", [{"hour": 12}, {"day": 4}, {"hour": 7}])
 def test_deferred_brief_expires_or_rechecks_clock(morning, monkeypatch, change):
-    from ultron.server import app_tracker
+    from kim.server import app_tracker
 
     morning.current = morning.now().replace(**change)
     monkeypatch.setattr(app_tracker, "desktop_active", lambda: True)
@@ -602,7 +602,7 @@ def test_deferred_brief_expires_or_rechecks_clock(morning, monkeypatch, change):
 
 
 def test_schedule_change_withdraws_deferred_notice(morning, say, monkeypatch):
-    from ultron.server import app_tracker
+    from kim.server import app_tracker
 
     assert not assistant_tools.pop_events()
     assert say("disable morning brief")[1]
@@ -613,7 +613,7 @@ def test_schedule_change_withdraws_deferred_notice(morning, say, monkeypatch):
 
 
 def test_lock_during_brief_claim_defers_until_next_scheduler_tick(morning, monkeypatch):
-    from ultron.server import app_tracker
+    from kim.server import app_tracker
 
     checks = iter([True, False])
     monkeypatch.setattr(app_tracker, "desktop_active", lambda: next(checks))

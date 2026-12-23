@@ -11,7 +11,7 @@ export function VoiceProjects({ close, prepare, hasDraft }: { hasDraft: boolean;
   const [status, setStatus] = useState('Reading local projects…');
   useEffect(() => {
     const controller = new AbortController();
-    voiceFetch('/v1/ultron/projects', { headers: authHeaders(), signal: controller.signal })
+    voiceFetch('/v1/kim/projects', { headers: authHeaders(), signal: controller.signal })
       .then((response) => {
         if (!response.ok) throw new Error();
         return response.json();

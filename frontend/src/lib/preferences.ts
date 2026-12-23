@@ -1,5 +1,5 @@
 // Shared by both settings views. Server tokens belong only to a running client.
-const key = 'openjarvis-settings';
+const key = 'kim-settings';
 
 export function savePreferences(settings: object): void {
   const safe = { ...settings } as Record<string, unknown>;

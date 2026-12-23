@@ -1,4 +1,6 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
+import { wantsHandsFree } from './lib/handsFree';
+import { SpeechModelSetup } from './components/SpeechModelSetup';
 import { Routes, Route, useNavigate } from 'react-router';
 import { listenForVoiceShortcut } from './lib/voiceShortcut';
 import { Layout } from './components/Layout';
@@ -9,7 +11,7 @@ import { GetStartedPage } from './pages/GetStartedPage';
 import { AgentsPage } from './pages/AgentsPage';
 import { DataSourcesPage } from './pages/DataSourcesPage';
 import { LogsPage } from './pages/LogsPage';
-import { UltronPage } from './pages/UltronPage';
+import { KimPage } from './pages/KimPage';
 import { CommandPalette } from './components/CommandPalette';
 import { SetupScreen } from './components/SetupScreen';
 import { Toaster } from './components/ui/sonner';
@@ -17,6 +19,7 @@ import { useAppStore } from './lib/store';
 import { fetchModels, fetchServerInfo, fetchSavings, submitSavings, isTauri } from './lib/api';
 import { OptInModal } from './components/OptInModal';
 import { UpdateChecker } from './components/Desktop/UpdateChecker';
+import { Alerts } from './components/Alerts';
 import { track, hashId } from './lib/analytics';
 import { offerAnalyticsChoice } from './lib/analytics-invitation';
 
@@ -171,10 +174,14 @@ export default function App() {
 
   const navigate = useNavigate();
   useEffect(() => {
+    // "Hey Kim" is heard by Voice Mode, so open it at launch when asked to.
+    if (setupDone && isTauri() && wantsHandsFree()) navigate('/kim');
+  }, [navigate, setupDone]);
+  useEffect(() => {
     if (!setupDone || !isTauri()) return;
     return listenForVoiceShortcut(() => {
       if (document.querySelector('[aria-modal="true"], dialog[open]')) return;
-      if (window.location.pathname !== '/ultron') navigate('/ultron');
+      if (window.location.pathname !== '/kim') navigate('/kim');
     });
   }, [navigate, setupDone]);
 
@@ -202,6 +209,8 @@ export default function App() {
   return (
     <>
       <UpdateChecker />
+      {isTauri() && <SpeechModelSetup />}
+      <Alerts />
       <Routes>
         <Route element={<Layout />}>
           <Route index element={<ChatPage />} />
@@ -213,7 +222,7 @@ export default function App() {
           <Route path="logs" element={<LogsPage />} />
         </Route>
         {/* Full-screen, outside the sidebar layout. */}
-        <Route path="ultron" element={<UltronPage />} />
+        <Route path="kim" element={<KimPage />} />
       </Routes>
       <Toaster position="bottom-right" />
       {commandPaletteOpen && <CommandPalette />}

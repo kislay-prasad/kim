@@ -4,7 +4,7 @@ import { VoiceCapture } from './voiceCapture';
 import { holdMicrophone, requestMicrophone } from './voiceMicrophone';
 
 export async function claimVoiceInput(signal: AbortSignal) {
-  const response = await voiceFetch('/v1/ultron/microphone', {
+  const response = await voiceFetch('/v1/kim/microphone', {
     method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }),
     body: '{}', signal,
   });

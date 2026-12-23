@@ -7,31 +7,31 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import pytest
 
 pytest.importorskip("fastapi")
-from ultron.server import (
+from kim.server import (
     app_tracker,
     assistant_tools,
+    kim_brain,
+    kim_safety,
     reminder_schedule,
-    ultron_brain,
-    ultron_safety,
 )  # noqa: E402
 
 
 @pytest.fixture
 def say(monkeypatch, tmp_path):
     monkeypatch.setattr(app_tracker, "desktop_active", lambda: True)
-    monkeypatch.setattr(ultron_safety, "DB_PATH", tmp_path / "test.sqlite")
-    monkeypatch.setattr(ultron_brain, "_DRAFTS", {})
-    monkeypatch.setattr(ultron_brain, "_modules", lambda: (assistant_tools,))
+    monkeypatch.setattr(kim_safety, "DB_PATH", tmp_path / "test.sqlite")
+    monkeypatch.setattr(kim_brain, "_DRAFTS", {})
+    monkeypatch.setattr(kim_brain, "_modules", lambda: (assistant_tools,))
 
     def offline(*a, **kwargs):
         pytest.fail("Unexpected network call")
 
     for method in ("_local", "_prefetch", "_chat_stream"):
-        monkeypatch.setattr(ultron_brain, method, offline)
+        monkeypatch.setattr(kim_brain, method, offline)
     monkeypatch.setattr(assistant_tools.httpx, "post", offline)
 
     def send(text):
-        return ultron_brain.reply("reminder-test", [{"role": "user", "content": text}])
+        return kim_brain.reply("reminder-test", [{"role": "user", "content": text}])
 
     return send
 
@@ -39,11 +39,11 @@ def say(monkeypatch, tmp_path):
 def test_weekday_series_survives_reopening_and_catches_up_once(say):
     prompt, pending = say("Hey Kim, remind me every weekday at 9:15 AM to review plans")
     assert pending and "09:15" in prompt
-    with ultron_safety.db() as con:
+    with kim_safety.db() as con:
         assert not con.execute("SELECT * FROM reminders").fetchall()
     assert "Reminder set" in say("yes")[0]
     assert "every weekday" in say("list reminders")[0]
-    with ultron_safety.db() as con:
+    with kim_safety.db() as con:
         due = datetime.fromtimestamp(
             con.execute("SELECT due FROM reminders").fetchone()[0]
         )
@@ -51,14 +51,14 @@ def test_weekday_series_survives_reopening_and_catches_up_once(say):
     friday = due + timedelta(days=4 - due.weekday() + 14)
     reminder_schedule.collect_due(friday)
     reminder_schedule.collect_due(friday)
-    with ultron_safety.db() as con:
+    with kim_safety.db() as con:
         next_due = con.execute("SELECT due FROM reminders WHERE done=0").fetchone()[0]
     assert datetime.fromtimestamp(next_due) == friday + timedelta(days=3)
     assert [e["text"] for e in reminder_schedule.take_notices()] == [
         "Reminder: review plans"
     ]
     assert not reminder_schedule.take_notices()
-    assert "review plans" not in str(ultron_safety.recent_actions())
+    assert "review plans" not in str(kim_safety.recent_actions())
 
 
 def test_exact_cancel_confirm_and_stale_preview(say):
@@ -79,7 +79,7 @@ def test_exact_cancel_confirm_and_stale_preview(say):
     assert say("cancel reminder 1")[1]
     assert "cancelled" in say("yes")[0]
     assert "no upcoming" in say("list my reminders")[0]
-    assert "to read" not in str(ultron_safety.recent_actions())
+    assert "to read" not in str(kim_safety.recent_actions())
 
 
 def test_invalid_recurrence_never_touches_a_model(say):
@@ -109,11 +109,11 @@ def test_dst_gap_and_fold():
 def test_summary_requires_approval_and_keeps_reminders(say, monkeypatch):
     from unittest.mock import Mock
 
-    from ultron.server import voice_notifications as notices
+    from kim.server import voice_notifications as notices
 
     monkeypatch.setattr(notices.app_tracker, "desktop_active", lambda: True)
     now = datetime.now()
-    with ultron_safety.db() as con:
+    with kim_safety.db() as con:
         con.execute(
             "INSERT INTO reminders(due, text) VALUES (?,?)",
             (now.timestamp(), "check supplies"),
@@ -128,12 +128,12 @@ def test_summary_requires_approval_and_keeps_reminders(say, monkeypatch):
     response = say("confirm")[0]
     assert "unavailable" in response and "check supplies" in response
     read.assert_called_once()
-    assert "check supplies" not in str(ultron_safety.recent_actions())
+    assert "check supplies" not in str(kim_safety.recent_actions())
     assert len(reminder_schedule.take_notices()) == 1
 
 
 def test_voice_summary_ranks_filters_and_limits(say, monkeypatch):
-    from ultron.server import voice_notifications as notices
+    from kim.server import voice_notifications as notices
 
     monkeypatch.setattr(notices.app_tracker, "desktop_active", lambda: True)
     now = datetime.now().timestamp()
@@ -154,7 +154,7 @@ def test_voice_summary_ranks_filters_and_limits(say, monkeypatch):
     assert "Update 2" in answer and "Update 3" not in answer
     for text in ("123456", "Private token", "Expired", "Future"):
         assert text not in answer
-    assert "Urgent review" not in str(ultron_safety.recent_actions())
+    assert "Urgent review" not in str(kim_safety.recent_actions())
 
 
 def test_windows_notification_projection_imports():
@@ -186,13 +186,13 @@ def test_local_calendar_approval_overlap_and_stale_cancel(say):
     assert say("Add event sprint tomorrow at 15:30 for 20 minutes")[1]
     assert "appointment 2" in say("yes")[0]
     assert say("cancel appointment 1")[1]
-    with ultron_safety.db() as con:
+    with kim_safety.db() as con:
         con.execute("UPDATE appointments SET title='revised' WHERE id=1")
     assert "changed" in say("yes")[0]
     assert "revised" in say("cancel appointment 1")[0]
     assert "cancelled" in say("yes")[0]
     assert "revised" not in say("list events tomorrow")[0]
-    assert "design review" not in str(ultron_safety.recent_actions())
+    assert "design review" not in str(kim_safety.recent_actions())
 
 
 def test_local_calendar_refuses_bad_times_and_secret_titles(say):
@@ -216,8 +216,8 @@ def test_connected_calendar_requires_preview_for_read_and_browser(say, monkeypat
     args = {"title": "A & B", "start": "2035-05-01 15:30"}
     for name in ("calendar_events", "add_calendar_event"):
         for approve in (False, True):
-            ultron_brain._run_tool("reminder-test", name, args, "calendar")
-            prompt = ultron_brain._DRAFTS["reminder-test"]["say"]
+            kim_brain._run_tool("reminder-test", name, args, "calendar")
+            prompt = kim_brain._DRAFTS["reminder-test"]["say"]
             assert "Google" in prompt
             if name == "calendar_events":
                 events.assert_not_called()
@@ -227,7 +227,7 @@ def test_connected_calendar_requires_preview_for_read_and_browser(say, monkeypat
             say("yes" if approve else "cancel")
     assert "A%20%26%20B" in browser.call_args.args[0]
     assert browser.call_count == events.call_count == 1
-    assert "A & B" not in str(ultron_safety.recent_actions())
+    assert "A & B" not in str(kim_safety.recent_actions())
 
 
 def test_proposal_shows_free_intervals_without_sending_or_leaking_details(say):
@@ -240,9 +240,9 @@ def test_proposal_shows_free_intervals_without_sending_or_leaking_details(say):
     assert "10:00–10:30" in draft and "10:30–11:00" in draft
     assert "09:00–" not in draft and "private meeting" not in draft
     assert "UTC" in draft
-    with ultron_safety.db() as con:
+    with kim_safety.db() as con:
         assert con.execute("SELECT COUNT(*) FROM appointments").fetchone() == (1,)
-    assert "10:30" not in str(ultron_safety.recent_actions())
+    assert "10:30" not in str(kim_safety.recent_actions())
 
 
 def test_spoken_guest_windows_intersect_without_sending_or_retaining(say, monkeypatch):
@@ -263,10 +263,10 @@ def test_spoken_guest_windows_intersect_without_sending_or_retaining(say, monkey
     assert "No guest calendars checked" in answer
     assert "11:00–11:30, 11:30–12:00" in answer and answer.count("–") == 2
     assert "private visit" not in answer and "Nothing reserved or sent" in answer
-    assert not ultron_brain._DRAFTS
-    with ultron_safety.db() as con:
+    assert not kim_brain._DRAFTS
+    with kim_safety.db() as con:
         assert con.execute("SELECT COUNT(*) FROM appointments").fetchone() == (1,)
-    audit = str(ultron_safety.recent_actions())
+    audit = str(kim_safety.recent_actions())
     assert (
         "10:30" not in audit and "guest" not in audit and "private visit" not in audit
     )
@@ -305,8 +305,8 @@ def test_guest_sentences_reject_unparsed_instructions(say, extra):
         f"They are free from ten AM to noon. {extra}"
     )
     assert not pending and "one window" in answer and "Unsent draft" not in answer
-    assert not ultron_brain._DRAFTS
-    with ultron_safety.db() as con:
+    assert not kim_brain._DRAFTS
+    with kim_safety.db() as con:
         assert con.execute("SELECT COUNT(*) FROM appointments").fetchone() == (0,)
 
 
@@ -358,7 +358,7 @@ def test_guest_availability_never_widens_to_fit(say, windows, expected):
 
 
 def test_guest_proposal_obeys_voice_mode_before_calendar_read(say, monkeypatch):
-    from ultron.server import voice_calendar, voice_modes
+    from kim.server import voice_calendar, voice_modes
 
     monkeypatch.setattr(voice_modes, "_sessions", {"reminder-test": "companion"})
     monkeypatch.setattr(voice_calendar, "db", lambda: pytest.fail("Unexpected read"))
@@ -370,7 +370,7 @@ def test_guest_proposal_obeys_voice_mode_before_calendar_read(say, monkeypatch):
 
 @pytest.mark.parametrize("shift", [None, 3600, -3600])
 def test_guest_clock_change_blocks_proposal_before_read(say, monkeypatch, shift):
-    from ultron.server import voice_calendar
+    from kim.server import voice_calendar
 
     stamp = voice_calendar.stamp
 
@@ -435,7 +435,7 @@ def test_receipt_requires_local_origin_and_active_listener(
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from ultron.server import sentinel_mode, social_drafts
+    from kim.server import sentinel_mode, social_drafts
 
     monkeypatch.setattr(sentinel_mode, "look", lambda: "orb")
     monkeypatch.setattr(social_drafts, "take_reviews", lambda: [])
@@ -445,7 +445,7 @@ def test_receipt_requires_local_origin_and_active_listener(
     say("yes")
     reminder_schedule.collect_due(datetime.now() + timedelta(hours=1))
     app = FastAPI()
-    app.include_router(ultron_brain.ultron_router)
+    app.include_router(kim_brain.kim_router)
     if with_brief:
 
         class Clock(datetime):
@@ -454,9 +454,9 @@ def test_receipt_requires_local_origin_and_active_listener(
                 return datetime.now().replace(hour=9)
 
         monkeypatch.setattr(assistant_tools, "datetime", Clock)
-        monkeypatch.setenv("ULTRON_BRIEF_TIME", "08:00")
+        monkeypatch.setenv("KIM_BRIEF_TIME", "08:00")
         assistant_tools.push_event("brief", "Morning brief ready")
-    path = "/v1/ultron/events"
+    path = "/v1/kim/events"
     with TestClient(app, base_url="http://127.0.0.1") as client:
         for query in ("?client=hud", "?client=unknown&listening=true"):
             assert not client.get(path + query).json()["events"]
@@ -488,11 +488,11 @@ def test_reminder_worker_lives_only_during_server_lifespan(monkeypatch, tmp_path
 
     from fastapi.testclient import TestClient
 
-    from ultron.server import app_tracker
-    from ultron.server.app import create_app
+    from kim.server import app_tracker
+    from kim.server.app import create_app
 
-    monkeypatch.setattr(ultron_safety, "DB_PATH", tmp_path / "worker.sqlite")
-    monkeypatch.setenv("ULTRON_BRIEF_TIME", "")
+    monkeypatch.setattr(kim_safety, "DB_PATH", tmp_path / "worker.sqlite")
+    monkeypatch.setenv("KIM_BRIEF_TIME", "")
     monkeypatch.setattr(app_tracker, "start", lambda: None)
     started = threading.Event()
     workers = []
@@ -534,7 +534,7 @@ def test_spoken_recurrence_preview_cancel_and_readback(say, spoken, hour, minute
     assert "no upcoming" in say("list reminders")[0]
     assert say(command)[1]
     assert "Reminder set" in say("yes")[0]
-    with ultron_safety.db() as con:
+    with kim_safety.db() as con:
         assert con.execute(
             "SELECT pattern,hour,minute FROM reminder_schedule"
         ).fetchall() == [("friday", hour, minute)]
@@ -543,7 +543,7 @@ def test_spoken_recurrence_preview_cancel_and_readback(say, spoken, hour, minute
     assert "every friday" in say("list reminders")[0]
     assert say("delete reminder one")[1]
     assert "cancelled" in say("yes")[0]
-    assert "check supplies" not in str(ultron_safety.recent_actions())
+    assert "check supplies" not in str(kim_safety.recent_actions())
 
 
 def test_tomorrow_one_shot_reopens_and_fires_once(say):
@@ -557,7 +557,7 @@ def test_tomorrow_one_shot_reopens_and_fires_once(say):
     assert "no upcoming" in say("list reminders")[0]
     assert say(command)[1]
     assert "Reminder set" in say("yes")[0]
-    with ultron_safety.db() as con:
+    with kim_safety.db() as con:
         assert con.execute("SELECT due FROM reminders").fetchone() == (
             expected.timestamp(),
         )
@@ -569,7 +569,7 @@ def test_tomorrow_one_shot_reopens_and_fires_once(say):
     assert [e["text"] for e in reminder_schedule.take_notices()] == [
         "Reminder: send a card"
     ]
-    assert "send a card" not in str(ultron_safety.recent_actions())
+    assert "send a card" not in str(kim_safety.recent_actions())
 
 
 @pytest.mark.parametrize(
@@ -588,12 +588,12 @@ def test_tomorrow_one_shot_reopens_and_fires_once(say):
 )
 def test_unsafe_or_ambiguous_spoken_reminder_stays_local(say, text):
     assert not say(text)[1]
-    with ultron_safety.db() as con:
+    with kim_safety.db() as con:
         assert not con.execute("SELECT * FROM reminders").fetchall()
 
 
 def test_spoken_interval_and_reminder_mode_change(say, monkeypatch):
-    from ultron.server import voice_modes
+    from kim.server import voice_modes
 
     monkeypatch.setattr(voice_modes, "_sessions", {})
     command = "Remind me in twenty five minutes to stretch"
@@ -605,7 +605,7 @@ def test_spoken_interval_and_reminder_mode_change(say, monkeypatch):
     before = datetime.now()
     assert say(command)[1]
     assert "Reminder set" in say("yes")[0]
-    with ultron_safety.db() as con:
+    with kim_safety.db() as con:
         due = con.execute("SELECT due FROM reminders").fetchone()[0]
     assert (
         before + timedelta(minutes=25)
@@ -645,7 +645,7 @@ def test_relative_reminders_measure_elapsed_time_across_dst(monkeypatch):
 
 
 def test_one_shot_refuses_invalid_wall_time(say, monkeypatch):
-    from ultron.server import voice_calendar
+    from kim.server import voice_calendar
 
     def ambiguous(local):
         raise ValueError("ambiguous wall time")
@@ -680,11 +680,11 @@ def test_spoken_appointments_and_proposal_stay_local(say):
     assert say("cancel event one")[1]
     assert "cancelled" in say("yes")[0]
     assert "No appointments" in say("show calendar tomorrow")[0]
-    assert "design review" not in str(ultron_safety.recent_actions())
+    assert "design review" not in str(kim_safety.recent_actions())
 
 
 def test_calendar_mode_is_rechecked_before_writing(say, monkeypatch):
-    from ultron.server import voice_modes
+    from kim.server import voice_modes
 
     monkeypatch.setattr(voice_modes, "_sessions", {})
     command = "schedule event workshop tomorrow at 10 am for 15 minutes"
@@ -756,12 +756,12 @@ def test_goal_reminder_requires_approval_and_delivers_reviewed_copy_once(say):
     say("cancel")
     assert "no upcoming" in say("list reminders")[0]
     assert say(_GOAL_COMMAND)[1]
-    with ultron_safety.db() as con:
+    with kim_safety.db() as con:
         assert not con.execute("SELECT * FROM reminders").fetchall()
     assert "Reminder set" in say("yes")[0]
     assert say("set goal one next step to learn scales")[1]
     say("yes")
-    with ultron_safety.db() as con:
+    with kim_safety.db() as con:
         due, task = con.execute("SELECT due,text FROM reminders").fetchone()
     assert task == "Goal 1, practice piano"
     assert datetime.fromtimestamp(due).hour == 9
@@ -771,7 +771,7 @@ def test_goal_reminder_requires_approval_and_delivers_reviewed_copy_once(say):
     assert [n["text"] for n in reminder_schedule.take_notices()] == [
         "Reminder: Goal 1, practice piano"
     ]
-    assert "practice piano" not in str(ultron_safety.recent_actions())
+    assert "practice piano" not in str(kim_safety.recent_actions())
 
 
 @pytest.mark.parametrize(
@@ -786,7 +786,7 @@ def test_goal_reminder_requires_approval_and_delivers_reviewed_copy_once(say):
 def test_changed_goal_cannot_create_a_reminder(say, change):
     _save_step(say)
     assert say(_GOAL_COMMAND)[1]
-    with ultron_safety.db() as con:
+    with kim_safety.db() as con:
         con.execute(change)
     assert "changed" in say("yes")[0]
     assert "no upcoming" in say("list reminders")[0]
@@ -803,14 +803,14 @@ def test_goal_reminder_needs_one_active_goal_with_step(say, number):
 
 
 def test_goal_reminder_checks_permissions_and_excludes_secrets(say, monkeypatch):
-    from ultron.server import voice_modes
+    from kim.server import voice_modes
 
     _save_step(say)
     for denied in ("local_goals", "set_reminder"):
         monkeypatch.setattr(voice_modes, "allows", lambda session, name: name != denied)
         assert say(_GOAL_COMMAND) == (voice_modes.DENIED, False)
     monkeypatch.setattr(voice_modes, "allows", lambda *_: True)
-    with ultron_safety.db() as con:
+    with kim_safety.db() as con:
         con.execute("UPDATE goals SET next_step='password is secret12345'")
     reply, pending = say(_GOAL_COMMAND)
     assert not pending and "secret12345" not in reply
@@ -820,7 +820,7 @@ def test_goal_reminder_checks_permissions_and_excludes_secrets(say, monkeypatch)
 def test_goal_reminder_checks_permissions_again_at_confirmation(
     say, monkeypatch, denied
 ):
-    from ultron.server import voice_modes
+    from kim.server import voice_modes
 
     _save_step(say)
     assert say(_GOAL_COMMAND)[1]
@@ -846,7 +846,7 @@ def test_private_reminder_waits_for_active_desktop(say, monkeypatch, client):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from ultron.server import sentinel_mode, social_drafts
+    from kim.server import sentinel_mode, social_drafts
 
     monkeypatch.setattr(sentinel_mode, "look", lambda: "orb")
     monkeypatch.setattr(social_drafts, "take_reviews", lambda: [])
@@ -855,16 +855,16 @@ def test_private_reminder_waits_for_active_desktop(say, monkeypatch, client):
     monkeypatch.setattr(app_tracker, "desktop_active", lambda: False)
     assert say("remind me in ten minutes to call the clinic")[1]
     say("yes")
-    with ultron_safety.db() as con:
+    with kim_safety.db() as con:
         due = con.execute("SELECT due FROM reminders").fetchone()[0]
     reminder_schedule.collect_due(datetime.fromtimestamp(due + 3600))
     app = FastAPI()
-    app.include_router(ultron_brain.ultron_router)
-    path = "/v1/ultron/events?client=" + client
+    app.include_router(kim_brain.kim_router)
+    path = "/v1/kim/events?client=" + client
     with TestClient(app, base_url="http://127.0.0.1") as api:
         assert not api.get(path).json()["events"]
         assert not reminder_schedule.take_notices()
-        with ultron_safety.db() as con:
+        with kim_safety.db() as con:
             assert con.execute("SELECT COUNT(*) FROM reminder_receipts").fetchone() == (
                 0,
             )
@@ -881,10 +881,10 @@ def test_missed_series_preserves_due_time_before_advancing(say):
     prompt, pending = say("remind me every day at 9 AM to call the clinic")
     assert pending
     say("yes")
-    with ultron_safety.db() as con:
+    with kim_safety.db() as con:
         due = con.execute("SELECT due FROM reminders").fetchone()[0]
     reminder_schedule.collect_due(datetime.fromtimestamp(due + 86400 * 3))
-    with ultron_safety.db() as con:
+    with kim_safety.db() as con:
         assert con.execute("SELECT ts FROM reminder_notices").fetchall() == [(due,)]
         assert con.execute("SELECT due FROM reminders").fetchone()[0] > due
     assert "recent input" in prompt and "ten minutes" in prompt
@@ -911,14 +911,14 @@ def test_spoken_reschedule_preserves_identity_duration_and_privacy(booked):
     agenda = booked("show calendar tomorrow")[0]
     assert "Appointment 1, private workshop" in agenda and "10:15 to 11:00" in agenda
     assert agenda.count("Appointment") == 1
-    audit = str(ultron_safety.recent_actions())
+    audit = str(kim_safety.recent_actions())
     assert "private workshop" not in audit and "10:15" not in audit
 
 
 def test_reschedule_rechecks_availability_inside_booking_transaction(booked):
     assert booked("move event 1 to tomorrow at 2 PM")[1]
-    args = ultron_brain._DRAFTS["reminder-test"]["args"]
-    with ultron_safety.db() as con:
+    args = kim_brain._DRAFTS["reminder-test"]["args"]
+    with kim_safety.db() as con:
         con.execute(
             "INSERT INTO appointments(title,start,finish) VALUES(?,?,?)",
             ("another private event", args["finish"] - 60, args["finish"] + 900),
@@ -941,16 +941,16 @@ def test_reschedule_rechecks_availability_inside_booking_transaction(booked):
 )
 def test_reschedule_rejects_stale_source(booked, change):
     assert booked("move appointment one to tomorrow at noon")[1]
-    with ultron_safety.db() as con:
+    with kim_safety.db() as con:
         con.execute(change)
         expected = con.execute("SELECT * FROM appointments").fetchall()
     assert "changed" in booked("yes")[0]
-    with ultron_safety.db() as con:
+    with kim_safety.db() as con:
         assert con.execute("SELECT * FROM appointments").fetchall() == expected
 
 
 def test_reschedule_rechecks_mode_before_commit(booked, monkeypatch):
-    from ultron.server import voice_modes
+    from kim.server import voice_modes
 
     monkeypatch.setattr(voice_modes, "_sessions", {})
     assert booked("reschedule appointment 1 to tomorrow at noon")[1]
@@ -978,10 +978,10 @@ def test_reschedule_ambiguous_or_invalid_target_stays_local(booked, target):
 def test_reschedule_refuses_if_original_has_started(booked, monkeypatch):
     from types import SimpleNamespace
 
-    from ultron.server import voice_calendar
+    from kim.server import voice_calendar
 
     assert booked("move event 1 to tomorrow at noon")[1]
-    original = ultron_brain._DRAFTS["reminder-test"]["args"]["move"]
+    original = kim_brain._DRAFTS["reminder-test"]["args"]["move"]
     monkeypatch.setattr(
         voice_calendar, "time", SimpleNamespace(time=lambda: original[2])
     )
@@ -999,10 +999,10 @@ def test_reschedule_detects_existing_conflict_and_allows_adjacent_slot(booked):
 
 
 def test_reschedule_rechecks_local_display_time(booked, monkeypatch):
-    from ultron.server import voice_calendar
+    from kim.server import voice_calendar
 
     assert booked("move event one to tomorrow at noon")[1]
-    old = ultron_brain._DRAFTS["reminder-test"]["args"]["move"]
+    old = kim_brain._DRAFTS["reminder-test"]["args"]["move"]
     display = voice_calendar._when
     monkeypatch.setattr(
         voice_calendar,
@@ -1010,5 +1010,5 @@ def test_reschedule_rechecks_local_display_time(booked, monkeypatch):
         lambda a, b: "different local time" if a == old[2] else display(a, b),
     )
     assert "time changed" in booked("confirm")[0]
-    with ultron_safety.db() as con:
+    with kim_safety.db() as con:
         assert con.execute("SELECT * FROM appointments").fetchall() == [old]

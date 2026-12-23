@@ -2,7 +2,7 @@
 # Use the same blocking policy for both scans and the isolated positive control.
 set -euo pipefail
 
-targets=(src/ultron scripts/security frontend/src)
+targets=(src/kim scripts/security frontend/src)
 
 scan() {
   semgrep scan --config=p/python --config=p/security-audit --error --strict \

@@ -6,7 +6,9 @@ import builtins
 import sys
 from unittest.mock import MagicMock
 
-from ultron.tools.audio_tool import AudioTranscribeTool
+import pytest
+
+from kim.tools.audio_tool import AudioTranscribeTool
 
 
 class TestAudioTranscribeTool:
@@ -195,3 +197,9 @@ class TestAudioTranscribeTool:
         fn = tool.to_openai_function()
         assert fn["type"] == "function"
         assert fn["function"]["name"] == "audio_transcribe"
+
+
+@pytest.fixture(autouse=True)
+def _online_services_switched_on(monkeypatch):
+    """These tests exercise the provider adapters, so the owner switch is on."""
+    monkeypatch.setattr("kim.core.online_services.is_enabled", lambda _: True)

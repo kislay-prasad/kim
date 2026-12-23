@@ -2,7 +2,7 @@
 
 The CI security job runs Semgrep with `p/python` and `p/security-audit` and
 fails on any finding (`--error`). CI now runs both differential and full checks with those rules. On the
-imported OpenUltron code it reported 41 findings. Each one is listed here
+imported KIM code it reported 41 findings. Each one is listed here
 with what was done.
 
 A finding is suppressed only with a `# nosemgrep: <rule>` comment directly
@@ -13,7 +13,7 @@ Any new finding anywhere else still fails CI.
 
 | Rule | Where | Fix |
 |---|---|---|
-| dynamic-urllib-use-detected (11) | agents/hybrid/advisors.py, agents/hybrid/conductor.py, cli/_version_check.py, cli/gui_cmd.py, cli/mine_cmd.py (4), evals/datasets/webchorearena.py (2), mining/cpu_pearl.py | New `ultron.security.http_open.urlopen_http`: refuses non-http(s) URLs before any I/O and uses an opener with no file, FTP or data handlers, so redirects can't reach them either. |
+| dynamic-urllib-use-detected (11) | agents/hybrid/advisors.py, agents/hybrid/conductor.py, cli/_version_check.py, cli/gui_cmd.py, cli/mine_cmd.py (4), evals/datasets/webchorearena.py (2), mining/cpu_pearl.py | New `kim.security.http_open.urlopen_http`: refuses non-http(s) URLs before any I/O and uses an opener with no file, FTP or data handlers, so redirects can't reach them either. |
 | use-defused-xml (3) | connectors/apple_health.py, connectors/news_rss.py, tools/storage/ingest.py | Parse with `defusedxml` (new dependency, pure Python). Entity tricks raise instead of expanding. |
 | nan-injection (2) | server/auth_middleware.py | Preflight check compares header text instead of casting it with `bool()`. Same behaviour. |
 
@@ -49,7 +49,7 @@ The [original CI run](https://github.com/kislay-prasad/kim/actions/runs/49742219
 produced artifact `16972821682`. Rescanning the two configured roots at
 `8b93ff9` with Semgrep 1.185.0 reproduced all 41 entries by full rule ID,
 path and start line. The table uses their original JSON order and lines,
-relative to `src/ultron/`. The review target was `fa717fe`. No additional
+relative to `src/kim/`. The review target was `fa717fe`. No additional
 exceptions were introduced.
 
 | IDs | Original locations | Review outcome |

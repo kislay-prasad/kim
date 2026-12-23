@@ -3,6 +3,7 @@ import { Send, Square, Paperclip, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAppStore, generateId } from '../../lib/store';
 import { streamChat, streamResearch } from '../../lib/sse';
+import { runCommand } from '../../lib/commands';
 import { fetchSavings, getBase, authHeaders } from '../../lib/api';
 import { listConnectors, getSyncStatus } from '../../lib/connectors-api';
 import { serializeToolCallArguments } from '../../lib/tool-call';
@@ -11,6 +12,7 @@ import {
   resolveChatEngine,
 } from '../../lib/chat-telemetry';
 import { MicButton } from './MicButton';
+import { SelectedModelNotice } from '../OnlineServices';
 import { useSpeech } from '../../hooks/useSpeech';
 import type {
   ChatMessage,
@@ -87,6 +89,7 @@ export function InputArea() {
 
   const activeId = useAppStore((s) => s.activeId);
   const selectedModel = useAppStore((s) => s.selectedModel);
+  const installedModels = useAppStore((s) => s.models);
   const streamState = useAppStore((s) => s.streamState);
   const messages = useAppStore((s) => s.messages);
   const speechEnabled = useAppStore((s) => s.settings.speechEnabled);
@@ -377,6 +380,11 @@ export function InputArea() {
           }
         }
       } else {
+      // Commands (timers, apps, files) act here. Only ordinary talk reaches the model.
+      const done = await runCommand(convId, apiMessages);
+      if (done !== null) {
+        accumulatedContent = done;
+      } else
       for await (const sseEvent of streamChat(
         { model: selectedModel, messages: apiMessages, stream: true, temperature, max_tokens: maxTokens },
         controller.signal,
@@ -598,6 +606,7 @@ export function InputArea() {
           </div>
         )}
       </div>
+      <SelectedModelNotice model={selectedModel} installed={installedModels.map((m) => m.id)} />
       <div
         className="flex items-center gap-2 rounded-2xl px-4 py-3 transition-shadow"
         style={{
@@ -611,7 +620,7 @@ export function InputArea() {
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder={selectedModel ? 'Message Ultron...' : 'Pick a model first (⌘K)...'}
+          placeholder={selectedModel ? 'Message KIM...' : 'Pick a model first (⌘K)...'}
           rows={1}
           className="flex-1 bg-transparent outline-none resize-none text-sm leading-relaxed"
           style={{ color: 'var(--color-text)', maxHeight: '200px' }}

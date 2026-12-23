@@ -9,13 +9,13 @@ from unittest.mock import patch
 import httpx
 import pytest
 
-from ultron.core.credentials import get_required_credentials, is_credential_optional
-from ultron.core.registry import ToolRegistry
-from ultron.security.capabilities import DEFAULT_TOOL_CAPABILITIES
-from ultron.tools.fx_macro import FXMacroDataTool
+from kim.core.credentials import get_required_credentials, is_credential_optional
+from kim.core.registry import ToolRegistry
+from kim.security.capabilities import DEFAULT_TOOL_CAPABILITIES
+from kim.tools.fx_macro import FXMacroDataTool
 
 _KEY = "fxmd-secret-key-123456"
-_GET = "ultron.tools.fx_macro.httpx.get"
+_GET = "kim.tools.fx_macro.httpx.get"
 
 
 def _response(status=200, body=None, *, text=None, headers=None):
@@ -56,9 +56,7 @@ def _history_payload(**extra):
 @pytest.fixture(autouse=True)
 def _no_ambient_key(monkeypatch):
     monkeypatch.delenv("FXMACRODATA_API_KEY", raising=False)
-    monkeypatch.setattr(
-        "ultron.tools.fx_macro.get_tool_credential", lambda *a, **k: None
-    )
+    monkeypatch.setattr("kim.tools.fx_macro.get_tool_credential", lambda *a, **k: None)
 
 
 def _run(tool=None, **params):
@@ -67,7 +65,7 @@ def _run(tool=None, **params):
 
 
 def test_registered_with_network_capability_and_optional_key():
-    import ultron.tools.fx_macro as module
+    import kim.tools.fx_macro as module
 
     module = importlib.reload(module)
     assert ToolRegistry.get("fx_macro_data") is module.FXMacroDataTool
@@ -109,7 +107,7 @@ def test_keyless_history_sends_no_key_refuses_redirects_and_keeps_notices():
 
 def test_key_from_credentials_is_sent_as_header_and_never_returned(monkeypatch):
     monkeypatch.setattr(
-        "ultron.tools.fx_macro.get_tool_credential", lambda *a, **k: f" {_KEY} "
+        "kim.tools.fx_macro.get_tool_credential", lambda *a, **k: f" {_KEY} "
     )
     body = _history_payload()
     body["data"][0]["source_url"] = f"https://example.test/?k={_KEY}"

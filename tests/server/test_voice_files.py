@@ -6,32 +6,32 @@ from unittest.mock import Mock
 import pytest
 
 pytest.importorskip("fastapi")
-from ultron.server import assistant_tools, ultron_brain, ultron_safety, voice_files  # noqa: E402
+from kim.server import assistant_tools, kim_brain, kim_safety, voice_files  # noqa: E402
 
 
 @pytest.fixture
 def home(tmp_path, monkeypatch):
     monkeypatch.setattr(voice_files, "_HOME", tmp_path)
     monkeypatch.setattr(voice_files, "_recent", {})
-    monkeypatch.setattr(ultron_brain, "_modules", lambda: (assistant_tools,))
-    monkeypatch.setattr(ultron_brain, "_DRAFTS", {})
-    monkeypatch.setattr(ultron_safety, "DB_PATH", tmp_path / "test.db")
+    monkeypatch.setattr(kim_brain, "_modules", lambda: (assistant_tools,))
+    monkeypatch.setattr(kim_brain, "_DRAFTS", {})
+    monkeypatch.setattr(kim_safety, "DB_PATH", tmp_path / "test.db")
     start = Mock()
     monkeypatch.setattr(voice_files.os, "startfile", start, raising=False)
 
     def fail(*args):
         pytest.fail("No provider should receive this turn")
 
-    monkeypatch.setattr(ultron_brain, "_local", fail)
-    monkeypatch.setattr(ultron_brain, "_chat_stream", fail)
-    monkeypatch.setattr(ultron_brain, "_prefetch", fail)
+    monkeypatch.setattr(kim_brain, "_local", fail)
+    monkeypatch.setattr(kim_brain, "_chat_stream", fail)
+    monkeypatch.setattr(kim_brain, "_prefetch", fail)
     for name in ("Documents", "Downloads", "Other"):
         (tmp_path / name).mkdir()
     file = tmp_path / "Documents" / "report.txt"
     file.write_text("initial")
 
     def say(text, conv="files"):
-        return ultron_brain.reply(
+        return kim_brain.reply(
             conv, [{"role": "user", "content": text}], local_only=False
         )
 
@@ -49,7 +49,7 @@ def test_file_preview_and_approval_is_session_scoped(home):
     assert say("open file 1")[1]
     assert "Asked Windows" in say("yes")[0]
     start.assert_called_once_with(str(file))
-    assert "report.txt" not in str(ultron_safety.recent_actions())
+    assert "report.txt" not in str(kim_safety.recent_actions())
     assert not voice_files.matches("open file explorer")
 
 
@@ -128,7 +128,7 @@ def test_compare_requires_consent_and_excludes_log(home, monkeypatch):
     result = say("yes")[0]
     assert "Changed sections: 1" in result and "line 2" in result
     assert "Price 20" in result and "Price 30" in result and "Contract" not in result
-    assert "Price" not in str(ultron_safety.recent_actions())
+    assert "Price" not in str(kim_safety.recent_actions())
     start.assert_not_called()
 
 
@@ -195,7 +195,7 @@ def test_word_comparison_uses_approved_body_only(home, monkeypatch):
     text, pending = say("yes")
     assert not pending and "Word body only" in text
     assert "Cost 20" in text and "Cost 30" in text and "line 2" in text
-    assert "Agreement" not in text and "Cost" not in str(ultron_safety.recent_actions())
+    assert "Agreement" not in text and "Cost" not in str(kim_safety.recent_actions())
     start.assert_not_called()
 
 
@@ -301,7 +301,7 @@ def test_batch_preview_move_rename_and_reverse_in_order(batch, tmp_path):
         assert "Undid 2" in say("yes")[0]
     assert file.read_text() == "initial" and second.read_text() == "budget"
     assert not say("undo file batch")[1]
-    assert "budget.txt" not in str(ultron_safety.recent_actions())
+    assert "budget.txt" not in str(kim_safety.recent_actions())
 
 
 def test_batch_blocks_collisions_outside_and_changes(batch, tmp_path):
@@ -411,7 +411,7 @@ def test_versioned_folder_copy_and_separate_restore(atlas):
     assert (restore / "notes" / "one.txt").read_bytes() == b"version one"
     assert (restore / "empty").is_dir()
     assert not say("restore backup 1")[1]
-    assert "Atlas" not in str(ultron_safety.recent_actions())
+    assert "Atlas" not in str(kim_safety.recent_actions())
 
 
 def test_spoken_backup_file_pages_and_version_restore(atlas):
@@ -420,7 +420,7 @@ def test_spoken_backup_file_pages_and_version_restore(atlas):
         (source / f"extra{i}.txt").write_text(f"original {i}")
     assert say("back up folder Atlas in Documents")[1]
     assert "Verified backup 1" in say("yes")[0]
-    with ultron_safety.db() as con:
+    with kim_safety.db() as con:
         con.execute("UPDATE folder_backups SET id=21 WHERE id=1")
     first, pending = say("Hey Kim, inspect backup number twenty-one.")
     assert not pending and "extra0.txt" in first and "extra5.txt" not in first
@@ -443,13 +443,13 @@ def test_spoken_backup_file_pages_and_version_restore(atlas):
     assert (restored / "extra0.txt").read_text() == "original 0"
     assert (source / "extra0.txt").read_text() == "current"
     assert not say(command)[1]
-    assert "extra0" not in str(ultron_safety.recent_actions())
+    assert "extra0" not in str(kim_safety.recent_actions())
 
 
 def test_spoken_backup_dates_and_pages(atlas, monkeypatch):
     from datetime import date
 
-    from ultron.server import voice_backups
+    from kim.server import voice_backups
 
     class Today(date):
         @classmethod
@@ -458,7 +458,7 @@ def test_spoken_backup_dates_and_pages(atlas, monkeypatch):
 
     monkeypatch.setattr(voice_backups, "date", Today)
     say, _ = atlas
-    with ultron_safety.db() as con:
+    with kim_safety.db() as con:
         con.executemany(
             "INSERT INTO folder_backups(source,version,manifest) VALUES(?,?,'{}')",
             [(f"Set {i}", f"2028-02-29 01.00.0{i}.000000") for i in range(6)]
@@ -528,7 +528,7 @@ def test_restore_destination_appearing_after_approval(atlas):
 
 
 def test_backup_stop_before_copy_never_registers_a_version(atlas, monkeypatch):
-    from ultron.server import voice_backups
+    from kim.server import voice_backups
 
     say, source = atlas
     original = voice_backups._manifest
@@ -584,7 +584,7 @@ def test_editable_ten_slide_outline_requires_consent(home, monkeypatch):
             "02",
             f"Item {n}",
         ]
-    assert "Topic" not in str(ultron_safety.recent_actions())
+    assert "Topic" not in str(kim_safety.recent_actions())
     assert not say("create a PowerPoint from file one")[1]
 
 
@@ -626,7 +626,7 @@ def test_unusable_outline_does_not_write_a_deck(home, body):
 def test_local_expenses_preserve_currency_and_flag_duplicate_rows(home, monkeypatch):
     import zipfile
 
-    from ultron.server import voice_expenses as expenses
+    from kim.server import voice_expenses as expenses
 
     say, file, _ = home
     receipts = file.parent / "Receipts"
@@ -672,12 +672,12 @@ def test_local_expenses_preserve_currency_and_flag_duplicate_rows(home, monkeypa
             b"EUR",
         ):
             assert label in labels
-    assert "North Cafe" not in str(ultron_safety.recent_actions())
+    assert "North Cafe" not in str(kim_safety.recent_actions())
     assert not say(command)[1]
 
 
 def test_receipt_parser_never_guesses_totals_or_currency():
-    from ultron.server.voice_expenses import parse
+    from kim.server.voice_expenses import parse
 
     for lines in (
         ["Subtotal: INR 190"],
@@ -719,7 +719,7 @@ def test_voice_cleanup_reduces_rumble_and_keeps_speech_band(home, monkeypatch):
 
     import numpy as np
 
-    from ultron.server import audio_studio
+    from kim.server import audio_studio
 
     say, file, _ = home
     source = file.with_name("memo.wav")
@@ -743,13 +743,13 @@ def test_voice_cleanup_reduces_rumble_and_keeps_speech_band(home, monkeypatch):
         assert wav.getframerate() == rate and wav.getnframes() == len(time)
         result = np.frombuffer(wav.readframes(len(time)), dtype="<i2") / 32768.0
     assert np.mean((result - speech) ** 2) < 0.1 * np.mean(rumble**2)
-    assert "memo" not in str(ultron_safety.recent_actions())
+    assert "memo" not in str(kim_safety.recent_actions())
 
 
 def test_local_transcript_never_spoken_or_logged(home, monkeypatch):
     import numpy as np
 
-    from ultron.server import audio_studio
+    from kim.server import audio_studio
 
     say, file, _ = home
     source = file.with_name("memo.wav")
@@ -761,7 +761,7 @@ def test_local_transcript_never_spoken_or_logged(home, monkeypatch):
     assert pending and "solo recording" in prompt
     fake.assert_not_called()
     response = say("yes")[0]
-    assert "Private memo" not in response + str(ultron_safety.recent_actions())
+    assert "Private memo" not in response + str(kim_safety.recent_actions())
     assert source.with_name("memo transcript.txt").read_text() == "Private memo"
     assert not say("transcribe audio file one")[1]
     fake.assert_called_once()
@@ -785,7 +785,7 @@ def test_studio_model_requires_complete_offline_cache(monkeypatch, tmp_path):
     import sys
     from types import SimpleNamespace
 
-    from ultron.server import audio_studio
+    from kim.server import audio_studio
 
     load = Mock()
     local = Mock(return_value=str(tmp_path))
@@ -846,7 +846,7 @@ def _movie(path, seconds=2, tones=False):
 def test_subtitles_are_local_timed_and_approval_gated(home, monkeypatch):
     import numpy as np
 
-    from ultron.server import audio_studio
+    from kim.server import audio_studio
 
     say, file, _ = home
     movie = file.with_name("demo.mp4")
@@ -876,12 +876,12 @@ def test_subtitles_are_local_timed_and_approval_gated(home, monkeypatch):
         "1\n00:00:00,100 --> 00:00:00,900\nPrivate phrase\n\n"
         "2\n00:00:00,900 --> 00:00:02,000\nsecond line\n"
     )
-    assert "Private phrase" not in answer + str(ultron_safety.recent_actions())
+    assert "Private phrase" not in answer + str(kim_safety.recent_actions())
     assert not say(command)[1]
 
 
 def test_subtitles_reject_invalid_video_and_stale_reference(home, monkeypatch):
-    from ultron.server import audio_studio
+    from kim.server import audio_studio
 
     say, file, _ = home
     movie = file.with_name("demo.mp4")
@@ -953,7 +953,7 @@ def test_trim_rejects_invalid_times_and_occupied_destination(home):
 def test_local_research_and_writer_share_one_approved_source(home, monkeypatch):
     import json
 
-    from ultron.server import voice_ollama
+    from kim.server import voice_ollama
 
     say, file, start = home
     file.write_text(
@@ -982,7 +982,7 @@ def test_local_research_and_writer_share_one_approved_source(home, monkeypatch):
     assert "lines 1, 3" in result and "Short draft" in result
     assert len(calls) == 2 and calls[0][0] == calls[1][0]
     assert calls[1][1] == {"1": "First finding", "3": "Last finding"}
-    log = str(ultron_safety.recent_actions())
+    log = str(kim_safety.recent_actions())
     assert "approved:research_brief" in log
     assert "finding" not in log and "Short draft" not in log
     start.assert_not_called()
@@ -990,7 +990,7 @@ def test_local_research_and_writer_share_one_approved_source(home, monkeypatch):
 
 @pytest.mark.parametrize("output", ["[999]", "[true]", "[1,1]", "not JSON", "[]"])
 def test_research_requires_real_line_numbers(home, monkeypatch, output):
-    from ultron.server import voice_ollama
+    from kim.server import voice_ollama
 
     say, _, _ = home
     model = Mock(return_value=iter([output]))
@@ -1002,7 +1002,7 @@ def test_research_requires_real_line_numbers(home, monkeypatch, output):
 
 
 def test_research_rechecks_access_before_writer(home, monkeypatch):
-    from ultron.server import voice_ollama
+    from kim.server import voice_ollama
 
     say, file, _ = home
 
@@ -1020,7 +1020,7 @@ def test_research_rechecks_access_before_writer(home, monkeypatch):
 
 @pytest.mark.parametrize("reason", ["stop", "permission"])
 def test_research_cannot_continue_after_revocation(home, monkeypatch, reason):
-    from ultron.server import voice_ollama
+    from kim.server import voice_ollama
 
     say, _, _ = home
 
@@ -1029,7 +1029,7 @@ def test_research_cannot_continue_after_revocation(home, monkeypatch, reason):
         if reason == "stop":
             stop.set()
         else:
-            monkeypatch.setattr(ultron_brain.voice_modes, "allows", lambda *_: False)
+            monkeypatch.setattr(kim_brain.voice_modes, "allows", lambda *_: False)
 
     model = Mock(side_effect=revoke)
     monkeypatch.setattr(voice_ollama, "stream", model)
@@ -1064,7 +1064,7 @@ def test_unittest_preview_bounds_snapshot_and_never_runs_shell(
     import json
     import sys
 
-    from ultron.server import developer_tests
+    from kim.server import developer_tests
 
     say, folder, command = python_project
     docker = Mock()
@@ -1083,7 +1083,7 @@ def test_unittest_preview_bounds_snapshot_and_never_runs_shell(
     payload = json.loads(runner.call_args.args[1])
     assert set(payload) == {"sample.py", "test_demo.py"}
     assert payload["sample.py"].encode() == (folder / "sample.py").read_bytes()
-    assert "sample.py" not in str(ultron_safety.recent_actions())
+    assert "sample.py" not in str(kim_safety.recent_actions())
     assert say(command)[1]
     (folder / "extra.py").write_text("print('new')")
     assert "changed" in say("yes")[0]
@@ -1102,7 +1102,7 @@ def test_unittest_unavailable_is_closed(python_project, monkeypatch):
 def test_unittest_container_constraints_and_output_bound(monkeypatch):
     import threading
 
-    from ultron.server import developer_tests as dev
+    from kim.server import developer_tests as dev
 
     client = Mock()
     box = client.containers.create.return_value
@@ -1154,8 +1154,8 @@ def conversion(home, monkeypatch, tmp_path):
     import base64
     import json
 
-    from ultron.security.signing import generate_keypair, sign_b64
-    from ultron.server import signed_skills
+    from kim.security.signing import generate_keypair, sign_b64
+    from kim.server import signed_skills
 
     say, file, _ = home
     monkeypatch.setattr(signed_skills, "get_config_dir", lambda: tmp_path)
@@ -1241,8 +1241,8 @@ def test_learn_conversion_requires_review_signing_and_install_approval(
     import base64
     import json
 
-    from ultron.security.signing import generate_keypair, sign_b64
-    from ultron.server import signed_skills
+    from kim.security.signing import generate_keypair, sign_b64
+    from kim.server import signed_skills
 
     say, source, start = home
     source.write_text(
@@ -1338,7 +1338,7 @@ def test_written_notes_separate_actions_and_require_approval(home, kind):
     assert say(f"List follow-ups for {kind} notes from file one")[1]
     actions = say("yes")[0]
     assert "Ask Pat" in actions and "blue" not in actions
-    assert "Ask Pat" not in str(ultron_safety.recent_actions())
+    assert "Ask Pat" not in str(kim_safety.recent_actions())
     assert path.read_bytes() == original
     start.assert_not_called()
 
@@ -1402,7 +1402,7 @@ def test_wallpaper_saves_new_verified_png_only_after_approval(home, style):
 
 
 def test_wallpaper_stop_prevents_save(home, monkeypatch):
-    from ultron.server import wallpaper
+    from kim.server import wallpaper
 
     say, file, _ = home
     folder = file.parent.parent / "Pictures"
@@ -1419,7 +1419,7 @@ def test_wallpaper_stop_prevents_save(home, monkeypatch):
 
 
 def test_low_memory_blocks_approved_local_research(home, monkeypatch):
-    from ultron.server import voice_ollama
+    from kim.server import voice_ollama
 
     say, _, _ = home
     client = Mock(side_effect=AssertionError("unexpected Ollama request"))
@@ -1468,7 +1468,7 @@ def test_contract_table_voice_diff(home, monkeypatch):
     assert not pending and "Changed sections: 1." in result
     assert "Original table 1 row 2 column 2: USD 250" in result
     assert "New table 1 row 2 column 2: USD 350" in result
-    assert "1 May" not in result and "USD" not in str(ultron_safety.recent_actions())
+    assert "1 May" not in result and "USD" not in str(kim_safety.recent_actions())
     start.assert_not_called()
 
 
@@ -1581,7 +1581,7 @@ def test_written_note_pages_require_fresh_approval(
     assert f"{marker} 7" in last and "page 4" not in last
     assert say(command + " page four")[1]
     assert "No entries" in say("yes")[0]
-    assert f"{marker} 4" not in str(ultron_safety.recent_actions())
+    assert f"{marker} 4" not in str(kim_safety.recent_actions())
     assert path.read_bytes() == original
     start.assert_not_called()
 
@@ -1618,16 +1618,16 @@ def test_mixed_note_page_keeps_original_line_numbers(home):
 def test_expiry_prevents_renewing_a_conversion_review(home, monkeypatch, stage):
     from types import SimpleNamespace
 
-    from ultron.server import conversion_proposal
+    from kim.server import conversion_proposal
 
     say, source, start = home
     source.write_text("linear(-1) -> -1\nlinear(0) -> 2\nlinear(2) -> 8")
     say("find txt files in Documents")
     assert say("learn a conversion from file 1")[1]
-    expires = ultron_brain._DRAFTS["files"]["expires"]
+    expires = kim_brain._DRAFTS["files"]["expires"]
     clock = Mock(return_value=expires - 1)
-    monkeypatch.setattr(ultron_brain, "time", SimpleNamespace(monotonic=clock))
-    original_log = ultron_brain.log_action
+    monkeypatch.setattr(kim_brain, "time", SimpleNamespace(monotonic=clock))
+    original_log = kim_brain.log_action
     original_review = conversion_proposal.review
 
     def log(*args):
@@ -1642,12 +1642,12 @@ def test_expiry_prevents_renewing_a_conversion_review(home, monkeypatch, stage):
         return result
 
     inspect_file = Mock(side_effect=review)
-    monkeypatch.setattr(ultron_brain, "log_action", log)
+    monkeypatch.setattr(kim_brain, "log_action", log)
     monkeypatch.setattr(conversion_proposal, "review", inspect_file)
     answer, pending = say("yes")
     assert "expired" in answer and not pending
     assert inspect_file.call_count == (stage == "during")
-    assert "files" not in ultron_brain._DRAFTS
+    assert "files" not in kim_brain._DRAFTS
     assert not source.with_suffix(".proposal.json").exists()
     start.assert_not_called()
 
@@ -1667,7 +1667,7 @@ def test_single_rename_keeps_extension_and_undo(batch):
     assert say("undo last file change")[1]
     assert "Undid 1" in say("yes")[0]
     assert file.read_text() == "initial" and not target.exists()
-    assert target.name not in str(ultron_safety.recent_actions())
+    assert target.name not in str(kim_safety.recent_actions())
 
 
 @pytest.mark.parametrize(
@@ -1712,7 +1712,7 @@ def test_single_move_fails_closed(batch, tmp_path, monkeypatch, failure):
     if failure == "expired":
         voice_files._recent["files"] = (0, voice_files._recent["files"][1])
     if failure == "permission":
-        monkeypatch.setattr(ultron_brain.voice_modes, "allows", lambda *_: False)
+        monkeypatch.setattr(kim_brain.voice_modes, "allows", lambda *_: False)
     reply = say("confirm")[0]
     assert "File moved" not in reply
     if failure == "locked":
@@ -1729,7 +1729,7 @@ def test_batch_rechecks_permission_between_files(batch, monkeypatch):
 
     def revoke(source, target):
         original(source, target)
-        patch.setattr(ultron_brain.voice_modes, "allows", lambda *_: False)
+        patch.setattr(kim_brain.voice_modes, "allows", lambda *_: False)
 
     assert say("move listed files to Downloads")[1]
     with monkeypatch.context() as patch:
@@ -1769,7 +1769,7 @@ def test_locked_file_must_be_reviewed_again_after_close(home, tmp_path):
 
 @pytest.fixture
 def folders(batch, monkeypatch, tmp_path):
-    from ultron.server import app_tracker, voice_folders
+    from kim.server import app_tracker, voice_folders
 
     monkeypatch.setattr(app_tracker, "desktop_active", lambda: True)
     monkeypatch.setattr(voice_folders, "_known", lambda name: tmp_path / name.title())
@@ -1799,7 +1799,7 @@ def test_create_organize_and_undo_with_separate_reviews(folders, tmp_path):
     assert say("undo file change")[1]
     assert "Undid" in say("yes")[0]
     assert source.read_text() == "initial" and not list(path.iterdir())
-    assert path.name not in str(ultron_safety.recent_actions())
+    assert path.name not in str(kim_safety.recent_actions())
 
 
 @pytest.mark.parametrize(
@@ -1839,7 +1839,7 @@ def test_new_folder_unsafe_name_never_reaches_provider(folders, name):
 def test_create_folder_rechecks_authority(folders, monkeypatch, tmp_path, fault):
     from pathlib import Path
 
-    from ultron.server import app_tracker, voice_folders, voice_modes
+    from kim.server import app_tracker, voice_folders, voice_modes
 
     say, _, _ = folders
     monkeypatch.setattr(voice_modes, "_sessions", {})
@@ -1848,9 +1848,9 @@ def test_create_folder_rechecks_authority(folders, monkeypatch, tmp_path, fault)
     if fault == "redirect":
         monkeypatch.setattr(voice_folders, "_known", lambda _: tmp_path / "Other")
     if fault == "permission":
-        monkeypatch.setenv("ULTRON_DISABLE_DESKTOP_CONTROL", "1")
+        monkeypatch.setenv("KIM_DISABLE_DESKTOP_CONTROL", "1")
     if fault == "expired":
-        ultron_brain._DRAFTS["files"]["expires"] = 0
+        kim_brain._DRAFTS["files"]["expires"] = 0
     if fault == "replaced":
         target.parent.rename(tmp_path / "former")
         target.parent.mkdir()
@@ -1878,7 +1878,7 @@ def test_create_folder_rechecks_authority(folders, monkeypatch, tmp_path, fault)
 
 
 def test_new_move_stops_if_known_folder_changes(folders, monkeypatch, tmp_path):
-    from ultron.server import voice_folders
+    from kim.server import voice_folders
 
     say, source, _ = folders
     destination = tmp_path / "Downloads" / "Travel"
@@ -1892,7 +1892,7 @@ def test_new_move_stops_if_known_folder_changes(folders, monkeypatch, tmp_path):
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows known folder API")
 def test_user_downloads_known_folder_lookup_without_creating_files():
-    from ultron.server import voice_folders
+    from kim.server import voice_folders
 
     path = voice_folders._known("Downloads")
     assert path.is_absolute() and path.drive.endswith(":")

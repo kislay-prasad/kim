@@ -9,8 +9,8 @@ from unittest.mock import patch
 
 import pytest
 
-from ultron.cli import _version_check
-from ultron.cli._version_check import (
+from kim.cli import _version_check
+from kim.cli._version_check import (
     _check_disabled,
     _config_disabled,
     _fetch_latest_stable,
@@ -21,11 +21,13 @@ from ultron.cli._version_check import (
 
 @pytest.fixture(autouse=True)
 def _clean_env(monkeypatch, tmp_path):
-    for v in ("OPENJARVIS_NO_UPDATE_CHECK", "CI", "OPENJARVIS_CONFIG"):
+    # The check is off until KIM is published; these exercise what it does then.
+    monkeypatch.setattr(_version_check, "_PUBLISHED", True)
+    for v in ("KIM_NO_UPDATE_CHECK", "CI", "KIM_CONFIG"):
         monkeypatch.delenv(v, raising=False)
     # Point config + cache at empty tmp paths so tests don't see the
-    # developer's real ~/.openjarvis state.
-    monkeypatch.setenv("OPENJARVIS_CONFIG", str(tmp_path / "no-config.toml"))
+    # developer's real ~/.kim state.
+    monkeypatch.setenv("KIM_CONFIG", str(tmp_path / "no-config.toml"))
     monkeypatch.setattr(_version_check, "_CACHE_PATH", tmp_path / "version-check.json")
 
 
@@ -61,13 +63,13 @@ class TestCheckDisabled:
         assert _check_disabled() is False
 
     @pytest.mark.parametrize("value", ["1", "true", "yes", "on", "anything"])
-    def test_ultron_no_update_check_disables(self, monkeypatch, value):
-        monkeypatch.setenv("OPENJARVIS_NO_UPDATE_CHECK", value)
+    def test_kim_no_update_check_disables(self, monkeypatch, value):
+        monkeypatch.setenv("KIM_NO_UPDATE_CHECK", value)
         assert _check_disabled() is True
 
     @pytest.mark.parametrize("value", ["", "0", "false", "no", "off"])
     def test_falsy_does_not_disable(self, monkeypatch, value):
-        monkeypatch.setenv("OPENJARVIS_NO_UPDATE_CHECK", value)
+        monkeypatch.setenv("KIM_NO_UPDATE_CHECK", value)
         assert _check_disabled() is False
 
     def test_ci_env_disables_by_default(self, monkeypatch):
@@ -86,19 +88,19 @@ class TestConfigDisabled:
     def test_auto_update_false_disables(self, monkeypatch, tmp_path):
         cfg = tmp_path / "config.toml"
         cfg.write_text("[updates]\nauto_update = false\n")
-        monkeypatch.setenv("OPENJARVIS_CONFIG", str(cfg))
+        monkeypatch.setenv("KIM_CONFIG", str(cfg))
         assert _config_disabled() is True
 
     def test_auto_update_true_does_not_disable(self, monkeypatch, tmp_path):
         cfg = tmp_path / "config.toml"
         cfg.write_text("[updates]\nauto_update = true\n")
-        monkeypatch.setenv("OPENJARVIS_CONFIG", str(cfg))
+        monkeypatch.setenv("KIM_CONFIG", str(cfg))
         assert _config_disabled() is False
 
     def test_updates_section_absent_does_not_disable(self, monkeypatch, tmp_path):
         cfg = tmp_path / "config.toml"
         cfg.write_text("[other]\nkey = 1\n")
-        monkeypatch.setenv("OPENJARVIS_CONFIG", str(cfg))
+        monkeypatch.setenv("KIM_CONFIG", str(cfg))
         assert _config_disabled() is False
 
     def test_malformed_toml_treated_as_optout(self, monkeypatch, tmp_path):
@@ -109,14 +111,14 @@ class TestConfigDisabled:
         """
         cfg = tmp_path / "config.toml"
         cfg.write_text("[updates\nauto_update = false\n")  # missing ]
-        monkeypatch.setenv("OPENJARVIS_CONFIG", str(cfg))
+        monkeypatch.setenv("KIM_CONFIG", str(cfg))
         assert _config_disabled() is True
 
-    def test_openjarvis_config_env_override(self, monkeypatch, tmp_path):
-        """OPENJARVIS_CONFIG should redirect the lookup, matching core.config."""
+    def test_kim_config_env_override(self, monkeypatch, tmp_path):
+        """KIM_CONFIG should redirect the lookup, matching core.config."""
         cfg = tmp_path / "alt.toml"
         cfg.write_text("[updates]\nauto_update = false\n")
-        monkeypatch.setenv("OPENJARVIS_CONFIG", str(cfg))
+        monkeypatch.setenv("KIM_CONFIG", str(cfg))
         assert _check_disabled() is True
 
 
@@ -132,7 +134,7 @@ class TestFetchLatestStable:
             info_version="1.0.2.dev500",  # PyPI's "latest upload" may be a dev
         )
         with patch(
-            "ultron.security.http_open.urlopen_http",
+            "kim.security.http_open.urlopen_http",
             return_value=_FakeResponse(body.getvalue()),
         ):
             assert _fetch_latest_stable() == "1.0.1"
@@ -143,7 +145,7 @@ class TestFetchLatestStable:
             info_version="1.0.0.dev1",
         )
         with patch(
-            "ultron.security.http_open.urlopen_http",
+            "kim.security.http_open.urlopen_http",
             return_value=_FakeResponse(body.getvalue()),
         ):
             # No stable release yet — fall back to info.version so we still
@@ -160,14 +162,14 @@ class TestFetchLatestStable:
             info_version="1.1.0",
         )
         with patch(
-            "ultron.security.http_open.urlopen_http",
+            "kim.security.http_open.urlopen_http",
             return_value=_FakeResponse(body.getvalue()),
         ):
             assert _fetch_latest_stable() == "1.1.0"
 
     def test_network_error_returns_none(self):
         with patch(
-            "ultron.security.http_open.urlopen_http", side_effect=OSError("offline")
+            "kim.security.http_open.urlopen_http", side_effect=OSError("offline")
         ):
             assert _fetch_latest_stable() is None
 
@@ -177,7 +179,7 @@ class TestFetchLatestStable:
             info_version="1.1.0rc1",
         )
         with patch(
-            "ultron.security.http_open.urlopen_http",
+            "kim.security.http_open.urlopen_http",
             return_value=_FakeResponse(body.getvalue()),
         ):
             assert _fetch_latest_stable() == "1.0.0"
@@ -190,7 +192,7 @@ class TestGetLatestVersion:
         cache.write_text(
             json.dumps({"last_check": time.time(), "latest_version": "9.9.9"})
         )
-        with patch("ultron.security.http_open.urlopen_http") as mock_open:
+        with patch("kim.security.http_open.urlopen_http") as mock_open:
             assert _get_latest_version("1.0.0") == "9.9.9"
             mock_open.assert_not_called()
 
@@ -202,7 +204,7 @@ class TestGetLatestVersion:
         )
         body = _pypi_response(versions={"1.2.3": [{}]}, info_version="1.2.3")
         with patch(
-            "ultron.security.http_open.urlopen_http",
+            "kim.security.http_open.urlopen_http",
             return_value=_FakeResponse(body.getvalue()),
         ):
             assert _get_latest_version("1.0.0") == "1.2.3"
@@ -212,7 +214,7 @@ class TestGetLatestVersion:
         cache = _version_check._CACHE_PATH
         body = _pypi_response(versions={}, info_version="")
         with patch(
-            "ultron.security.http_open.urlopen_http",
+            "kim.security.http_open.urlopen_http",
             return_value=_FakeResponse(body.getvalue()),
         ):
             assert _get_latest_version("1.0.0") is None
@@ -223,7 +225,7 @@ class TestGetLatestVersion:
         cache = _version_check._CACHE_PATH
         cache.parent.mkdir(parents=True, exist_ok=True)
         cache.write_text(json.dumps({"last_check": time.time(), "latest_version": ""}))
-        with patch("ultron.security.http_open.urlopen_http") as mock_open:
+        with patch("kim.security.http_open.urlopen_http") as mock_open:
             assert _get_latest_version("1.0.0") is None
             mock_open.assert_not_called()
 
@@ -235,38 +237,45 @@ class TestCheckForUpdates:
     def test_unknown_source_version_never_prompts_or_fetches(
         self, monkeypatch, version
     ):
-        monkeypatch.setattr("ultron.__version__", version)
-        with patch("ultron.cli._version_check._get_latest_version") as latest:
+        monkeypatch.setattr("kim.__version__", version)
+        with patch("kim.cli._version_check._get_latest_version") as latest:
             _version_check._do_check()
         latest.assert_not_called()
 
-    @patch("ultron.cli._version_check._do_check")
+    @patch("kim.cli._version_check._do_check")
     def test_runs_for_ask_command(self, mock_do):
         check_for_updates("ask")
         mock_do.assert_called_once()
 
-    @patch("ultron.cli._version_check._do_check")
+    @patch("kim.cli._version_check._do_check")
     def test_runs_for_doctor_command(self, mock_do):
         """Widened list: doctor wasn't checked before."""
         check_for_updates("doctor")
         mock_do.assert_called_once()
 
-    @patch("ultron.cli._version_check._do_check")
+    @patch("kim.cli._version_check._do_check")
     def test_skips_unknown_command(self, mock_do):
         check_for_updates("_bootstrap")
         mock_do.assert_not_called()
 
-    @patch("ultron.cli._version_check._do_check")
+    @patch("kim.cli._version_check._do_check")
     def test_ci_env_short_circuits_widely(self, mock_do, monkeypatch):
         monkeypatch.setenv("CI", "1")
         check_for_updates("ask")
         mock_do.assert_not_called()
 
     @patch(
-        "ultron.cli._version_check._do_check",
+        "kim.cli._version_check._do_check",
         side_effect=Exception("boom"),
     )
     def test_exception_in_do_check_never_propagates(self, mock_do):
         # Best-effort: a broken check must not break the user's command.
         check_for_updates("ask")
         mock_do.assert_called_once()
+
+
+def test_no_check_while_kim_is_unpublished(monkeypatch):
+    monkeypatch.setattr(_version_check, "_PUBLISHED", False)
+    with patch.object(_version_check, "_do_check") as check:
+        _version_check.check_for_updates("serve")
+    check.assert_not_called()

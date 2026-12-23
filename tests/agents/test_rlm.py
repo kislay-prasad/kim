@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
-from ultron.agents._stubs import AgentContext
-from ultron.agents.rlm import RLMAgent
-from ultron.core.events import EventBus, EventType
-from ultron.core.registry import AgentRegistry
-from ultron.core.types import ToolResult
-from ultron.tools._stubs import BaseTool, ToolSpec
+from kim.agents._stubs import AgentContext
+from kim.agents.rlm import RLMAgent
+from kim.core.events import EventBus, EventType
+from kim.core.registry import AgentRegistry
+from kim.core.types import ToolResult
+from kim.tools._stubs import BaseTool, ToolSpec
 
 
 def _approved_rlm(*args, **kwargs) -> RLMAgent:
@@ -192,7 +192,7 @@ class TestRLMDirectAnswer:
         assert result.tool_results == []
 
     def test_default_deny_blocks_agent_before_generated_code(self):
-        from ultron.security.capabilities import CapabilityPolicy
+        from kim.security.capabilities import CapabilityPolicy
 
         class _RecordingLimiter:
             def __init__(self):

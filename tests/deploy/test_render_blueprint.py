@@ -7,7 +7,7 @@ from pathlib import Path
 
 import yaml
 
-from ultron.cli.serve import serve
+from kim.cli.serve import serve
 
 RENDER_BLUEPRINT = Path(__file__).resolve().parents[2] / "render.yaml"
 RENDER_DOC = Path(__file__).resolve().parents[2] / "docs/deployment/render.md"
@@ -39,16 +39,16 @@ def _docker_json_instruction(name: str) -> list[str]:
     return value
 
 
-def _run_fake_ultron(tmp_path: Path, argv: list[str]) -> list[str]:
+def _run_fake_kim(tmp_path: Path, argv: list[str]) -> list[str]:
     """Run an argv assembled with Docker's exec-form ENTRYPOINT semantics."""
-    fake_ultron = tmp_path / "ultron"
-    fake_ultron.write_text(
+    fake_kim = tmp_path / "kim"
+    fake_kim.write_text(
         "#!/bin/sh\nprintf '%s\\0' \"$@\"\n",
         encoding="utf-8",
     )
-    fake_ultron.chmod(0o755)
+    fake_kim.chmod(0o755)
     completed = subprocess.run(
-        [str(fake_ultron), *argv[1:]],
+        [str(fake_kim), *argv[1:]],
         check=True,
         capture_output=True,
     )
@@ -64,7 +64,7 @@ def test_render_selects_cloud_engine_through_the_serve_cli(tmp_path: Path) -> No
     # Render replaces CMD but preserves the image's exec-form ENTRYPOINT.
     # Exercise the resulting argv without starting a real server.
     argv = [*_docker_json_instruction("ENTRYPOINT"), *shlex.split(command)]
-    args = _run_fake_ultron(tmp_path, argv)
+    args = _run_fake_kim(tmp_path, argv)
 
     assert args == [
         "serve",
@@ -82,11 +82,11 @@ def test_render_selects_cloud_engine_through_the_serve_cli(tmp_path: Path) -> No
     assert parsed.params["port"] == 10000
     assert parsed.params["engine_key"] == "cloud"
     assert parsed.params["model_name"] == "gpt-4o-mini"
-    assert "OPENJARVIS_ENGINE" not in _env_vars(service)
+    assert "KIM_ENGINE" not in _env_vars(service)
     assert _env_vars(service)["PORT"] == {"key": "PORT", "value": "10000"}
 
 
-def test_docker_and_compose_command_overrides_remain_ultron_subcommands(
+def test_docker_and_compose_command_overrides_remain_kim_subcommands(
     tmp_path: Path,
 ) -> None:
     entrypoint = _docker_json_instruction("ENTRYPOINT")
@@ -101,7 +101,7 @@ def test_docker_and_compose_command_overrides_remain_ultron_subcommands(
         "qwen3:8b",
     ]
 
-    assert entrypoint == ["ultron"]
+    assert entrypoint == ["kim"]
     assert default_command == [
         "serve",
         "--host",
@@ -109,23 +109,19 @@ def test_docker_and_compose_command_overrides_remain_ultron_subcommands(
         "--port",
         "8000",
     ]
-    assert (
-        _run_fake_ultron(tmp_path, [*entrypoint, *default_command]) == default_command
-    )
-    assert (
-        _run_fake_ultron(tmp_path, [*entrypoint, *compose_override]) == compose_override
-    )
+    assert _run_fake_kim(tmp_path, [*entrypoint, *default_command]) == default_command
+    assert _run_fake_kim(tmp_path, [*entrypoint, *compose_override]) == compose_override
 
 
 def test_render_does_not_advertise_an_unconsumed_cors_variable() -> None:
-    assert "OPENJARVIS_CORS_ORIGINS" not in _env_vars(_service())
+    assert "KIM_CORS_ORIGINS" not in _env_vars(_service())
 
 
 def test_render_public_bind_generates_an_api_key() -> None:
     env = _env_vars(_service())
 
-    assert env["OPENJARVIS_API_KEY"] == {
-        "key": "OPENJARVIS_API_KEY",
+    assert env["KIM_API_KEY"] == {
+        "key": "KIM_API_KEY",
         "generateValue": True,
     }
 
@@ -151,7 +147,7 @@ def test_render_free_tier_ephemeral_storage_is_explicitly_documented() -> None:
 
     assert service["plan"] == "free"
     assert "disk" not in service
-    assert env["OPENJARVIS_HOME"]["value"] == "/home/openjarvis/.openjarvis"
+    assert env["KIM_HOME"]["value"] == "/home/kim/.kim"
     assert "ephemeral" in docs
     assert "lost" in docs
     assert "persistent disk" in docs

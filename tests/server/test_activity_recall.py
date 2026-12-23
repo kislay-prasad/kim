@@ -7,15 +7,15 @@ from unittest.mock import Mock
 import pytest
 
 pytest.importorskip("fastapi")
-from ultron.server import app_tracker as tracker  # noqa: E402
-from ultron.server import assistant_tools, ultron_brain, ultron_safety  # noqa: E402
+from kim.server import app_tracker as tracker  # noqa: E402
+from kim.server import assistant_tools, kim_brain, kim_safety  # noqa: E402
 
 
 @pytest.fixture
 def activity(tmp_path, monkeypatch):
-    monkeypatch.setattr(ultron_safety, "DB_PATH", tmp_path / "test.db")
-    monkeypatch.setattr(ultron_brain, "_DRAFTS", {})
-    monkeypatch.setattr(ultron_brain, "_modules", lambda: (assistant_tools,))
+    monkeypatch.setattr(kim_safety, "DB_PATH", tmp_path / "test.db")
+    monkeypatch.setattr(kim_brain, "_DRAFTS", {})
+    monkeypatch.setattr(kim_brain, "_modules", lambda: (assistant_tools,))
     monkeypatch.setattr(tracker, "sys", SimpleNamespace(platform="win32"))
     monkeypatch.setattr(tracker, "_enabled", False)
     monkeypatch.setattr(tracker, "_revision", 0)
@@ -30,10 +30,10 @@ def activity(tmp_path, monkeypatch):
         pytest.fail("Activity recall must stay local")
 
     for name in ("_chat_stream", "_local", "_prefetch"):
-        monkeypatch.setattr(ultron_brain, name, fail)
+        monkeypatch.setattr(kim_brain, name, fail)
 
     def say(text, session="activity"):
-        return ultron_brain.reply(
+        return kim_brain.reply(
             session, [{"role": "user", "content": text}], local_only=False
         )
 
@@ -83,7 +83,7 @@ def test_local_ranked_summary_retention_and_no_model_tool(activity):
     today = date.today()
     yesterday = (today - timedelta(days=1)).isoformat()
     expired = (today - timedelta(days=7)).isoformat()
-    with ultron_safety.db() as con:
+    with kim_safety.db() as con:
         con.executemany(
             "INSERT INTO activity_totals VALUES(?,?,?)",
             [
@@ -97,9 +97,9 @@ def test_local_ranked_summary_retention_and_no_model_tool(activity):
     assert say("what apps did I use yesterday")[1]
     summary = say("yes")[0]
     assert "7.0 minutes" in summary and summary.index("VS Code") < summary.index("Word")
-    assert "VS Code" not in str(ultron_safety.recent_actions())
-    assert all(t["function"]["name"] != "app_usage" for t in ultron_brain._tools())
-    with ultron_safety.db() as con:
+    assert "VS Code" not in str(kim_safety.recent_actions())
+    assert all(t["function"]["name"] != "app_usage" for t in kim_brain._tools())
+    with kim_safety.db() as con:
         assert con.execute("SELECT count(*) FROM activity_totals").fetchone() == (2,)
 
 
@@ -141,17 +141,17 @@ def test_visual_break_budget_and_quiet_hours(activity, monkeypatch):
         say("yes")
     clock = Mock()
     monkeypatch.setattr(tracker, "datetime", clock)
-    monkeypatch.setattr(ultron_brain, "_check", lambda request: None)
+    monkeypatch.setattr(kim_brain, "_check", lambda request: None)
     monkeypatch.setattr(assistant_tools, "pop_events", lambda: [])
-    monkeypatch.setattr("ultron.server.sentinel_mode.look", lambda: "orb")
+    monkeypatch.setattr("kim.server.sentinel_mode.look", lambda: "orb")
 
     def poll(hour, day=12):
         clock.now.return_value = datetime(2026, 6, day, hour)
         tracker._focus_seconds = 3600
         tracker._last_sample = tracker.time.monotonic()
-        assert not ultron_brain.ultron_events(None, "desktop", True, True)["suggestion"]
-        assert not ultron_brain.ultron_events(None, "hud", True, False)["suggestion"]
-        reply = ultron_brain.ultron_events(None, "hud", True, True)
+        assert not kim_brain.kim_events(None, "desktop", True, True)["suggestion"]
+        assert not kim_brain.kim_events(None, "hud", True, False)["suggestion"]
+        reply = kim_brain.kim_events(None, "hud", True, True)
         assert not reply["events"]
         return reply["suggestion"]
 
@@ -285,7 +285,7 @@ def test_idle_check_accepts_recent_input_across_tick_wrap(desktop):
 @pytest.fixture
 def history(activity):
     say, _ = activity
-    with ultron_safety.db() as con:
+    with kim_safety.db() as con:
         con.executemany(
             "INSERT INTO activity_totals VALUES (?,?,?)",
             [(date.today().isoformat(), name, 120) for name in ("Word", "Excel")],
@@ -301,9 +301,9 @@ def test_clear_only_reviewed_app_totals(history):
     assert len(tracker.usage()["apps"]) == 2
     assert "cleared" in history("Confirm.")[0].lower()
     assert not tracker.usage()["apps"]
-    assert "Excel" not in str(ultron_safety.recent_actions())
+    assert "Excel" not in str(kim_safety.recent_actions())
     assert not history("clear activity history")[1]
-    with ultron_safety.db() as con:
+    with kim_safety.db() as con:
         assert con.execute("SELECT title FROM goals").fetchall() == [("keep me",)]
 
 
@@ -316,7 +316,7 @@ def test_history_clear_requires_explicit_confirmation(history, reply):
 
 def test_history_clear_rejects_changed_rows_even_with_same_count(history):
     assert history("clear activity history")[1]
-    with ultron_safety.db() as con:
+    with kim_safety.db() as con:
         con.execute("UPDATE activity_totals SET seconds=180 WHERE app='Excel'")
     assert "changed" in history("confirm")[0]
     assert tracker.usage()["total_minutes"] == 5
@@ -336,7 +336,7 @@ def test_history_clear_requires_pause_and_rejects_old_approval(history):
     "command", ["clear activity history", "show my activity today"]
 )
 def test_activity_permission_rechecked_before_execution(history, monkeypatch, command):
-    from ultron.server import voice_modes
+    from kim.server import voice_modes
 
     assert history(command)[1]
     monkeypatch.setattr(voice_modes, "allows", lambda *_: False)

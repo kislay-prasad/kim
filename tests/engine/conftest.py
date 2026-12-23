@@ -22,3 +22,9 @@ def isolate_cloud_key_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
     """Clear all cloud provider API key env vars before each engine test."""
     for var in CLOUD_KEY_ENV_VARS:
         monkeypatch.delenv(var, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _online_services_switched_on(monkeypatch):
+    """These tests exercise the provider adapters, so the owner switch is on."""
+    monkeypatch.setattr("kim.core.online_services.is_enabled", lambda _: True)

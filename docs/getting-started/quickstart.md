@@ -1,95 +1,95 @@
 ---
 title: Quick Start
-description: Get up and running with Ultron in minutes
+description: Get up and running with KIM in minutes
 search:
   boost: 3
 ---
 
 # Quick Start
 
-!!! tip "Running `ultron` commands"
-    Every `ultron ...` example below assumes you have either activated the project venv
+!!! tip "Running `kim` commands"
+    Every `kim ...` example below assumes you have either activated the project venv
     (`source .venv/bin/activate`) or are prefixing each command with `uv run`. A bare
-    `ultron init --preset ...` from a fresh clone will fail with `command not found`.
+    `kim init --preset ...` from a fresh clone will fail with `command not found`.
 
 ## What You Can Build
 
-Ultron is a modular AI assistant framework. Here's what developers build with it:
+KIM is a modular AI assistant framework. Here's what developers build with it:
 
 === "Chat with Any Model"
 
     ```bash
-    ultron ask "Explain quantum entanglement" -m qwen3.5:4b   # use qwen3.5:9b or larger on GPU
+    kim ask "Explain quantum entanglement" -m qwen3.5:4b   # use qwen3.5:9b or larger on GPU
     ```
 
 === "Agent + Tools"
 
     ```bash
-    ultron ask --agent orchestrator --tools calculator,web_search "What is the GDP of France in USD?"
+    kim ask --agent orchestrator --tools calculator,web_search "What is the GDP of France in USD?"
     ```
 
 === "Index Docs & Ask"
 
     ```bash
-    ultron memory index ./docs/
-    ultron ask "How do I configure the engine?"
+    kim memory index ./docs/
+    kim ask "How do I configure the engine?"
     ```
 
     !!! warning "Requires the Rust extension"
-        `ultron memory index` and `ultron memory search` import `openjarvis_rust`. If you
-        skipped the `uv run maturin develop -m rust/crates/ultron-python/Cargo.toml`
+        `kim memory index` and `kim memory search` import `kim_rust`. If you
+        skipped the `uv run maturin develop -m rust/crates/kim-python/Cargo.toml`
         step in [Installation](installation.md), these commands fail with
-        `ModuleNotFoundError: No module named 'openjarvis_rust'`. Build the extension
+        `ModuleNotFoundError: No module named 'kim_rust'`. Build the extension
         once and any preset (including `deep-research`) will work.
 
 === "5-Line Python SDK"
 
     ```python
-    from ultron import Ultron
-    with Ultron() as j:
+    from kim import KIM
+    with KIM() as j:
         print(j.ask("Hello!"))
     ```
 
 === "API Server"
 
     ```bash
-    ultron serve --port 8000
+    kim serve --port 8000
     # Now use any OpenAI-compatible client
     ```
 
 === "Morning Digest"
 
     ```bash
-    cp configs/ultron/examples/morning-digest-mac.toml ~/.openjarvis/config.toml
-    ultron connect gdrive       # one OAuth flow for Gmail, Calendar, Tasks
-    CARTESIA_API_KEY="..." ultron digest --fresh
+    cp configs/kim/examples/morning-digest-mac.toml ~/.kim/config.toml
+    kim connect gdrive       # one OAuth flow for Gmail, Calendar, Tasks
+    CARTESIA_API_KEY="..." kim digest --fresh
     # Plays a spoken daily briefing with your email, calendar, health, and news
     ```
 
 === "Deep Research"
 
     ```bash
-    ultron init --preset deep-research --force
-    ultron memory index ~/Documents/papers/
-    ultron ask "Summarize all documents about transformer architectures"
+    kim init --preset deep-research --force
+    kim memory index ~/Documents/papers/
+    kim ask "Summarize all documents about transformer architectures"
     # Multi-hop search across your indexed docs with citations
     ```
 
 === "Code Assistant"
 
     ```bash
-    ultron init --preset code-assistant --force
-    ultron ask "Write a Python script that parses CSV files"
+    kim init --preset code-assistant --force
+    kim ask "Write a Python script that parses CSV files"
     # Orchestrator agent with code execution, file I/O, and shell access
     ```
 
 === "Scheduled Monitor"
 
     ```bash
-    ultron init --preset scheduled-monitor --force
-    ultron memory index ~/Documents/
-    ultron scheduler start
-    ultron scheduler create \
+    kim init --preset scheduled-monitor --force
+    kim memory index ~/Documents/
+    kim scheduler start
+    kim scheduler create \
       --prompt "Check for new emails about Project X" \
       --schedule "0 9 * * 1-5" --agent operative
     # Persistent agent that runs on a cron schedule
@@ -99,36 +99,36 @@ For complete copy-paste patterns, see [Code Snippets](snippets.md).
 
 ## Starter Configs
 
-Copy one of these to `~/.openjarvis/config.toml` to get a pre-configured setup:
+Copy one of these to `~/.kim/config.toml` to get a pre-configured setup:
 
 | Config | For | What it does |
 |--------|-----|-------------|
-| [`chat-simple.toml`](https://github.com/codeWithNitish01/OpenUltron/blob/main/configs/ultron/examples/chat-simple.toml) | Any machine | Lightweight chat, no tools -- simplest setup |
-| [`code-assistant.toml`](https://github.com/codeWithNitish01/OpenUltron/blob/main/configs/ultron/examples/code-assistant.toml) | Any machine | Orchestrator agent with code execution, file I/O, shell |
-| [`deep-research.toml`](https://github.com/codeWithNitish01/OpenUltron/blob/main/configs/ultron/examples/deep-research.toml) | Any machine | Multi-hop research across indexed documents with citations |
-| [`scheduled-monitor.toml`](https://github.com/codeWithNitish01/OpenUltron/blob/main/configs/ultron/examples/scheduled-monitor.toml) | Any machine | Persistent operative agent on a cron schedule |
-| [`morning-digest-mac.toml`](https://github.com/codeWithNitish01/OpenUltron/blob/main/configs/ultron/examples/morning-digest-mac.toml) | Mac (Apple Silicon) | Daily spoken briefing from email, calendar, health, news |
-| [`morning-digest-linux.toml`](https://github.com/codeWithNitish01/OpenUltron/blob/main/configs/ultron/examples/morning-digest-linux.toml) | Linux / GPU server | Same, with vLLM support |
-| [`morning-digest-minimal.toml`](https://github.com/codeWithNitish01/OpenUltron/blob/main/configs/ultron/examples/morning-digest-minimal.toml) | Any machine | Just Gmail + Calendar |
+| [`chat-simple.toml`](https://github.com/kislay-prasad/kim/blob/main/configs/kim/examples/chat-simple.toml) | Any machine | Lightweight chat, no tools -- simplest setup |
+| [`code-assistant.toml`](https://github.com/kislay-prasad/kim/blob/main/configs/kim/examples/code-assistant.toml) | Any machine | Orchestrator agent with code execution, file I/O, shell |
+| [`deep-research.toml`](https://github.com/kislay-prasad/kim/blob/main/configs/kim/examples/deep-research.toml) | Any machine | Multi-hop research across indexed documents with citations |
+| [`scheduled-monitor.toml`](https://github.com/kislay-prasad/kim/blob/main/configs/kim/examples/scheduled-monitor.toml) | Any machine | Persistent operative agent on a cron schedule |
+| [`morning-digest-mac.toml`](https://github.com/kislay-prasad/kim/blob/main/configs/kim/examples/morning-digest-mac.toml) | Mac (Apple Silicon) | Daily spoken briefing from email, calendar, health, news |
+| [`morning-digest-linux.toml`](https://github.com/kislay-prasad/kim/blob/main/configs/kim/examples/morning-digest-linux.toml) | Linux / GPU server | Same, with vLLM support |
+| [`morning-digest-minimal.toml`](https://github.com/kislay-prasad/kim/blob/main/configs/kim/examples/morning-digest-minimal.toml) | Any machine | Just Gmail + Calendar |
 
 Or generate a config with digest included:
 
 ```bash
-ultron init --digest
+kim init --digest
 ```
 
-This guide walks through the core workflows of Ultron: the browser app, CLI, Python SDK, agents with tools, memory, benchmarks, and the API server.
+This guide walks through the core workflows of KIM: the browser app, CLI, Python SDK, agents with tools, memory, benchmarks, and the API server.
 
 !!! info "Prerequisites"
-    Make sure you have [installed Ultron](installation.md) and have at least one inference backend running (e.g., `ollama serve`).
+    Make sure you have [installed KIM](installation.md) and have at least one inference backend running (e.g., `ollama serve`).
 
 ## Browser App
 
-The quickest way to experience Ultron is the full chat UI running in your browser:
+The quickest way to experience KIM is the full chat UI running in your browser:
 
 ```bash
-git clone https://github.com/codeWithNitish01/OpenUltron.git
-cd OpenUltron
+git clone https://github.com/kislay-prasad/kim.git
+cd KIM
 ./scripts/quickstart.sh
 ```
 
@@ -145,11 +145,11 @@ starting quickstart:
 ```bash
 export YOUDOTCOM_API_KEY="..."   # free key: https://you.com/platform
 export SERPLY_API_KEY="..."      # free tier: https://serply.io
-export FIRECRAWL_API_KEY="..."   # free tier: https://www.firecrawl.dev/app/api-keys?utm_source=openjarvis&utm_medium=integration
+export FIRECRAWL_API_KEY="..."   # free tier: https://www.firecrawl.dev/app/api-keys?utm_source=kim&utm_medium=integration
 ./scripts/quickstart.sh
 ```
 
-Set `OPENJARVIS_WEB_SEARCH_ENGINE` to pick an engine explicitly — `youcom`,
+Set `KIM_WEB_SEARCH_ENGINE` to pick an engine explicitly — `youcom`,
 `tavily`, `serply`, `firecrawl`, or `duckduckgo`. The default, `auto`, uses
 Tavily when `TAVILY_API_KEY` is set, then You.com, then Serply, then Firecrawl,
 and settles on the You.com keyless tier when no key is set at all. DuckDuckGo
@@ -171,26 +171,26 @@ pages and PDFs. Set `FIRECRAWL_API_URL` to use a
 instead of the hosted API; no key is needed if your instance runs without
 auth. Page fetches then run on your instance, and search queries go on to the
 search backend it is configured with. Keys:
-[firecrawl.dev](https://www.firecrawl.dev/app/api-keys?utm_source=openjarvis&utm_medium=integration).
+[firecrawl.dev](https://www.firecrawl.dev/app/api-keys?utm_source=kim&utm_medium=integration).
 
 The script does not automatically source `.env` files. Run `source .env`
-first if that is where you keep the key. Stop any existing Ultron server
+first if that is where you keep the key. Stop any existing KIM server
 before restarting so it inherits the updated environment.
 
 To stop all services, press ++ctrl+c++ in the terminal.
 
 !!! tip "Environment variable"
-    Set `OPENJARVIS_MODEL` to change the default model: `OPENJARVIS_MODEL=deepseek-r1:14b ./scripts/quickstart.sh`
+    Set `KIM_MODEL` to change the default model: `KIM_MODEL=deepseek-r1:14b ./scripts/quickstart.sh`
 
 ## Initialize Configuration
 
 Start by detecting your hardware and generating a configuration file:
 
 ```bash
-ultron init
+kim init
 ```
 
-This runs hardware auto-detection (GPU vendor, VRAM, CPU, RAM) and writes a config file to `~/.openjarvis/config.toml` with sensible defaults for your system. It also selects the recommended inference engine.
+This runs hardware auto-detection (GPU vendor, VRAM, CPU, RAM) and writes a config file to `~/.kim/config.toml` with sensible defaults for your system. It also selects the recommended inference engine.
 
 ```
 Detecting hardware...
@@ -205,7 +205,7 @@ Config written successfully.
 To overwrite an existing config:
 
 ```bash
-ultron init --force
+kim init --force
 ```
 
 See [Configuration](configuration.md) for the full config reference.
@@ -214,37 +214,37 @@ See [Configuration](configuration.md) for the full config reference.
 
 ### Via CLI
 
-The simplest way to interact with Ultron is the `ask` command:
+The simplest way to interact with KIM is the `ask` command:
 
 ```bash
-ultron ask "What is the capital of France?"
+kim ask "What is the capital of France?"
 ```
 
-Ultron will auto-detect a running engine, select a model using the configured router policy, and return the response.
+KIM will auto-detect a running engine, select a model using the configured router policy, and return the response.
 
 #### CLI Options
 
 | Option | Description | Example |
 |--------|-------------|---------|
-| `-m`, `--model` | Override model selection | `ultron ask -m qwen3:8b "Hello"` |
-| `-e`, `--engine` | Force a specific engine | `ultron ask -e ollama "Hello"` |
-| `-t`, `--temperature` | Sampling temperature (default: 0.7) | `ultron ask -t 0.2 "Hello"` |
-| `--max-tokens` | Max tokens to generate (default: 1024) | `ultron ask --max-tokens 2048 "Hello"` |
-| `--json` | Output raw JSON result | `ultron ask --json "Hello"` |
-| `--no-stream` | Disable streaming | `ultron ask --no-stream "Hello"` |
-| `--no-context` | Disable memory context injection | `ultron ask --no-context "Hello"` |
-| `-a`, `--agent` | Use an agent | `ultron ask -a orchestrator "Hello"` |
-| `--tools` | Comma-separated tools | `ultron ask --tools calculator,think "2+2"` |
-| `--router` | Router policy for model selection | `ultron ask --router heuristic "Hello"` |
+| `-m`, `--model` | Override model selection | `kim ask -m qwen3:8b "Hello"` |
+| `-e`, `--engine` | Force a specific engine | `kim ask -e ollama "Hello"` |
+| `-t`, `--temperature` | Sampling temperature (default: 0.7) | `kim ask -t 0.2 "Hello"` |
+| `--max-tokens` | Max tokens to generate (default: 1024) | `kim ask --max-tokens 2048 "Hello"` |
+| `--json` | Output raw JSON result | `kim ask --json "Hello"` |
+| `--no-stream` | Disable streaming | `kim ask --no-stream "Hello"` |
+| `--no-context` | Disable memory context injection | `kim ask --no-context "Hello"` |
+| `-a`, `--agent` | Use an agent | `kim ask -a orchestrator "Hello"` |
+| `--tools` | Comma-separated tools | `kim ask --tools calculator,think "2+2"` |
+| `--router` | Router policy for model selection | `kim ask --router heuristic "Hello"` |
 
 ### Via Python SDK
 
-The `Ultron` class provides a high-level Python interface:
+The `KIM` class provides a high-level Python interface:
 
 ```python
-from ultron import Ultron
+from kim import KIM
 
-j = Ultron()
+j = KIM()
 response = j.ask("What is the capital of France?")
 print(response)
 j.close()
@@ -263,21 +263,21 @@ print(result["usage"])    # Token usage statistics
 #### SDK Constructor Options
 
 ```python
-# Use default config (auto-detected hardware, ~/.openjarvis/config.toml)
-j = Ultron()
+# Use default config (auto-detected hardware, ~/.kim/config.toml)
+j = KIM()
 
 # Override the model
-j = Ultron(model="qwen3:8b")
+j = KIM(model="qwen3:8b")
 
 # Override the engine
-j = Ultron(engine_key="ollama")
+j = KIM(engine_key="ollama")
 
 # Use a custom config file
-j = Ultron(config_path="/path/to/config.toml")
+j = KIM(config_path="/path/to/config.toml")
 ```
 
 !!! warning "Always call `close()`"
-    The `Ultron` instance holds references to telemetry stores and memory backends. Call `j.close()` when you are done to release resources.
+    The `KIM` instance holds references to telemetry stores and memory backends. Call `j.close()` when you are done to release resources.
 
 ## Using Agents with Tools
 
@@ -306,15 +306,15 @@ Agents add multi-turn reasoning and tool-calling capabilities. The `orchestrator
 ### CLI Example
 
 ```bash
-ultron ask --agent orchestrator --tools calculator,think "What is 137 * 42?"
+kim ask --agent orchestrator --tools calculator,think "What is 137 * 42?"
 ```
 
 ### SDK Example
 
 ```python
-from ultron import Ultron
+from kim import KIM
 
-j = Ultron()
+j = KIM()
 result = j.ask_full(
     "What is the square root of 144?",
     agent="orchestrator",
@@ -332,24 +332,24 @@ The memory system lets you index documents and inject relevant context into quer
 
 ### Index Documents
 
-Index a file or directory. Ultron chunks the content and stores it in the configured memory backend (SQLite/FTS5 by default).
+Index a file or directory. KIM chunks the content and stores it in the configured memory backend (SQLite/FTS5 by default).
 
 === "CLI"
 
     ```bash
     # Index a directory
-    ultron memory index ./docs/
+    kim memory index ./docs/
 
     # Index a single file with custom chunk size
-    ultron memory index ./paper.txt --chunk-size 256 --chunk-overlap 32
+    kim memory index ./paper.txt --chunk-size 256 --chunk-overlap 32
     ```
 
 === "Python SDK"
 
     ```python
-    from ultron import Ultron
+    from kim import KIM
 
-    j = Ultron()
+    j = KIM()
     result = j.memory.index("./docs/", chunk_size=512, chunk_overlap=64)
     print(f"Indexed {result['chunks']} chunks")
     j.close()
@@ -362,8 +362,8 @@ Query the memory store to find relevant chunks:
 === "CLI"
 
     ```bash
-    ultron memory search "configuration options"
-    ultron memory search -k 10 "how to deploy"
+    kim memory search "configuration options"
+    kim memory search -k 10 "how to deploy"
     ```
 
 === "Python SDK"
@@ -379,7 +379,7 @@ Query the memory store to find relevant chunks:
 === "CLI"
 
     ```bash
-    ultron memory stats
+    kim memory stats
     ```
 
 === "Python SDK"
@@ -391,14 +391,14 @@ Query the memory store to find relevant chunks:
 
 ### Automatic Context Injection
 
-When you have indexed documents, Ultron automatically injects relevant context into your queries. The memory system searches for chunks matching your query and prepends them as system context before sending to the model.
+When you have indexed documents, KIM automatically injects relevant context into your queries. The memory system searches for chunks matching your query and prepends them as system context before sending to the model.
 
 To disable this behavior:
 
 === "CLI"
 
     ```bash
-    ultron ask --no-context "Hello"
+    kim ask --no-context "Hello"
     ```
 
 === "Python SDK"
@@ -416,7 +416,7 @@ Context injection is controlled by `agent.context_from_memory` in `config.toml`.
 See all models available on running engines:
 
 ```bash
-ultron model list
+kim model list
 ```
 
 This produces a table showing each model, its engine, parameter count, context length, and VRAM requirements.
@@ -424,21 +424,21 @@ This produces a table showing each model, its engine, parameter count, context l
 ### Get Model Details
 
 ```bash
-ultron model info qwen3:8b
+kim model info qwen3:8b
 ```
 
 ### Pull a Model (Ollama)
 
 ```bash
-ultron model pull qwen3:8b
+kim model pull qwen3:8b
 ```
 
 ### SDK Model Listing
 
 ```python
-from ultron import Ultron
+from kim import KIM
 
-j = Ultron()
+j = KIM()
 models = j.list_models()
 engines = j.list_engines()
 print(f"Models: {models}")
@@ -453,24 +453,24 @@ The benchmarking framework measures inference latency and throughput against you
 === "All benchmarks"
 
     ```bash
-    ultron bench run
+    kim bench run
     ```
 
 === "Specific benchmark"
 
     ```bash
-    ultron bench run -b latency
-    ultron bench run -b throughput
+    kim bench run -b latency
+    kim bench run -b throughput
     ```
 
 === "Custom options"
 
     ```bash
     # 20 samples, JSON output
-    ultron bench run -n 20 --json
+    kim bench run -n 20 --json
 
     # Specific model and engine, write to file
-    ultron bench run -m qwen3:8b -e ollama -o results.jsonl
+    kim bench run -m qwen3:8b -e ollama -o results.jsonl
     ```
 
 Example output:
@@ -493,7 +493,7 @@ throughput (10 samples, 0 errors)
 
 ## Starting the API Server
 
-Ultron provides an OpenAI-compatible API server for integration with existing tools and frontends.
+KIM provides an OpenAI-compatible API server for integration with existing tools and frontends.
 
 !!! note "Requires the `server` extra"
     ```bash
@@ -503,13 +503,13 @@ Ultron provides an OpenAI-compatible API server for integration with existing to
 ### Start the Server
 
 ```bash
-ultron serve --port 8000
+kim serve --port 8000
 ```
 
 With custom options:
 
 ```bash
-ultron serve --host 0.0.0.0 --port 8000 --engine ollama --model qwen3:8b --agent orchestrator
+kim serve --host 0.0.0.0 --port 8000 --engine ollama --model qwen3:8b --agent orchestrator
 ```
 
 ### API Endpoints
@@ -548,23 +548,23 @@ curl http://localhost:8000/v1/chat/completions \
 
 ## Telemetry
 
-Ultron records telemetry for every inference call (timing, tokens, cost). View aggregated statistics:
+KIM records telemetry for every inference call (timing, tokens, cost). View aggregated statistics:
 
 ```bash
-ultron telemetry stats
+kim telemetry stats
 ```
 
 Export telemetry data:
 
 ```bash
-ultron telemetry export --format json
-ultron telemetry export --format csv -o telemetry.csv
+kim telemetry export --format json
+kim telemetry export --format csv -o telemetry.csv
 ```
 
 Clear all telemetry records:
 
 ```bash
-ultron telemetry clear --yes
+kim telemetry clear --yes
 ```
 
 ## Complete Working Example
@@ -572,10 +572,10 @@ ultron telemetry clear --yes
 Here is a complete end-to-end session combining multiple features:
 
 ```python
-from ultron import Ultron
+from kim import KIM
 
 # Initialize with defaults (auto-detect hardware and engine)
-j = Ultron()
+j = KIM()
 
 # 1. Index some documentation
 index_result = j.memory.index("./docs/", chunk_size=512)

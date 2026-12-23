@@ -1,5 +1,6 @@
 name: Windows runtime verification
 on:
+  workflow_dispatch:
   push:
     branches: ['kim/desktop-local-policy']
   pull_request:
@@ -44,12 +45,12 @@ jobs:
           Rename-Item -LiteralPath .venv -NewName .build-environment
           Set-Location $env:RUNNER_TEMP
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
-          $env:OPENJARVIS_HOME = Join-Path $env:RUNNER_TEMP 'isolated config'
+          $env:KIM_HOME = Join-Path $env:RUNNER_TEMP 'isolated config'
           & "$dest\python.exe" -I -B check_runtime.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          & "$dest\python.exe" -I -B -m ultron.cli --version
+          & "$dest\python.exe" -I -B -m kim.cli --version
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          & "$dest\python.exe" -I -B -m ultron.cli --quiet serve --help
+          & "$dest\python.exe" -I -B -m kim.cli --quiet serve --help
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/setup-node@v7
         with:
@@ -67,8 +68,8 @@ jobs:
           Move-Item -LiteralPath "$env:RUNNER_TEMP\KIM runtime test" -Destination src-tauri/kim-runtime
           $referenceDir = Join-Path $env:RUNNER_TEMP 'NSIS reference'
           New-Item -ItemType Directory -Path $referenceDir -ErrorAction Stop | Out-Null
-          $env:KIM_LAUNCHER_INPUT = Join-Path $PWD 'src-tauri\target\release\openjarvis-desktop.exe'
-          $env:KIM_LAUNCHER_REFERENCE = Join-Path $referenceDir 'openjarvis-desktop.exe'
+          $env:KIM_LAUNCHER_INPUT = Join-Path $PWD 'src-tauri\target\release\kim-desktop.exe'
+          $env:KIM_LAUNCHER_REFERENCE = Join-Path $referenceDir 'kim-desktop.exe'
           npx --no-install tauri build --features kim-runtime --bundles nsis --config src-tauri/tauri.kim-runtime.conf.json
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $release = Resolve-Path src-tauri/target/release
@@ -78,7 +79,7 @@ jobs:
           Get-FileHash -LiteralPath $env:KIM_LAUNCHER_REFERENCE -Algorithm SHA256 -ErrorAction Stop
           Set-Location $env:RUNNER_TEMP
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
-          $env:OPENJARVIS_HOME = Join-Path $env:RUNNER_TEMP 'packaged config'
+          $env:KIM_HOME = Join-Path $env:RUNNER_TEMP 'packaged config'
           & "$release\kim-runtime\python.exe" -I -B check_runtime.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Verify files from the NSIS archive without installing it
@@ -91,22 +92,22 @@ jobs:
           & 7z x -tNsis -aou -bso0 "-o$payload" $installer.FullName
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $original = Resolve-Path frontend/src-tauri/kim-runtime
-          $launcher = Join-Path $env:RUNNER_TEMP 'NSIS reference\openjarvis-desktop.exe'
+          $launcher = Join-Path $env:RUNNER_TEMP 'NSIS reference\kim-desktop.exe'
           & "$original\python.exe" -I -B deploy/windows/check_payload.py $original $launcher $payload
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Set-Location $env:RUNNER_TEMP
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
-          $env:OPENJARVIS_HOME = Join-Path $env:RUNNER_TEMP 'unpacked config'
+          $env:KIM_HOME = Join-Path $env:RUNNER_TEMP 'unpacked config'
           & "$payload\kim-runtime\python.exe" -I -B check_runtime.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          & "$payload\kim-runtime\python.exe" -I -B -m ultron.cli --quiet serve --help
+          & "$payload\kim-runtime\python.exe" -I -B -m kim.cli --quiet serve --help
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Check x64 architecture and offline approval across a restart
         shell: pwsh
         run: |
           $payload = Join-Path $env:RUNNER_TEMP 'KIM unpacked'
           $python = Join-Path $payload 'kim-runtime\python.exe'
-          foreach ($file in @($python, (Join-Path $payload 'openjarvis-desktop.exe'))) {
+          foreach ($file in @($python, (Join-Path $payload 'kim-desktop.exe'))) {
             $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($file))
             try {
               if ($reader.ReadUInt16() -ne 0x5A4D) { throw 'Missing MZ signature' }
@@ -201,7 +202,7 @@ jobs:
           Set-Location $root
           $install = Join-Path $root 'KIM desktop'
           $profileDir = Join-Path $root 'test data'
-          $env:OPENJARVIS_HOME = Join-Path $root 'isolated config'
+          $env:KIM_HOME = Join-Path $root 'isolated config'
           & 7z x -tNsis -aou -bso0 '-oreference' $setup
           if ($LASTEXITCODE) { throw 'Cannot extract verified reference' }
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
@@ -211,7 +212,7 @@ jobs:
           $python = Join-Path $install 'kim-runtime\python.exe'
           $uninstall = Join-Path $install 'uninstall.exe'
           if (!(Test-Path -LiteralPath $uninstall -PathType Leaf)) { throw 'Missing uninstaller' }
-          & '.\reference\kim-runtime\python.exe' -I -B check_payload.py reference/kim-runtime reference/openjarvis-desktop.exe $install
+          & '.\reference\kim-runtime\python.exe' -I -B check_payload.py reference/kim-runtime reference/kim-desktop.exe $install
           if ($LASTEXITCODE) { throw 'Installed payload mismatch' }
           & $python -I -B check_runtime.py
           if ($LASTEXITCODE) { throw 'Installed runtime isolation check failed' }
@@ -219,11 +220,11 @@ jobs:
             & $python -I -B check_offline.py $phase $profileDir
             if ($LASTEXITCODE) { throw "Offline persistence failed at $phase" }
           }
-          $db = Join-Path $profileDir 'ultron.db'
+          $db = Join-Path $profileDir 'kim.db'
           $before = (Get-FileHash -LiteralPath $db).Hash
           $result = Start-Process -FilePath $uninstall -ArgumentList '/S' -Wait -PassThru
           if ($result.ExitCode -ne 0) { throw "Uninstaller exited $($result.ExitCode)" }
-          foreach ($name in 'openjarvis-desktop.exe','kim-runtime','uninstall.exe') {
+          foreach ($name in 'kim-desktop.exe','kim-runtime','uninstall.exe') {
             if (Test-Path -LiteralPath (Join-Path $install $name)) { throw "Uninstall left $name" }
           }
           if ((Get-FileHash -LiteralPath $db).Hash -ne $before) { throw 'Test profile changed on uninstall' }

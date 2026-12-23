@@ -17,7 +17,7 @@ expiring exceptions too; a new maintenance advisory is not automatically allowed
 
 Semgrep runs three independent checks on every CI run. The differential
 check uses the PR base or previous push commit, falling back to full coverage
-when there is no base. Both checks target `src/ultron`, `scripts/security`
+when there is no base. Both checks target `src/kim`, `scripts/security`
 and `frontend/src` with `p/python`, `p/security-audit` and the local frontend
 rule against direct `eval` calls. Both reject any reported finding. The full
 check always runs without a baseline and verifies that the JSON report lists
@@ -40,7 +40,7 @@ remaining risk.
 The runtime-related exceptions currently cover the Linux GTK3 GLib iterator
 issue, Setuptools build/legacy-installer paths constrained by upstream GPU
 packaging, DiskCache, and orjson, which has no fixed release and is locked
-only through the optional DSPy and OpenHands extras. The Ultron DSPy optimizer
+only through the optional DSPy and OpenHands extras. The KIM DSPy optimizer
 disables disk caching before use; its waiver is invalid if another package
 starts using DiskCache or the validated DSPy version changes. Four other entries are upstream
 maintenance-only notices. None is a blanket exception for future advisories.
@@ -54,7 +54,7 @@ review/linear-history rules. An account with repository Administration access
 can apply it once with:
 
 ```sh
-gh api --method POST repos/codeWithNitish01/OpenUltron/rulesets \
+gh api --method POST repos/kislay-prasad/kim/rulesets \
   --input .github/security/required-checks.json
 ```
 

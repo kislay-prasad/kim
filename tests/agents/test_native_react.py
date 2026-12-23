@@ -7,12 +7,12 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from ultron.agents._stubs import AgentContext
-from ultron.agents.native_react import NativeReActAgent
-from ultron.core.events import EventBus, EventType
-from ultron.core.registry import AgentRegistry
-from ultron.core.types import Conversation, Message, Role, ToolResult
-from ultron.tools._stubs import BaseTool, ToolSpec
+from kim.agents._stubs import AgentContext
+from kim.agents.native_react import NativeReActAgent
+from kim.core.events import EventBus, EventType
+from kim.core.registry import AgentRegistry
+from kim.core.types import Conversation, Message, Role, ToolResult
+from kim.tools._stubs import BaseTool, ToolSpec
 
 # ---------------------------------------------------------------------------
 # Helpers

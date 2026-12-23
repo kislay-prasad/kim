@@ -8,8 +8,8 @@ pytest.importorskip("fastapi")
 from fastapi import FastAPI  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from ultron.server import ultron_brain as brain  # noqa: E402
-from ultron.server import ultron_safety, voice_modes  # noqa: E402
+from kim.server import kim_brain as brain  # noqa: E402
+from kim.server import kim_safety, voice_modes  # noqa: E402
 
 
 @pytest.fixture
@@ -19,9 +19,9 @@ def client(monkeypatch, tmp_path):
     monkeypatch.setattr(brain, "_ACTIVE", {})
     monkeypatch.setattr(voice_modes, "_sessions", {})
     monkeypatch.setattr(brain, "_prefetch", lambda *args: None)
-    monkeypatch.setattr(ultron_safety, "DB_PATH", tmp_path / "voice.db")
+    monkeypatch.setattr(kim_safety, "DB_PATH", tmp_path / "voice.db")
     app = FastAPI()
-    app.include_router(brain.ultron_router)
+    app.include_router(brain.kim_router)
     with TestClient(app, base_url="http://127.0.0.1") as session:
         yield session
 
@@ -37,7 +37,7 @@ def test_stop_discards_pending_approval_and_profile(client):
     request = {"conversation_id": "a"}
     assert (
         client.post(
-            "/v1/ultron/stop",
+            "/v1/kim/stop",
             json=request,
             headers={"Origin": "https://example.invalid"},
         ).status_code
@@ -45,7 +45,7 @@ def test_stop_discards_pending_approval_and_profile(client):
     )
     assert "a" in brain._DRAFTS
     for _ in range(2):
-        assert client.post("/v1/ultron/stop", json=request).json() == {"stopped": True}
+        assert client.post("/v1/kim/stop", json=request).json() == {"stopped": True}
     assert voice_modes.current("a") is None
     assert "a" not in brain._DRAFTS
     assert "stopped" in ask("a", "yes")[0]
@@ -104,7 +104,7 @@ def test_interruption_during_permission_check_blocks_dispatch(
 ):
     from types import SimpleNamespace
 
-    from ultron.server import assistant_tools
+    from kim.server import assistant_tools
 
     monkeypatch.setenv("GMAIL_ADDRESS", "kimfixture@mock.local")
     send = Mock()
@@ -136,7 +136,7 @@ def test_interruption_during_permission_check_blocks_dispatch(
     send.assert_not_called()
     assert conv not in brain._ACTIVE and conv not in brain._DRAFTS
     assert not any(
-        row["tool"].startswith("approved:") for row in ultron_safety.recent_actions()
+        row["tool"].startswith("approved:") for row in kim_safety.recent_actions()
     )
     if interrupt == "stop":
         assert result == ""

@@ -1,12 +1,12 @@
 # Design Principles
 
-Ultron follows a set of design principles that guide every architectural decision. These principles ensure the framework remains extensible, portable, and easy to work with.
+KIM follows a set of design principles that guide every architectural decision. These principles ensure the framework remains extensible, portable, and easy to work with.
 
 ---
 
 ## 1. Pluggable Everything
 
-Every major component in Ultron is defined as an **abstract base class** (ABC) with concrete implementations registered at runtime. This means you can swap, extend, or replace any part of the system without modifying existing code.
+Every major component in KIM is defined as an **abstract base class** (ABC) with concrete implementations registered at runtime. This means you can swap, extend, or replace any part of the system without modifying existing code.
 
 ```mermaid
 graph LR
@@ -50,8 +50,8 @@ Adding a new implementation requires two things: implement the ABC and register 
 All extensible components use the **`@XRegistry.register("name")` decorator** pattern. Registration happens at import time, and no factory function or configuration file needs modification.
 
 ```python
-from ultron.core.registry import EngineRegistry
-from ultron.engine._stubs import InferenceEngine
+from kim.core.registry import EngineRegistry
+from kim.engine._stubs import InferenceEngine
 
 @EngineRegistry.register("my-engine")
 class MyEngine(InferenceEngine):
@@ -83,7 +83,7 @@ The `RegistryBase[T]` generic base class provides:
 
 ## 3. Offline-First
 
-Ultron is designed to work **entirely without network access**. All core functionality -- inference, memory, agents, tools, telemetry -- operates locally. Cloud APIs are optional extensions, never requirements.
+KIM is designed to work **entirely without network access**. All core functionality -- inference, memory, agents, tools, telemetry -- operates locally. Cloud APIs are optional extensions, never requirements.
 
 | Feature | Offline Behavior |
 |---------|-----------------|
@@ -103,9 +103,9 @@ Cloud engines (OpenAI, Anthropic, Google) are available through the optional `cl
 
 ```python
 # This works without any network connection
-from ultron import Ultron
+from kim import KIM
 
-j = Ultron(engine_key="ollama")  # Local Ollama server
+j = KIM(engine_key="ollama")  # Local Ollama server
 response = j.ask("Hello")
 ```
 
@@ -113,7 +113,7 @@ response = j.ask("Hello")
 
 ## 4. Hardware-Aware
 
-Ultron **auto-detects system hardware** at startup and recommends the optimal inference engine. The `detect_hardware()` function probes:
+KIM **auto-detects system hardware** at startup and recommends the optimal inference engine. The `detect_hardware()` function probes:
 
 | Hardware | Detection Method |
 |----------|-----------------|
@@ -134,11 +134,11 @@ The `recommend_engine()` function maps hardware to engines:
 | AMD datacenter (MI300, MI325, MI350, MI355) | `vllm` (high throughput) |
 | AMD consumer | `lemonade` (AMD GPU/NPU support) |
 
-This recommendation is written to `config.toml` during `ultron init` and used as the default engine:
+This recommendation is written to `config.toml` during `kim init` and used as the default engine:
 
 ```bash
-ultron init --force
-# Detects hardware, writes ~/.openjarvis/config.toml with:
+kim init --force
+# Detects hardware, writes ~/.kim/config.toml with:
 # [engine]
 # default = "vllm"  # (for A100)
 ```
@@ -177,8 +177,8 @@ The `instrumented_generate()` wrapper handles all telemetry transparently:
 The `TelemetryAggregator` provides read-only queries over stored records:
 
 ```bash
-ultron telemetry stats          # Aggregated statistics
-ultron telemetry export --json  # Export all records
+kim telemetry stats          # Aggregated statistics
+kim telemetry export --json  # Export all records
 ```
 
 !!! note "Telemetry is best-effort"
@@ -190,12 +190,12 @@ ultron telemetry export --json  # Export all records
 
 ## 6. Python-First
 
-Ultron provides a **clean Python API** through the `Ultron` class. There is no framework lock-in -- the SDK is a standard Python package with dataclass-based types and no required web framework.
+KIM provides a **clean Python API** through the `KIM` class. There is no framework lock-in -- the SDK is a standard Python package with dataclass-based types and no required web framework.
 
 ```python
-from ultron import Ultron
+from kim import KIM
 
-j = Ultron()
+j = KIM()
 response = j.ask("Hello")
 
 # Full control
@@ -221,14 +221,14 @@ Design choices that support this principle:
 - **Dataclasses** for all structured types (`Message`, `ModelSpec`, `Trace`, etc.)
 - **Type hints** throughout the codebase
 - **No magic** -- explicit initialization, clear method signatures
-- **Optional dependencies** via extras (`openjarvis[server]`, `openjarvis[memory-colbert]`, etc.)
+- **Optional dependencies** via extras (`kim[server]`, `kim[memory-colbert]`, etc.)
 - **Standard packaging** with `hatchling` build backend and `uv` package manager
 
 ---
 
 ## 7. OpenAI-Compatible
 
-The API server (`ultron serve`) implements the **OpenAI chat completions API format**, making Ultron a drop-in replacement for OpenAI in existing applications.
+The API server (`kim serve`) implements the **OpenAI chat completions API format**, making KIM a drop-in replacement for OpenAI in existing applications.
 
 Supported endpoints:
 
@@ -254,7 +254,7 @@ curl http://localhost:8000/v1/chat/completions \
 
 Streaming responses use Server-Sent Events (SSE) with `data: [DONE]` termination, matching the OpenAI streaming protocol.
 
-Any OpenAI client library can connect to Ultron:
+Any OpenAI client library can connect to KIM:
 
 ```python
 from openai import OpenAI
@@ -270,7 +270,7 @@ response = client.chat.completions.create(
 
 ## 8. Standalone
 
-Ultron requires **no external services** for core functionality. Everything needed to run the system is included or uses standard system libraries.
+KIM requires **no external services** for core functionality. Everything needed to run the system is included or uses standard system libraries.
 
 | Component | Dependency |
 |-----------|-----------|
@@ -282,19 +282,19 @@ Ultron requires **no external services** for core functionality. Everything need
 | CLI | `click` + `rich` |
 | Event bus | Built-in `threading` module |
 
-The only external requirement is a running inference engine (Ollama, vLLM, etc.), which is the model server itself -- not a dependency of Ultron.
+The only external requirement is a running inference engine (Ollama, vLLM, etc.), which is the model server itself -- not a dependency of KIM.
 
 Optional features that require additional packages:
 
 | Feature | Extra | Packages |
 |---------|-------|----------|
-| FAISS memory | `openjarvis[memory-faiss]` | `faiss-cpu`, `sentence-transformers` |
-| ColBERT memory | `openjarvis[memory-colbert]` | `colbert-ai`, `torch` |
-| BM25 memory | `openjarvis[memory-bm25]` | `rank-bm25` |
-| API server | `openjarvis[server]` | `fastapi`, `uvicorn` |
-| Cloud inference | `openjarvis[inference-cloud]` | `openai`, `anthropic`, `google-genai` |
-| vLLM engine | `openjarvis[inference-vllm]` | `vllm` |
-| PDF ingestion | `openjarvis[memory-pdf]` | `pdfplumber` |
-| WhatsApp Baileys | `openjarvis[channel-whatsapp-baileys]` | Node.js 22+ |
+| FAISS memory | `kim[memory-faiss]` | `faiss-cpu`, `sentence-transformers` |
+| ColBERT memory | `kim[memory-colbert]` | `colbert-ai`, `torch` |
+| BM25 memory | `kim[memory-bm25]` | `rank-bm25` |
+| API server | `kim[server]` | `fastapi`, `uvicorn` |
+| Cloud inference | `kim[inference-cloud]` | `openai`, `anthropic`, `google-genai` |
+| vLLM engine | `kim[inference-vllm]` | `vllm` |
+| PDF ingestion | `kim[memory-pdf]` | `pdfplumber` |
+| WhatsApp Baileys | `kim[channel-whatsapp-baileys]` | Node.js 22+ |
 
 This design ensures that a minimal installation (`uv sync`) gives you a fully functional system with SQLite memory, local inference, and the complete CLI -- no Docker, no external databases, no cloud accounts required.

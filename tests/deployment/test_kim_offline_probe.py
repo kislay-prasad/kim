@@ -17,7 +17,7 @@ def probe(profile, phase):
         capture_output=True,
         text=True,
         timeout=60,
-        env={**os.environ, "OPENJARVIS_HOME": str(profile.parent / "real")},
+        env={**os.environ, "KIM_HOME": str(profile.parent / "real")},
     )
 
 

@@ -7,13 +7,13 @@ from unittest.mock import Mock
 import pytest
 
 pytest.importorskip("fastapi")
-from ultron.server import (  # noqa: E402
+from kim.server import (  # noqa: E402
     app_tracker,
     assistant_tools,
     clipboard_history,
     clipboard_paste,
-    ultron_brain,
-    ultron_safety,
+    kim_brain,
+    kim_safety,
     voice_clipboard,
     voice_highlight,
     voice_modes,
@@ -22,14 +22,14 @@ from ultron.server import (  # noqa: E402
 
 @pytest.fixture
 def editor(monkeypatch, tmp_path):
-    monkeypatch.setattr(ultron_safety, "DB_PATH", tmp_path / "voice.db")
-    monkeypatch.setattr(ultron_brain, "_DRAFTS", {})
-    monkeypatch.setattr(ultron_brain, "_STOPPED", {})
+    monkeypatch.setattr(kim_safety, "DB_PATH", tmp_path / "voice.db")
+    monkeypatch.setattr(kim_brain, "_DRAFTS", {})
+    monkeypatch.setattr(kim_brain, "_STOPPED", {})
     monkeypatch.setattr(voice_modes, "_sessions", {})
-    monkeypatch.setattr(ultron_brain, "_modules", lambda: (assistant_tools,))
-    monkeypatch.setattr(ultron_brain, "_WINDOWS", True)
+    monkeypatch.setattr(kim_brain, "_modules", lambda: (assistant_tools,))
+    monkeypatch.setattr(kim_brain, "_WINDOWS", True)
     monkeypatch.setattr(
-        ultron_brain, "_local", lambda *_: pytest.fail("Unexpected inference")
+        kim_brain, "_local", lambda *_: pytest.fail("Unexpected inference")
     )
     monkeypatch.setattr(app_tracker, "desktop_active", lambda: True)
     monkeypatch.setattr(voice_highlight, "_active", lambda: (1, 2))
@@ -43,7 +43,7 @@ def editor(monkeypatch, tmp_path):
     monkeypatch.setattr(clipboard_paste, "_insert", insert)
 
     def say(text):
-        return ultron_brain.reply("paste-test", [{"role": "user", "content": text}])
+        return kim_brain.reply("paste-test", [{"role": "user", "content": text}])
 
     for text in ["Blue bicycle", "fixture@example.org"]:
         read.return_value = text
@@ -58,7 +58,7 @@ def review(say):
     assert say("Paste what I copied before the address")[1]
     prompt, pending = say("yes")
     assert pending and "Blue bicycle" in prompt and "Notepad" in prompt
-    assert "Blue bicycle" not in str(ultron_brain._DRAFTS)
+    assert "Blue bicycle" not in str(kim_brain._DRAFTS)
 
 
 def test_paste_requires_both_reviews_and_keeps_audit_private(editor):
@@ -70,8 +70,8 @@ def test_paste_requires_both_reviews_and_keeps_audit_private(editor):
     insert.assert_not_called()
     assert say("confirm") == ("Verified the pasted text in Notepad.", False)
     insert.assert_called_once_with(focus.return_value, "Blue bicycle")
-    assert not ultron_brain._DRAFTS
-    log = str(ultron_safety.recent_actions())
+    assert not kim_brain._DRAFTS
+    log = str(kim_safety.recent_actions())
     assert "approved:paste_clipboard" in log and "Blue bicycle" not in log
 
 
@@ -102,13 +102,13 @@ def test_paste_denial(editor, monkeypatch, reason):
     elif reason == "lock":
         monkeypatch.setattr(app_tracker, "desktop_active", lambda: False)
     elif reason == "disabled":
-        monkeypatch.setenv("ULTRON_DISABLE_DESKTOP_CONTROL", "yes")
+        monkeypatch.setenv("KIM_DISABLE_DESKTOP_CONTROL", "yes")
     elif reason == "mode":
         voice_modes.command("paste-test", "companion mode")
     elif reason == "expired":
-        ultron_brain._DRAFTS["paste-test"]["expires"] = 0
+        kim_brain._DRAFTS["paste-test"]["expires"] = 0
     elif reason == "stop":
-        ultron_brain.stop_session("paste-test")
+        kim_brain.stop_session("paste-test")
     elif reason == "cleared":
         clipboard_history.clear("paste-test")
     elif reason == "sleep":
@@ -122,11 +122,11 @@ def test_paste_denial(editor, monkeypatch, reason):
         )
     elif reason == "late_stop":
         focus.side_effect = lambda: (
-            ultron_brain.stop_session("paste-test") or focus.return_value
+            kim_brain.stop_session("paste-test") or focus.return_value
         )
     say(reason if reason in {"cancel", "yes"} else "confirm")
     insert.assert_not_called()
-    assert "paste-test" not in ultron_brain._DRAFTS
+    assert "paste-test" not in kim_brain._DRAFTS
 
 
 @pytest.mark.parametrize("error", [True, False])
@@ -139,7 +139,7 @@ def test_unknown_paste_outcome_never_retries(editor, error):
         insert.return_value = False
     assert "Could not verify" in say("confirm")[0]
     insert.assert_called_once()
-    assert not ultron_brain._DRAFTS
+    assert not kim_brain._DRAFTS
 
 
 @pytest.mark.skipif(

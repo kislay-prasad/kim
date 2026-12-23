@@ -4,28 +4,28 @@
 class TestSystemLearningIntegration:
     def test_learning_orchestrator_not_created_when_disabled(self):
         """Default config has training_enabled=False, so no orchestrator."""
-        from ultron.core.config import UltronConfig
-        from ultron.system import SystemBuilder
+        from kim.core.config import KimConfig
+        from kim.system import SystemBuilder
 
-        config = UltronConfig()
+        config = KimConfig()
         assert config.learning.training_enabled is False
         result = SystemBuilder._setup_learning_orchestrator(config)
         assert result is None
 
     def test_learning_orchestrator_created_when_enabled(self):
         """When training_enabled=True, orchestrator is created."""
-        from ultron.core.config import UltronConfig
-        from ultron.learning.learning_orchestrator import LearningOrchestrator
-        from ultron.system import SystemBuilder
+        from kim.core.config import KimConfig
+        from kim.learning.learning_orchestrator import LearningOrchestrator
+        from kim.system import SystemBuilder
 
-        config = UltronConfig()
+        config = KimConfig()
         config.learning.training_enabled = True
         result = SystemBuilder._setup_learning_orchestrator(config)
         assert isinstance(result, LearningOrchestrator)
 
     def test_config_has_training_fields(self):
         """LearningConfig has the training pipeline fields."""
-        from ultron.core.config import LearningConfig
+        from kim.core.config import LearningConfig
 
         config = LearningConfig()
         assert config.training_enabled is False
@@ -37,7 +37,7 @@ class TestSystemLearningIntegration:
 
     def test_training_components_exported(self):
         """Learning package exports all training components."""
-        from ultron.learning import (
+        from kim.learning import (
             AgentConfigEvolver,
             LearningOrchestrator,
             LoRATrainer,

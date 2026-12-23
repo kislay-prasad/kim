@@ -8,13 +8,13 @@ from unittest.mock import MagicMock
 import numpy as np
 import pytest
 
-from ultron import ultron_desktop as desktop
+from kim import kim_desktop as desktop
 
 
 @pytest.fixture
 def tray(monkeypatch, tmp_path):
     monkeypatch.setattr(desktop, "SETTINGS", tmp_path / "settings.json")
-    app = desktop.UltronApp.__new__(desktop.UltronApp)
+    app = desktop.KimApp.__new__(desktop.KimApp)
     app.s = desktop.load_settings()
     app.hud_listening = app.conversing = app.done = False
     app.mouth = MagicMock()
@@ -119,7 +119,7 @@ def test_capture_context_exits_after_interruption(tray, monkeypatch, reason):
 
 @pytest.fixture
 def snapshots(monkeypatch, tmp_path):
-    monkeypatch.delenv("ULTRON_DESKTOP_STT", raising=False)
+    monkeypatch.delenv("KIM_DESKTOP_STT", raising=False)
     for name in ("tiny.en", "base.en"):
         folder = tmp_path / name
         folder.mkdir()
@@ -160,7 +160,7 @@ def test_configured_local_directory_skips_speech_lookup(
     tray, snapshots, tmp_path, monkeypatch
 ):
     model, lookup, _ = snapshots
-    monkeypatch.setenv("ULTRON_DESKTOP_STT", str(tmp_path / "base.en"))
+    monkeypatch.setenv("KIM_DESKTOP_STT", str(tmp_path / "base.en"))
     tray.ears._models()
     lookup.assert_called_once_with("tiny.en", local_files_only=True)
     assert model.call_args.args == (str(tmp_path / "base.en"),)
@@ -168,7 +168,7 @@ def test_configured_local_directory_skips_speech_lookup(
 
 def test_remote_speech_path_is_rejected(tray, snapshots, monkeypatch):
     model, lookup, _ = snapshots
-    monkeypatch.setenv("ULTRON_DESKTOP_STT", "//host/share")
+    monkeypatch.setenv("KIM_DESKTOP_STT", "//host/share")
     with pytest.raises(ValueError):
         tray.ears._models()
     lookup.assert_called_once_with("tiny.en", local_files_only=True)

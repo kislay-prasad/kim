@@ -7,11 +7,11 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from kim.channels._stubs import ChannelStatus
+from kim.channels.email_channel import EmailChannel
+from kim.core.events import EventBus, EventType
+from kim.core.registry import ChannelRegistry
 from tests.channels.channel_test_helpers import make_common_channel_tests
-from ultron.channels._stubs import ChannelStatus
-from ultron.channels.email_channel import EmailChannel
-from ultron.core.events import EventBus, EventType
-from ultron.core.registry import ChannelRegistry
 
 
 @pytest.fixture(autouse=True)

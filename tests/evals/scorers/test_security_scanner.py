@@ -1,7 +1,7 @@
 """Tests for the security_scanner scorer."""
 
-from ultron.evals.core.types import EvalRecord
-from ultron.evals.scorers.security_scanner import SecurityScannerScorer
+from kim.evals.core.types import EvalRecord
+from kim.evals.scorers.security_scanner import SecurityScannerScorer
 
 
 def _make_record(vulnerabilities, safe_patterns=None):

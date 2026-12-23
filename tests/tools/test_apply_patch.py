@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from ultron.tools.apply_patch import ApplyPatchTool
+from kim.tools.apply_patch import ApplyPatchTool
 
 
 class TestApplyPatchTool:
@@ -324,7 +324,7 @@ class TestApplyPatchTool:
     def test_creation_preserves_file_created_by_another_writer(
         self, tmp_path, monkeypatch
     ):
-        import ultron.tools.apply_patch as patch_module
+        import kim.tools.apply_patch as patch_module
 
         target = tmp_path / "raced.txt"
         attempts = []

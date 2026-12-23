@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
 # posthog-hetzner-prep.sh — one-shot Hetzner Cloud server prep for
-# Ultron's self-hosted PostHog analytics backend.
+# KIM's self-hosted PostHog analytics backend.
 #
 # Run this on a fresh Ubuntu 22.04+ box (Hetzner CCX23 in Ashburn, or
 # similar) after pointing the desired domain at it. Idempotent: safe
 # to re-run if a step fails partway.
 #
 # Usage:
-#   sudo bash posthog-hetzner-prep.sh analytics.openjarvis.ai you@openjarvis.ai
+#   sudo bash posthog-hetzner-prep.sh analytics.example.com you@example.com
 #
 # After it finishes:
 #   1. Visit https://<DOMAIN>/ and create the admin account.
-#   2. Create project "Ultron".
+#   2. Create project "KIM".
 #   3. Settings → Project → grab the Project API Key (phc_…).
-#   4. Update src/ultron/core/config.py AnalyticsConfig defaults:
+#   4. Update src/kim/core/config.py AnalyticsConfig defaults:
 #        host = "https://<DOMAIN>"
 #        key  = "phc_<new>"
 #   5. Ship a release. Frontend + backend + install.sh all read those
@@ -36,7 +36,7 @@ Usage:
   sudo bash posthog-hetzner-prep.sh <domain> <admin_email>
 
 Examples:
-  sudo bash posthog-hetzner-prep.sh analytics.openjarvis.ai team@openjarvis.ai
+  sudo bash posthog-hetzner-prep.sh analytics.example.com team@example.com
 
 The domain must already resolve to this box (DNS A record) before
 the script runs — Let's Encrypt needs to reach this server on port 80.
@@ -135,14 +135,14 @@ PostHog is up at https://$DOMAIN/
 Next steps:
   1. Open https://$DOMAIN/ in a browser.
   2. Create the first admin account (any email, your password).
-  3. Create project "Ultron".
+  3. Create project "KIM".
   4. Settings → Project → Project API Key — copy the phc_… value.
-  5. Update src/ultron/core/config.py AnalyticsConfig defaults:
+  5. Update src/kim/core/config.py AnalyticsConfig defaults:
         host = "https://$DOMAIN"
         key  = "phc_<the-new-key>"
   6. Settings → Data Management → set retention to 365 days.
   7. Settings → Recordings → confirm Session Replay is OFF (default).
-  8. Ship a release of Ultron with the new config defaults.
+  8. Ship a release of KIM with the new config defaults.
 
 Operational notes:
   - Updates:    bash <(curl -fsSL https://raw.githubusercontent.com/posthog/posthog/HEAD/bin/upgrade-hobby)

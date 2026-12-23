@@ -6,7 +6,9 @@ import builtins
 import sys
 from unittest.mock import MagicMock
 
-from ultron.tools.image_tool import ImageGenerateTool
+import pytest
+
+from kim.tools.image_tool import ImageGenerateTool
 
 
 class TestImageGenerateTool:
@@ -148,3 +150,9 @@ class TestImageGenerateTool:
         fn = tool.to_openai_function()
         assert fn["type"] == "function"
         assert fn["function"]["name"] == "image_generate"
+
+
+@pytest.fixture(autouse=True)
+def _online_services_switched_on(monkeypatch):
+    """These tests exercise the provider adapters, so the owner switch is on."""
+    monkeypatch.setattr("kim.core.online_services.is_enabled", lambda _: True)

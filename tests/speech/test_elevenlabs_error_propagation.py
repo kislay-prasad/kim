@@ -11,8 +11,8 @@ from unittest.mock import Mock
 import httpx
 import pytest
 
-from ultron.speech import elevenlabs_tts
-from ultron.speech.elevenlabs_tts import ElevenLabsTTSBackend
+from kim.speech import elevenlabs_tts
+from kim.speech.elevenlabs_tts import ElevenLabsTTSBackend
 
 _KEY = "sk_review_" + "credential_sentinel_" * 3
 
@@ -22,14 +22,14 @@ _KEY = "sk_review_" + "credential_sentinel_" * 3
 def test_tool_events_and_persisted_trace_keep_credentials_private(
     monkeypatch, tmp_path, caplog, error_type, production_policy
 ):
-    from ultron.agents._stubs import AgentResult
-    from ultron.core.events import EventBus, EventType
-    from ultron.core.registry import RegistryBase, TTSRegistry
-    from ultron.core.types import StepType, ToolCall
-    from ultron.tools._stubs import ToolExecutor
-    from ultron.tools.text_to_speech import TextToSpeechTool
-    from ultron.traces.collector import TraceCollector
-    from ultron.traces.store import TraceStore
+    from kim.agents._stubs import AgentResult
+    from kim.core.events import EventBus, EventType
+    from kim.core.registry import RegistryBase, TTSRegistry
+    from kim.core.types import StepType, ToolCall
+    from kim.tools._stubs import ToolExecutor
+    from kim.tools.text_to_speech import TextToSpeechTool
+    from kim.traces.collector import TraceCollector
+    from kim.traces.store import TraceStore
 
     monkeypatch.setenv("ELEVENLABS_API_KEY", _KEY)
     TTSRegistry.register_value("elevenlabs", ElevenLabsTTSBackend)
@@ -42,7 +42,7 @@ def test_tool_events_and_persisted_trace_keep_credentials_private(
             pass
 
         AdapterFixture.register_value("elevenlabs", ElevenLabsTTSBackend)
-        monkeypatch.setattr("ultron.tools.text_to_speech.TTSRegistry", AdapterFixture)
+        monkeypatch.setattr("kim.tools.text_to_speech.TTSRegistry", AdapterFixture)
 
     bus = EventBus(record_history=True)
     executor = ToolExecutor([TextToSpeechTool()], bus=bus)

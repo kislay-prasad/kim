@@ -1,17 +1,17 @@
 # Pearl CLI Integration
 
-Ultron includes a thin `ultron pearl` wrapper for Pearl's native command
+KIM includes a thin `kim pearl` wrapper for Pearl's native command
 line tools. It does not replace Pearl's node or wallet; it makes the common
 commands discoverable from the same CLI users use for mining.
 
 ## Binary Discovery
 
-`ultron pearl` looks for `pearld`, `oyster`, and `prlctl` on `PATH`, then under
+`kim pearl` looks for `pearld`, `oyster`, and `prlctl` on `PATH`, then under
 `$PEARL_HOME/bin`.
 
 ```bash
 export PEARL_HOME=/path/to/pearl
-ultron pearl doctor
+kim pearl doctor
 ```
 
 ## Native Pass-Through
@@ -19,20 +19,20 @@ ultron pearl doctor
 Use pass-through commands when you need the full Pearl surface:
 
 ```bash
-ultron pearl node -- --help
-ultron pearl wallet -- --help
-ultron pearl ctl -- --help
+kim pearl node -- --help
+kim pearl wallet -- --help
+kim pearl ctl -- --help
 ```
 
 These map directly to:
 
-| Ultron command | Pearl binary |
+| KIM command | Pearl binary |
 |---|---|
-| `ultron pearl node` | `pearld` |
-| `ultron pearl wallet` | `oyster` |
-| `ultron pearl ctl` | `prlctl` |
+| `kim pearl node` | `pearld` |
+| `kim pearl wallet` | `oyster` |
+| `kim pearl ctl` | `prlctl` |
 
-The command format is always `ultron pearl <command>`. Pearl-native arguments
+The command format is always `kim pearl <command>`. Pearl-native arguments
 go after that command. Use `--` before Pearl arguments when the arguments begin
 with dashes and you want to make the pass-through boundary explicit.
 
@@ -41,7 +41,7 @@ with dashes and you want to make the pass-through boundary explicit.
 If Oyster is already running, generate a mining address through wallet RPC:
 
 ```bash
-ultron pearl address \
+kim pearl address \
   -u rpcuser \
   -P rpcpass \
   -s localhost:44207
@@ -53,6 +53,6 @@ serving TLS with a local certificate.
 
 ## Boundary
 
-`ultron mine` is the Ultron mining lifecycle. `ultron pearl` is an escape
+`kim mine` is the KIM mining lifecycle. `kim pearl` is an escape
 hatch to Pearl's native node, wallet, and RPC tools. For advanced node or
 wallet administration, Pearl's own help output is the source of truth.

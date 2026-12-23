@@ -30,8 +30,8 @@ def layout(tmp_path):
         path = base / name
         path.parent.mkdir(exist_ok=True, parents=True)
         path.write_bytes(b"fixture")
-    (packages / "ultron/server").mkdir(parents=True)
-    (packages / "ultron/server/ultron_brain.py").write_text("fixture")
+    (packages / "kim/server").mkdir(parents=True)
+    (packages / "kim/server/kim_brain.py").write_text("fixture")
     marker.write_text("kim-desktop-v1")
     return base, packages, out, marker
 
@@ -45,7 +45,7 @@ def test_runtime_only_uses_locked_site_packages(layout):
         "python3.dll",
         "DLLs/demo.pyd",
         "Lib/os.py",
-        "Lib/site-packages/ultron/server/ultron_brain.py",
+        "Lib/site-packages/kim/server/kim_brain.py",
         "KIM_BACKEND",
         "LICENSE.txt",
         "vcruntime140.dll",

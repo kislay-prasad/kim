@@ -8,20 +8,20 @@ from unittest.mock import Mock
 import pytest
 from click.testing import CliRunner
 
-from ultron.core.config import UltronConfig
-from ultron.engine.ollama import OllamaEngine
+from kim.core.config import KimConfig
+from kim.engine.ollama import OllamaEngine
 
 pytest.importorskip("fastapi")
 pytest.importorskip("uvicorn")
-serve = importlib.import_module("ultron.cli.serve")
+serve = importlib.import_module("kim.cli.serve")
 
 
 @pytest.fixture
 def startup(tmp_path, monkeypatch):
-    monkeypatch.setenv("OPENJARVIS_HOME", str(tmp_path))
+    monkeypatch.setenv("KIM_HOME", str(tmp_path))
     monkeypatch.setenv("OLLAMA_HOST", "http://127.0.0.1:11434")
     monkeypatch.setenv("GEMINI_API_KEY", "private-fixture")
-    cfg = UltronConfig()
+    cfg = KimConfig()
     cfg.security.audit_log_path = str(tmp_path / "audit.db")
     cfg.telemetry.enabled = False
     monkeypatch.setattr(serve, "load_config", lambda: cfg)
@@ -34,7 +34,7 @@ def startup(tmp_path, monkeypatch):
         serve, "discover_engines", lambda *_: pytest.fail("unrelated discovery")
     )
     monkeypatch.setattr(
-        "ultron.engine.cloud.CloudEngine", lambda: pytest.fail("cloud initialization")
+        "kim.engine.cloud.CloudEngine", lambda: pytest.fail("cloud initialization")
     )
     seen = []
 
@@ -148,8 +148,8 @@ def test_configured_ollama_unavailable_does_not_discover_other_engines(startup):
 
 
 def test_real_loopback_catalog_with_ambient_proxy(startup, monkeypatch):
-    from ultron.core.registry import EngineRegistry
-    from ultron.engine import get_engine
+    from kim.core.registry import EngineRegistry
+    from kim.engine import get_engine
 
     _, _, seen, run = startup
     requests = []

@@ -7,10 +7,10 @@ from pathlib import Path
 
 import pytest
 
-from ultron.connectors._stubs import Attachment, Document
-from ultron.connectors.attachment_store import AttachmentStore
-from ultron.connectors.pipeline import IngestionPipeline
-from ultron.connectors.store import KnowledgeStore
+from kim.connectors._stubs import Attachment, Document
+from kim.connectors.attachment_store import AttachmentStore
+from kim.connectors.pipeline import IngestionPipeline
+from kim.connectors.store import KnowledgeStore
 
 # ---------------------------------------------------------------------------
 # Helpers

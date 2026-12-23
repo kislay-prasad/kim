@@ -8,12 +8,10 @@ function tone(hz: number, amp: number, rate = 48000) {
 }
 
 describe('offline face', () => {
-  it('uses local shapes without a scan, scripts or network assets', () => {
-    const svg = renderToStaticMarkup(<KimFace />);
-    expect(svg).not.toMatch(/<image|<script|<iframe|href=|https:|url\([^#]/i);
-    for (const pose of ['rest', 'narrow', 'open', 'round']) {
-      expect(svg).toContain('lip ' + pose);
-    }
+  it('is drawn on a local canvas, with no scan, scripts or network assets', () => {
+    const markup = renderToStaticMarkup(<KimFace />);
+    expect(markup).toContain('<canvas');
+    expect(markup).not.toMatch(/<image|<img|<script|<iframe|href=|https:/i);
   });
 
   it('resets on silence, interrupted speech, or unavailable playback', () => {
@@ -31,5 +29,13 @@ describe('offline face', () => {
     const seq = [[220, 0], [220, 0.06], [220, 0.3], [5000, 0.15], [220, 0]];
     expect(seq.map(([hz, amp]) => avatarPose('speaking', 'idle', tone(hz, amp, rate)).mouth))
       .toEqual(['rest', 'round', 'open', 'narrow', 'rest']);
+  });
+
+  it('moves the mouth for the Windows voice, which gives no sound to measure', () => {
+    const seen = new Set(Array.from({ length: 40 }, (_, i) => avatarPose('speaking', 'idle', null, i * 90).mouth));
+    expect(seen.size).toBeGreaterThan(2);
+    expect(seen.has('rest')).toBe(true);
+    expect(avatarPose('listening', 'idle', null, 500).mouth).toBe('rest');
+    expect(avatarPose('speaking', 'idle', null, null).mouth).toBe('rest');
   });
 });

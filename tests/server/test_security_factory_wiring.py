@@ -9,24 +9,24 @@ import pytest
 
 pytest.importorskip("fastapi")
 
-from ultron.core.config import UltronConfig
-from ultron.core.events import EventBus, EventType
-from ultron.security import SecurityContext
-from ultron.security.capabilities import CapabilityPolicy
-from ultron.server.app import create_app
+from kim.core.config import KimConfig
+from kim.core.events import EventBus, EventType
+from kim.security import SecurityContext
+from kim.security.capabilities import CapabilityPolicy
+from kim.server.app import create_app
 
 
-def _config() -> UltronConfig:
-    config = UltronConfig()
+def _config() -> KimConfig:
+    config = KimConfig()
     config.analytics.enabled = False
     config.traces.enabled = False
     config.security.enabled = True
     return config
 
 
-def _runtime_config() -> UltronConfig:
+def _runtime_config() -> KimConfig:
     """Factory config without external analytics or derived security."""
-    config = UltronConfig()
+    config = KimConfig()
     config.analytics.enabled = False
     config.traces.enabled = False
     config.security.enabled = False
@@ -49,7 +49,7 @@ def test_factory_derives_missing_security_and_secures_prebuilt_agent(
             audit_logger=audit,
         )
     )
-    monkeypatch.setattr("ultron.security.setup_security", setup)
+    monkeypatch.setattr("kim.security.setup_security", setup)
     agent = SimpleNamespace(
         agent_id="tool-agent",
         _engine=engine,
@@ -90,7 +90,7 @@ def test_factory_preserves_explicit_security_primitives(monkeypatch) -> None:
             audit_logger=derived_audit,
         )
     )
-    monkeypatch.setattr("ultron.security.setup_security", setup)
+    monkeypatch.setattr("kim.security.setup_security", setup)
 
     app = create_app(
         "raw",
@@ -108,7 +108,7 @@ def test_factory_preserves_explicit_security_primitives(monkeypatch) -> None:
 
 def test_factory_propagates_strict_security_setup_failure(monkeypatch) -> None:
     monkeypatch.setattr(
-        "ultron.security.setup_security",
+        "kim.security.setup_security",
         MagicMock(side_effect=RuntimeError("policy failed")),
     )
 
@@ -117,8 +117,8 @@ def test_factory_propagates_strict_security_setup_failure(monkeypatch) -> None:
 
 
 def test_factory_synchronizes_prebuilt_rlm_lazy_executor_runtime(monkeypatch) -> None:
-    from ultron.agents.rlm import RLMAgent
-    from ultron.agents.rlm_repl import RLMRepl
+    from kim.agents.rlm import RLMAgent
+    from kim.agents.rlm_repl import RLMRepl
 
     engine = MagicMock()
     engine.generate.side_effect = [
@@ -180,7 +180,7 @@ def test_factory_synchronizes_prebuilt_rlm_lazy_executor_runtime(monkeypatch) ->
 def test_factory_preserves_prebuilt_rlm_policy_and_limiter_while_reidentifying() -> (
     None
 ):
-    from ultron.agents.rlm import RLMAgent
+    from kim.agents.rlm import RLMAgent
 
     engine = MagicMock()
     agent_policy = CapabilityPolicy(default_deny=True)
@@ -213,9 +213,9 @@ def test_factory_preserves_prebuilt_rlm_policy_and_limiter_while_reidentifying()
 
 
 def test_factory_overrides_prebuilt_executor_identity_at_server_boundary() -> None:
-    from ultron.agents.orchestrator import OrchestratorAgent
-    from ultron.core.types import ToolCall, ToolResult
-    from ultron.tools._stubs import BaseTool, ToolSpec
+    from kim.agents.orchestrator import OrchestratorAgent
+    from kim.core.types import ToolCall, ToolResult
+    from kim.tools._stubs import BaseTool, ToolSpec
 
     class _AdminTool(BaseTool):
         @property

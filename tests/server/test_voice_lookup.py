@@ -5,13 +5,13 @@ from unittest.mock import MagicMock, Mock
 
 import pytest
 
-from ultron.server import ultron_brain as brain
-from ultron.server import ultron_safety, voice_lookup, voice_modes
+from kim.server import kim_brain as brain
+from kim.server import kim_safety, voice_lookup, voice_modes
 
 
 @pytest.fixture
 def online(tmp_path, monkeypatch):
-    monkeypatch.setattr(ultron_safety, "DB_PATH", tmp_path / "actions.db")
+    monkeypatch.setattr(kim_safety, "DB_PATH", tmp_path / "actions.db")
     monkeypatch.setattr(brain, "_DRAFTS", {})
     monkeypatch.setattr(brain, "_STOPPED", {})
     monkeypatch.setattr(voice_modes, "_sessions", {})
@@ -57,8 +57,8 @@ def test_live_search_only_sends_reviewed_query_once(online):
     assert request.extensions["timeout"]["read"] == 8
     network.return_value.close.assert_called_once()
     assert "online" not in brain._DRAFTS
-    assert "cricket" not in str(ultron_safety.recent_actions())
-    assert "headline" not in str(ultron_safety.recent_actions())
+    assert "cricket" not in str(kim_safety.recent_actions())
+    assert "headline" not in str(kim_safety.recent_actions())
 
 
 @pytest.mark.parametrize(
@@ -159,7 +159,7 @@ def test_weather_rechecks_between_geocoding_and_forecast(online, revoke):
     reply = say("confirm")[0]
     assert network.call_count == (1 if revoke else 2)
     assert ("24 Celsius" in reply) is not revoke
-    assert "Delhi" not in str(ultron_safety.recent_actions())
+    assert "Delhi" not in str(kim_safety.recent_actions())
 
 
 def test_changed_query_needs_new_review(online):
