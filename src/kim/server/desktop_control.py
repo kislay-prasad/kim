@@ -127,7 +127,11 @@ _VK = {
     "end": 0x23,
     "insert": 0x2D,
     "printscreen": 0x2C,
+    "plus": 0xBB,
+    "minus": 0xBD,
 }
+# Not key presses: the window is asked to change size.
+_SHOW = {"minimize": 6, "maximize": 3}
 _VK.update({f"f{i}": 0x6F + i for i in range(1, 13)})
 
 _user32 = ctypes.windll.user32
@@ -490,6 +494,11 @@ def execute(action: str, args: dict[str, Any]) -> str:
 
     with auto.UIAutomationInitializerInThread():
         win = _window(args.get("app", ""))
+        if action == "keys" and args["keys"] in _SHOW:
+            if win is None:
+                return "That window is gone."
+            _user32.ShowWindow(win.NativeWindowHandle, _SHOW[args["keys"]])
+            return f"Asked Windows to {args['keys']} {win.Name}."
         if action == "keys":
             if win is not None and not focus(win.NativeWindowHandle):
                 return f"Windows wouldn't let me focus {win.Name}."

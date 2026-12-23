@@ -62,10 +62,54 @@ def _combo(spoken: str) -> str | None:
     return "+".join(keys)
 
 
+_THIS = r"(?: (?:this|that|it|the page|this page|this file|the file))?"
+_SHORTCUTS = tuple(
+    (re.compile(pattern, re.I), keys)
+    for pattern, keys in (
+        (r"(?:open )?(?:a )?new tab", "ctrl+t"),
+        (r"close (?:the |this )?tab", "ctrl+w"),
+        (r"(?:re-?open|restore) (?:the )?(?:last )?closed tab", "ctrl+shift+t"),
+        (r"(?:(?:go|switch) to (?:the )?)?next tab", "ctrl+tab"),
+        (r"(?:(?:go|switch) to (?:the )?)?previous tab", "ctrl+shift+tab"),
+        (r"go back", "alt+left"),
+        (r"go forward", "alt+right"),
+        (rf"(?:refresh|reload){_THIS}", "f5"),
+        (rf"copy{_THIS}", "ctrl+c"),
+        (rf"paste{_THIS}", "ctrl+v"),
+        (rf"cut{_THIS}", "ctrl+x"),
+        (r"select (?:all|everything)", "ctrl+a"),
+        (r"undo(?: that)?", "ctrl+z"),
+        (r"redo(?: that)?", "ctrl+y"),
+        (rf"save{_THIS}", "ctrl+s"),
+        (rf"print{_THIS}", "ctrl+p"),
+        (r"zoom in", "ctrl+plus"),
+        (r"zoom out", "ctrl+minus"),
+        (r"(?:go |make it )?full ?screen", "f11"),
+        (r"switch (?:the )?windows?", "alt+tab"),
+        (r"show (?:the |my )?desktop|minimi[sz]e (?:all|everything)(?: windows)?",
+         "win+d"),
+        (r"close (?:the |this )window", "alt+f4"),
+    )
+)  # fmt: skip
+_SHORTCUT_KEYS = {keys for _, keys in _SHORTCUTS} | {"minimize", "maximize"}
+_SIZE = re.compile(
+    rf"(?P<way>minimi[sz]e|maximi[sz]e) "
+    rf"(?:(?:this|the)(?: window)?|window|(?P<app>{_APPS}))",
+    re.I,
+)
+
+
 def _action(text: str) -> tuple[str, dict[str, Any]] | None:
     if match := _TYPE.fullmatch(text):
         return "desktop_type", {"text": match["text"]}
     text = text.rstrip("?.! ")
+    for pattern, keys in _SHORTCUTS:
+        if pattern.fullmatch(text):
+            return "desktop_keys", {"keys": keys}
+    if match := _SIZE.fullmatch(text):
+        way = "minimize" if match["way"].lower().startswith("min") else "maximize"
+        app = {"app": match["app"]} if match["app"] else {}
+        return "desktop_keys", {"keys": way, **app}
     if _LOOK.fullmatch(text):
         return "desktop_elements", {}
     if match := _SCROLL.fullmatch(text):
@@ -103,6 +147,14 @@ def parse(said: str) -> tuple[str, dict[str, Any]] | None:
     if found and app:
         found[1]["app"] = app
     return found
+
+
+def shortcut(said: str) -> tuple[str, dict[str, Any]] | None:
+    """A window or keyboard shortcut, which must win over closing a whole app."""
+    found = parse(said)
+    if found and found[1].get("keys") in _SHORTCUT_KEYS:
+        return found
+    return None
 
 
 # KIM's own windows: the app itself, or its voice page in a browser.

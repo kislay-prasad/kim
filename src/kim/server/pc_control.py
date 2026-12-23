@@ -158,6 +158,16 @@ _ALIASES = {
     "vscode": "code",
     "visual studio code": "code",
     "control panel": "control",
+    "downloads": "shell:Downloads",
+    "documents": "shell:Personal",
+    "pictures": "shell:My Pictures",
+    "music": "shell:My Music",
+    "videos": "shell:My Video",
+    "wifi settings": "ms-settings:network-wifi",
+    "wi-fi settings": "ms-settings:network-wifi",
+    "bluetooth settings": "ms-settings:bluetooth",
+    "display settings": "ms-settings:display",
+    "sound settings": "ms-settings:sound",
 }
 
 

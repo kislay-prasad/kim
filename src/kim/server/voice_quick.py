@@ -36,7 +36,12 @@ _SITES = {
     "github": "github.com",
 }
 _OPEN = re.compile(rf"open ({'|'.join(_SITES)})", re.I)
-_SEARCH = re.compile(r"search (google|youtube) for (.{1,120})", re.I)
+_SEARCH = re.compile(
+    r"(?:open (google|chrome|edge|youtube) and )?search (?:(google|youtube) )?"
+    r"for (.{1,120}?)(?: on (google|youtube))?",
+    re.I,
+)
+_PLAY = re.compile(r"play (.{1,120}?) on youtube", re.I)
 _SECONDS = {"second": 1, "minute": 60, "hour": 3600}
 
 Tool = Callable[[str, dict[str, Any], str], str]
@@ -104,21 +109,34 @@ def with_task(text: str) -> tuple[str, int] | None:
     return (task, seconds // 60) if seconds and seconds >= 60 else None
 
 
+def _search(text: str) -> tuple[str, str] | None:
+    """(site, words) when the sentence names where to search on the web."""
+    if match := _PLAY.fullmatch(text):
+        return "youtube", match[1]
+    match = _SEARCH.fullmatch(text)
+    if not match:
+        return None
+    opened, named, query, after = (part and part.lower() for part in match.groups())
+    if not (opened or named or after):
+        return None  # "search for ..." alone is answered inside KIM
+    site = named or after or ("youtube" if opened == "youtube" else "google")
+    return site, match[3]
+
+
 def run(conv: str, text: str, tool: Tool | None = None) -> str | None:
     """Act on a direct command, or return None so it is handled elsewhere."""
     text = text.strip().rstrip(".?! ")
     if tool and (match := _OPEN.fullmatch(text)):
         url = _SITES[match[1].lower()]
         return tool("open_website", {"url_or_search": url}, text)
-    if tool and (match := _SEARCH.fullmatch(text)):
+    if tool and (found := _search(text)):
+        engine, query = found
         path = (
             "google.com/search?q="
-            if match[1].lower() == "google"
+            if engine == "google"
             else "youtube.com/results?search_query="
         )
-        return tool(
-            "open_website", {"url_or_search": path + quote_plus(match[2])}, text
-        )
+        return tool("open_website", {"url_or_search": path + quote_plus(query)}, text)
     timer = next((m for p in _TIMERS if (m := p.fullmatch(text))), None)
     alarm, cancel = _ALARM.fullmatch(text), _CANCEL.fullmatch(text)
     if not (timer or alarm or cancel):

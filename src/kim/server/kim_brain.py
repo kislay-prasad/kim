@@ -888,6 +888,18 @@ def _voice_setup() -> str:
     return "Opening the voice setup. Read each sentence on screen when you're ready."
 
 
+_PC = r"(?:my |the |this )?(?:pc|computer|laptop|system)"
+
+
+def _spoken_level(what: str, words: str) -> str | tuple[str, dict[str, Any]]:
+    level = voice_numbers.number(re.sub(r" percent$", "", words, flags=re.I))
+    if level is None or not 0 <= level <= 100:
+        return f"Say a {what} level from 0 to 100."
+    if what == "brightness":
+        return "set_brightness", {"level": level}
+    return "media_control", {"action": "set_volume", "level": level}
+
+
 _INSTANT: list[tuple[re.Pattern[str], Any]] = [
     (
         re.compile(
@@ -957,6 +969,26 @@ _INSTANT: list[tuple[re.Pattern[str], Any]] = [
     (
         re.compile(r"lock (my |the )?(pc|computer|laptop|screen|system)", re.I),
         lambda m: ("lock_pc", {}),
+    ),
+    (
+        re.compile(rf"(?:shut ?down|power off|turn off) {_PC}", re.I),
+        lambda m: ("power", {"action": "shut down"}),
+    ),
+    (
+        re.compile(rf"(?:restart|reboot) {_PC}", re.I),
+        lambda m: ("power", {"action": "restart"}),
+    ),
+    (
+        re.compile(rf"sleep {_PC}|put {_PC} to sleep", re.I),
+        lambda m: ("power", {"action": "sleep"}),
+    ),
+    (
+        re.compile(
+            r"(?:set )?(?:the )?(?:screen )?(volume|brightness) (?:to |at )?"
+            r"([a-z]+(?:[ -][a-z]+)?)(?: percent)?",
+            re.I,
+        ),
+        lambda m: _spoken_level(m[1].lower(), m[2]),
     ),
 ]
 
@@ -1126,6 +1158,14 @@ def _personal_command(conv: str, text: str) -> str | None:
         text,
         re.I,
     ) or voice_health.SLOWDOWN.fullmatch(text):
+        name = "system_status"
+    elif re.fullmatch(
+        r"(?:check (?:my )?battery|what(?:'s| is) my battery(?: level| percentage)?"
+        r"|how much battery (?:is left|do i have)"
+        r"|how much (?:storage|disk space|space) (?:is )?(?:left|free|do i have))",
+        text,
+        re.I,
+    ):
         name = "system_status"
     elif re.fullmatch(r"what can (?:you|kim) do offline|voice commands", text, re.I):
         return (
@@ -1301,6 +1341,8 @@ def _instant(conv: str, said: str) -> str | None:
         return quick_reply
     if other := voice_quick.with_task(command):
         command = f"remind me in {other[1]} minutes to {other[0]}"
+    if action := voice_actions.shortcut(command):
+        return _desktop_voice(conv, *action, said)
     personal = _personal_command(conv, command.rstrip("?.!"))
     if personal is not None:
         return personal

@@ -32,6 +32,11 @@ def requested(said: str) -> str | None:
     if not match:
         return None
     target = match[1].rstrip(". ").casefold()
+    target = re.sub(
+        r"^(?:my |the )?(downloads|documents|pictures|music|videos)(?: folder)?$",
+        r"\1",
+        target,
+    )
     if re.search(
         r"\b(?:and then|and (?:open|press|send|click)|in your browser)\b", target
     ):
