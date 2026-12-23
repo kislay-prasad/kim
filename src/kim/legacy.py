@@ -17,6 +17,15 @@ _FILES = {"kim.db": "ultron.db", "kim-look.json": "ultron-look.json"}
 _VALUE = re.compile(r'(=\s*)"(?:ultron|openjarvis|jarvis)"')
 
 
+# The old name as a word of its own, not part of a link or file name.
+_NAME = re.compile(r"(?<![/\w.-])(?:Open ?)?(?:Ultron|Jarvis)\b(?![/-]|\.\w)")
+
+
+def current_name(text: str) -> str:
+    """A persona or notes file written before the rename, read with today's name."""
+    return _NAME.sub("KIM", text)
+
+
 def carry_environment(env: MutableMapping[str, str] = os.environ) -> None:
     """Apply settings given under an old prefix, never over a current one."""
     for name, value in list(env.items()):

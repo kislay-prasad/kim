@@ -2,6 +2,8 @@
 
 from kim import legacy
 from kim.core import paths
+from kim.core.config import MemoryFilesConfig
+from kim.prompt.builder import SystemPromptBuilder
 
 
 def _home(monkeypatch, tmp_path):
@@ -42,3 +44,19 @@ def test_old_names_in_a_saved_config_still_resolve():
     assert legacy.current_config(text) == (
         'default_agent = "kim"\npersona = "kim"\nurl = "x-ultron"\n'
     )
+
+
+def test_an_old_persona_file_introduces_kim(tmp_path):
+    soul = tmp_path / "SOUL.md"
+    soul.write_text(
+        "You are Ultron, a helpful personal AI assistant.\n"
+        "Open Ultron and OpenJarvis were old names. See https://x.org/OpenUltron\n",
+        encoding="utf-8",
+    )
+    builder = SystemPromptBuilder(
+        agent_template="", memory_files_config=MemoryFilesConfig(soul_path=str(soul))
+    )
+    text = builder._load_file(str(soul), 4000)
+    assert text.startswith("You are KIM, a helpful personal AI assistant.\n")
+    assert "KIM and KIM were old names. See https://x.org/OpenUltron" in text
+    assert "Ultron" in soul.read_text(encoding="utf-8")  # the file is left alone
