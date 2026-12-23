@@ -31,14 +31,12 @@ import { OrbParams, demoFrame, resolveOrbState, splitStatusFrames, type Effort, 
  * neural orb (WebGL, lib/neuralOrb.ts), with the classic canvas web as fallback.
  */
 
-const REPO = 'github.com/codeWithNitish01/OpenUltron';
-
 type Phase = 'idle' | 'listening' | 'thinking' | 'speaking';
 type Look = 'orb' | 'humanoid';
 type Line = { role: 'user' | 'ultron' | 'system'; text: string; meta?: string };
 
 const ACCENTS = {
-  ultron: { label: 'Ultron red', c: '#ff2a1f' },
+  ultron: { label: 'KIM red', c: '#ff2a1f' },
   neon: { label: 'Neon blue', c: '#2f9bff' },
   arc: { label: 'Arc cyan', c: '#3ee6ff' },
   crimson: { label: 'Crimson', c: '#ff4d5e' },
@@ -73,7 +71,7 @@ type Settings = {
   wakeWord: boolean;
   sensitivity: number; // 1 (noisy room) .. 5 (quiet room)
   pauseMs: number; // silence that ends your sentence
-  bargeIn: boolean; // talking while Ultron speaks interrupts it
+  bargeIn: boolean; // talking while KIM speaks interrupts it
   orb: 'neural' | 'classic'; // neural = v3 particle orb (WebGL), classic = filament web
 };
 
@@ -145,7 +143,7 @@ function cleanForSpeech(text: string, creator = ''): string {
     .replace(/<think>[\s\S]*?(<\/think>|$)/g, '')
     // Creator name is applied here, on this PC only; the cloud model never sees it.
     .replace(/\b(created |made |built )?by (your|my|the user's) creator\b/gi, by)
-    .replace(/\bbuilt on Ultron\b/gi, by)
+    .replace(/\bbuilt on KIM\b/gi, by)
     .replace(/[*_#`>~]/g, '')
     .replace(/\[(.*?)\]\(.*?\)/g, '$1')
     .replace(/\s+/g, ' ')
@@ -237,7 +235,7 @@ export function UltronPage() {
   const runIdRef = useRef(0);
   const awakeRef = useRef(0); // follow-ups skip the wake word until this time
   const spokenRef = useRef(''); // reply currently being spoken (echo filter)
-  const spokeAtRef = useRef(0); // when Ultron last finished speaking
+  const spokeAtRef = useRef(0); // when KIM last finished speaking
   const [awakeUntil, setAwakeUntil] = useState(0);
   const update = (patch: Partial<Settings>) =>
     setSettings((s) => {
@@ -1027,20 +1025,15 @@ export function UltronPage() {
       )}
       <style>{CSS}</style>
       <div className="jv-grid" aria-hidden />
-      {/* Credit on every launch and in every screen recording */}
+      {/* Name on every launch */}
       <div className="jv-splash" aria-hidden>
         <div className="jv-brand">K·I·M</div>
-        <div className="jv-sub">Open Ultron · by Nitish</div>
-        <div className="jv-sub jv-url">{REPO}</div>
       </div>
 
       <header className="jv-top">
         <div>
           <div className="jv-brand">K·I·M</div>
           <div className="jv-sub">{settings.model === 'gemini' ? 'Gemini selected' : 'Local voice'}</div>
-          <a className="jv-credit" href={`https://${REPO}`} target="_blank" rel="noopener noreferrer">
-            Open Ultron · {REPO}
-          </a>
         </div>
         <div className="jv-top-right">
           <div className="jv-clock" aria-label="Current time">
@@ -1050,7 +1043,7 @@ export function UltronPage() {
           <button className="jv-icon" aria-label="Projects" title="Projects" onClick={() => setShowProjects(true)}>
             <FolderKanban size={18} />
           </button>
-          <button className="jv-icon" onClick={openActions} aria-label="Activity log" title="Everything Ultron did">
+          <button className="jv-icon" onClick={openActions} aria-label="Activity log" title="Everything KIM did">
             <History size={18} />
           </button>
           <button className="jv-icon" onClick={() => setShowSettings(true)} aria-label="Settings">
@@ -1188,7 +1181,7 @@ export function UltronPage() {
                 <X size={18} />
               </button>
             </div>
-            <p className="jv-hint">Every tool Ultron used, newest first. Secrets and codes are hidden.</p>
+            <p className="jv-hint">Every tool KIM used, newest first. Secrets and codes are hidden.</p>
             {actions.length === 0 && <p className="jv-hint">Nothing yet.</p>}
             <ol>
               {actions.map((a, i) => (
@@ -1225,7 +1218,7 @@ export function UltronPage() {
       )}
       {showSettings && (
         <div className="jv-scrim" onClick={() => setShowSettings(false)}>
-          <aside className="jv-drawer" role="dialog" aria-label="Ultron settings" onClick={(e) => e.stopPropagation()}>
+          <aside className="jv-drawer" role="dialog" aria-label="KIM settings" onClick={(e) => e.stopPropagation()}>
             <div className="jv-drawer-head">
               <h2>Settings</h2>
               <button className="jv-icon" onClick={() => setShowSettings(false)} aria-label="Close settings">
@@ -1339,7 +1332,7 @@ export function UltronPage() {
             </label>
 
             <label>
-              Ultron calls you
+              KIM calls you
               <input value={settings.callMe} onChange={(e) => update({ callMe: e.target.value })} placeholder="sir" />
             </label>
 
@@ -1349,13 +1342,13 @@ export function UltronPage() {
             </label>
 
             <label>
-              Pause before Ultron answers <output>{(settings.pauseMs / 1000).toFixed(1)} s</output>
+              Pause before KIM answers <output>{(settings.pauseMs / 1000).toFixed(1)} s</output>
               <input type="range" min="800" max="3000" step="100" value={settings.pauseMs} onChange={(e) => update({ pauseMs: Number(e.target.value) })} />
             </label>
 
             <label className="jv-check">
               <input type="checkbox" checked={settings.bargeIn} onChange={(e) => update({ bargeIn: e.target.checked })} />
-              Interrupt Ultron by talking over it (best with headphones)
+              Interrupt KIM by talking over it (best with headphones)
             </label>
 
             <label>

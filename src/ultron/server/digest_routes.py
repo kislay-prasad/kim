@@ -26,7 +26,7 @@ class ScheduleUpdate(BaseModel):
 
 
 def _generate_digest_sync() -> str:
-    """Generate a digest with the whole Ultron lifecycle on one worker."""
+    """Generate a digest with the whole KIM lifecycle on one worker."""
     from ultron.sdk import Ultron
 
     with Ultron() as ultron:

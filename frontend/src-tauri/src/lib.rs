@@ -516,7 +516,7 @@ impl Default for SetupStatus {
     fn default() -> Self {
         Self {
             phase: "awaiting_source".into(),
-            detail: "Choose where OpenUltron should run models.".into(),
+            detail: "Choose where KIM should run models.".into(),
             ollama_ready: false,
             server_ready: false,
             model_ready: false,
@@ -924,7 +924,7 @@ fn prepare_subprocess_for_appimage(cmd: &mut tokio::process::Command) {
 fn format_uv_sync_spawn_error(root: &std::path::Path, uv_bin: &str, err: &str) -> String {
     format!(
         "Could not run `uv sync`: {}. Verify uv is installed at \
-         `{}` and the OpenUltron repo is at `{}`.",
+         `{}` and the KIM repo is at `{}`.",
         err,
         uv_bin,
         root.display(),
@@ -1059,7 +1059,7 @@ fn port_owner_hint() -> String {
 fn format_port_unavailable(port: u16, reason: &str) -> String {
     format!(
         "Port {} is not available: {}. Stop the process using that port or \
-         change the OpenUltron port, then relaunch.\n\nTo identify it:\n  {}",
+         change the KIM port, then relaunch.\n\nTo identify it:\n  {}",
         port,
         reason,
         port_owner_hint(),
@@ -1353,7 +1353,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                         Ok(true) => {
                             let mut s = status.lock().await;
                             s.error = Some(format!(
-                                "An API server is already running on port {}, but OpenUltron cannot securely apply your new inference API key to a server it did not start. Stop that server, then try setup again.",
+                                "An API server is already running on port {}, but KIM cannot securely apply your new inference API key to a server it did not start. Stop that server, then try setup again.",
                                 ULTRON_PORT,
                             ));
                             return;
@@ -1406,7 +1406,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                 s.error = Some(format!(
                     "Port {} is already in use by another service (it answered \
                      /health with HTTP {}). Stop that service or change the \
-                     OpenUltron port, then relaunch.\n\nTo identify it:\n  {}",
+                     KIM port, then relaunch.\n\nTo identify it:\n  {}",
                     ULTRON_PORT,
                     resp.status(),
                     port_owner_hint(),
@@ -1596,7 +1596,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
         UltronStartResult::ServiceUnavailable(body) => {
             let mut s = status.lock().await;
             s.error = Some(format!(
-                "Ultron server is running but the inference engine is not available \
+                "KIM server is running but the inference engine is not available \
                  (HTTP 503). This usually means the configured model couldn't be loaded.\n\n\
                  Check the KIM server logs for port {}{} \
                  from {} to see the engine error.\n\n\
@@ -1630,7 +1630,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                 )
             } else {
                 format!(
-                    "Ultron server exited (code {}) before becoming ready.\n\nStderr:\n{}",
+                    "KIM server exited (code {}) before becoming ready.\n\nStderr:\n{}",
                     code_str, stderr,
                 )
             });
@@ -1646,7 +1646,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                 )
             } else {
                 format!(
-                    "Ultron server did not become ready within 10 minutes.\n\nStderr:\n{}",
+                    "KIM server did not become ready within 10 minutes.\n\nStderr:\n{}",
                     stderr,
                 )
             });
@@ -1726,7 +1726,7 @@ async fn start_backend(
 ) -> Result<(), String> {
     if read_configured_inference_config().is_none() {
         *status.lock().await = SetupStatus::default();
-        return Err("Choose an inference source before starting OpenUltron.".into());
+        return Err("Choose an inference source before starting KIM.".into());
     }
     let b = backend.inner().clone();
     let s = status.inner().clone();
@@ -3269,7 +3269,7 @@ pub fn run() {
             let health = MenuItemBuilder::with_id("health", "Health: starting...")
                 .enabled(false)
                 .build(app)?;
-            let quit = MenuItemBuilder::with_id("quit", "Quit OpenUltron").build(app)?;
+            let quit = MenuItemBuilder::with_id("quit", "Quit KIM").build(app)?;
 
             let menu = MenuBuilder::new(app)
                 .item(&show)
@@ -3281,7 +3281,7 @@ pub fn run() {
 
             let _tray = TrayIconBuilder::with_id("main")
                 .icon(app.default_window_icon().unwrap().clone())
-                .tooltip("OpenUltron")
+                .tooltip("KIM")
                 .menu(&menu)
                 .on_menu_event(move |app, event| match event.id().as_ref() {
                     "show" => {
@@ -3393,7 +3393,7 @@ pub fn run() {
             get_overlay_conversation,
         ])
         .build(tauri::generate_context!())
-        .expect("error while building OpenUltron Desktop")
+        .expect("error while building KIM Desktop")
         .run(move |_app, event| {
             if let tauri::RunEvent::ExitRequested { .. } = event {
                 let b = backend.clone();

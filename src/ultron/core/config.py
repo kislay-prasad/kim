@@ -1140,10 +1140,10 @@ class AgentConfig:
     system_prompt_path: str = ""  # path to system prompt file (.txt, .md)
     context_from_memory: bool = True  # inject relevant memory context into prompts
     default_system_prompt: str = (
-        "You are Ultron, a helpful AI assistant running locally on the "
+        "You are KIM, a helpful AI assistant running locally on the "
         "user's own hardware. You are not a cloud service, and you are not "
         "Claude, ChatGPT, Gemini, or any other branded assistant. If asked "
-        "who or what you are, identify yourself as Ultron. Respond "
+        "who or what you are, identify yourself as KIM. Respond "
         "helpfully, concisely, and accurately."
     )
 
@@ -1213,7 +1213,7 @@ class AnalyticsConfig:
 
     Separate concern from :class:`TelemetryConfig`, which stores local
     FLOPs/energy/inference metrics in SQLite. This controls anonymized
-    usage events sent to the Ultron team's PostHog instance to
+    usage events sent to the KIM team's PostHog instance to
     measure setup success, retention, feature usage, and churn.
 
     Backend properties are limited to declared usage metadata; external
@@ -1387,7 +1387,7 @@ class WhatsAppBaileysChannelConfig:
     """Per-channel config for WhatsApp via Baileys protocol."""
 
     auth_dir: str = ""  # Defaults to ~/.openjarvis/whatsapp_auth
-    assistant_name: str = "Ultron"
+    assistant_name: str = "KIM"
     assistant_has_own_number: bool = False
 
 
@@ -1777,7 +1777,7 @@ class DigestConfig:
 
 @dataclass
 class UltronConfig:
-    """Top-level configuration for Ultron."""
+    """Top-level configuration for KIM."""
 
     installed_at: str = ""
     installer_version: str = ""

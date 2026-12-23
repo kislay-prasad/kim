@@ -78,9 +78,9 @@ def test_system_prompt_has_no_think_directive() -> None:
     assert prompt.startswith("/no_think")
 
 
-def test_system_prompt_mentions_ultron() -> None:
-    """The agent identifies as Ultron."""
+def test_system_prompt_mentions_kim() -> None:
+    """The agent identifies as KIM."""
     from ultron.agents.deep_research import _build_system_prompt
 
     prompt = _build_system_prompt()
-    assert "Ultron" in prompt
+    assert "KIM" in prompt

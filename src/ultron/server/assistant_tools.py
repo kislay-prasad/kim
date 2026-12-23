@@ -1,4 +1,4 @@
-"""Ultron assistant tools: memory, reminders, calendar, morning brief, screen
+"""KIM assistant tools: memory, reminders, calendar, morning brief, screen
 reading, media/volume/brightness, files, clipboard, lock and power.
 
 Same interface as pc_control: TOOLS, NAMES, run(name, args, said) and
@@ -310,7 +310,7 @@ def _scheduler(stop: threading.Event) -> None:
             reminder_schedule.collect_due(now)
             _queue_brief(now)
         except Exception:
-            logger.warning("Ultron scheduler error", exc_info=True)
+            logger.warning("KIM scheduler error", exc_info=True)
         stop.wait(2)
 
 

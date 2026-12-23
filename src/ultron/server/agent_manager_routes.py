@@ -2540,7 +2540,7 @@ def create_agent_manager_router(
             payload: Dict[str, str] = {
                 "number": to_number,
                 "content": (
-                    "Hello from your Ultron agent! "
+                    "Hello from your KIM agent! "
                     "Text this number anytime to search your "
                     "personal data. Reply with any question to try it."
                 ),

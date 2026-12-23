@@ -1,4 +1,4 @@
-"""Ultron's voice: a deep Edge neural voice plus a metallic, layered effect.
+"""KIM's voice: a deep Edge neural voice plus a metallic, layered effect.
 
 Used by the desktop app, the HUD (/v1/ultron/speak) and Telegram voice notes.
 ponytail: plain numpy/scipy filters (comb + doubling + ring mod), no DSP library.
@@ -63,7 +63,7 @@ def warm() -> None:
 
 
 def synth(text: str, voice: str | None = None) -> tuple[np.ndarray, int]:
-    """Text -> (mono float32 audio with the Ultron effect, sample rate). Needs internet (Edge TTS)."""
+    """Text -> (mono float32 audio with the KIM effect, sample rate). Needs internet (Edge TTS)."""
     import edge_tts
     import soundfile as sf
 
@@ -106,7 +106,7 @@ if __name__ == "__main__":
     print("ultron fx ok")
     if len(sys.argv) > 1:  # python -m ultron.ultron_voice out.wav "text"
         a, r = synth(
-            sys.argv[2] if len(sys.argv) > 2 else "I am Ultron. How can I help, sir?"
+            sys.argv[2] if len(sys.argv) > 2 else "I am KIM. How can I help, sir?"
         )
         open(sys.argv[1], "wb").write(wav_bytes(a, r))
         print("wrote", sys.argv[1])

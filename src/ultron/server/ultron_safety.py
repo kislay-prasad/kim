@@ -1,4 +1,4 @@
-"""Ultron data-leak guard and action log.
+"""KIM data-leak guard and action log.
 
 redact() runs on every tool result before it reaches the cloud model, and on
 everything written to the action log. It hides API keys, tokens, private keys,

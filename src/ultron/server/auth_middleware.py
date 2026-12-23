@@ -1,4 +1,4 @@
-"""API key authentication middleware for the Ultron server."""
+"""API key authentication middleware for the KIM server."""
 
 from __future__ import annotations
 
