@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import re
 import sqlite3
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from ultron.server import voice_numbers
@@ -14,10 +14,9 @@ from ultron.server.voice_numbers import number as _number
 
 _ID = r"(?:number )?([0-9]{1,12}|[a-z]+(?:[ -][a-z]+)?)"
 _CREATE = re.compile(r"(?:add|create|set) (?:a |my )?goal(?: to| called)? (.+)", re.I)
+_FIELDS = "progress|next step|milestone|title|due date|deadline"
 _UPDATE = re.compile(
-    r"(?:(?:set|update) )?(?:my )?goal "
-    + _ID
-    + r" (progress|next step|milestone|title)(?: to)? (.+)",
+    r"(?:(?:set|update) )?(?:my )?goal " + _ID + rf" ({_FIELDS})(?: to)? (.+)",
     re.I,
 )
 _REMOVE = re.compile(r"(delete|complete) (?:my )?goal " + _ID, re.I)
@@ -43,6 +42,62 @@ _DURATION = re.compile(
 HELP = "Try add a goal to study Spanish. Then say set goal 1 next step to read."
 
 
+_WEEKDAYS = "monday tuesday wednesday thursday friday saturday sunday".split()
+_MONTHS = (
+    "january february march april may june july august september october "
+    "november december"
+).split()
+_DAY_MONTH = re.compile(
+    r"(?:(\d{1,2})(?:st|nd|rd|th)? (?:of )?([a-z]+)|([a-z]+) (\d{1,2})(?:st|nd|rd|th)?)"
+    r"(?:,? (\d{4}))?"
+)
+
+
+def _today() -> date:
+    return date.today()
+
+
+def parse_due(spoken: str) -> date | None:
+    """Read a spoken or typed date. Unclear input is rejected, never guessed."""
+    text = spoken.strip().rstrip(".!?").lower()
+    today = _today()
+    if text in {"today", "tomorrow"}:
+        return today + timedelta(days=int(text == "tomorrow"))
+    weekday = text.removeprefix("next ")
+    if weekday in _WEEKDAYS:
+        # A weekday always means the next one, never today.
+        ahead = (_WEEKDAYS.index(weekday) - today.weekday() - 1) % 7 + 1
+        return today + timedelta(days=ahead)
+    try:
+        if re.fullmatch(r"\d{4}-\d\d-\d\d", text):
+            return date.fromisoformat(text)
+        if not (match := _DAY_MONTH.fullmatch(text)):
+            return None
+        number = int(match[1] or match[4])
+        month = _MONTHS.index(match[2] or match[3]) + 1
+        if match[5]:
+            return date(int(match[5]), month, number)
+        found = date(today.year, month, number)
+        return found if found >= today else date(today.year + 1, month, number)
+    except ValueError:
+        return None
+
+
+def _due_line(due: str) -> str:
+    day = date.fromisoformat(due)
+    gap = (day - _today()).days
+    if gap < 0:
+        return f"Overdue since {day:%A} {day.day} {day:%B}."
+    if gap < 2:
+        return f"Due {'tomorrow' if gap else 'today'}."
+    return f"Due {day:%A} {day.day} {day:%B}."
+
+
+# Dated goals come first, earliest first. Undated goals keep their ID order.
+_URGENCY = "COALESCE(d.due,'9999-99-99'), g.id"
+_GOALS = "FROM goals g LEFT JOIN goal_due d ON d.goal_id=g.id"
+
+
 def _numbered_update(text: str) -> bool:
     # Reserve numbered edits, including malformed ones, before matching creation.
     start = re.match(r"set (?:a |my )?goal (\S+)", text, re.I)
@@ -55,7 +110,13 @@ def _numbered_update(text: str) -> bool:
         _number(first) is not None
         or first in {"number", "minus", "negative"}
         or bool(re.match(r"[+#-]?\d", start[1]))
-        or bool(re.search(r" (?:progress|next step|milestone|title)\b", text, re.I))
+        or bool(
+            re.search(
+                r" (?:progress|next step|milestone|title|due date|deadline)\b",
+                text,
+                re.I,
+            )
+        )
     )
 
 
@@ -67,7 +128,8 @@ def _suggest() -> str:
     """Apply explicit preferences to active goals without creating a second profile."""
     with _lock, db() as con:
         goals = con.execute(
-            "SELECT id,title,next_step FROM goals WHERE progress<100 ORDER BY id"
+            f"SELECT g.id,g.title,g.next_step,d.due {_GOALS} "
+            f"WHERE g.progress<100 ORDER BY {_URGENCY}"
         ).fetchall()
         facts = con.execute(
             "SELECT id,fact FROM memory WHERE fact LIKE 'I prefer %' "
@@ -101,9 +163,15 @@ def _suggest() -> str:
             reasons.append(f"Topic matched memory {topic[0]}.")
         else:
             reasons.append(f"No active goal matched the topic in memory {topic[0]}.")
-    number, title, step = next((row for row in eligible if row[2]), eligible[0])
+    # A deadline outranks having a next step written down.
+    first = eligible[0]
+    number, title, step, due = (
+        first if first[3] else next((row for row in eligible if row[2]), first)
+    )
     action = step or "choose the first step"
     suggestion = f"Goal {number}, {title}. Try this: {action}."
+    if due:
+        suggestion += f" {_due_line(due)}"
     if duration:
         reasons.append(f"Try {duration[1]} minutes, based on memory {duration[0]}.")
     if not reasons:
@@ -130,15 +198,32 @@ def matches(text: str) -> bool:
 
 
 def summary(brief: bool, page: int = 1, *, active_after: int | None = None) -> str:
-    # A goal ID remains a stable boundary if earlier goals change between turns.
+    # The goal last heard is the boundary, so earlier changes don't shift it.
     active = brief or active_after is not None
     limit = 3 if active else 5
     with _lock, db() as con:
-        rows = con.execute(
-            "SELECT id,title,progress,milestone,next_step FROM goals "
-            "WHERE id > ? AND (progress<100 OR ?) ORDER BY id LIMIT ? OFFSET ?",
-            (active_after or 0, not active, limit + 1, (page - 1) * limit),
-        ).fetchall()
+        columns = "g.id,g.title,g.progress,g.milestone,g.next_step,d.due"
+        if active:
+            where, key = "g.progress<100", []
+            if active_after:
+                cursor = con.execute(
+                    f"SELECT COALESCE(d.due,'9999-99-99') {_GOALS} WHERE g.id=?",
+                    (active_after,),
+                ).fetchone()
+                if cursor is None and con.execute("SELECT 1 FROM goal_due").fetchone():
+                    # Its place in the urgency order is unknown once deleted.
+                    return "That goal is gone. Say list active goals to start again."
+                where += f" AND ({_URGENCY}) > (?, ?)"
+                key = [cursor[0] if cursor else "9999-99-99", active_after]
+            rows = con.execute(
+                f"SELECT {columns} {_GOALS} WHERE {where} ORDER BY {_URGENCY} LIMIT ?",
+                (*key, limit + 1),
+            ).fetchall()
+        else:
+            rows = con.execute(
+                f"SELECT {columns} {_GOALS} ORDER BY g.id LIMIT ? OFFSET ?",
+                (limit + 1, (page - 1) * limit),
+            ).fetchall()
         reminders = (
             con.execute(
                 "SELECT id,due,text FROM reminders WHERE done=0 ORDER BY due,id LIMIT 4"
@@ -165,8 +250,10 @@ def summary(brief: bool, page: int = 1, *, active_after: int | None = None) -> s
             )
         if not reminders:
             lines.append("No upcoming reminders.")
-    for number, title, progress, milestone, step in rows[:limit]:
+    for number, title, progress, milestone, step, due in rows[:limit]:
         lines.append(f"Goal {number}, {title}, {progress} percent complete.")
+        if due and progress < 100:
+            lines.append(_due_line(due))
         if milestone and not active:
             lines.append(f"Milestone, {milestone}.")
         if step and progress < 100:
@@ -319,6 +406,15 @@ def prepare(text: str) -> str | dict[str, Any]:
             if amount is None or amount > 100 or (raw.isdigit() and len(raw) > 3):
                 return "Use a percentage from zero to one hundred."
             value = str(amount)
+        said = value
+        if field in {"due date", "deadline"}:
+            field = "due date"
+            if value.rstrip(".!?").lower() in {"none", "nothing", "clear", "never"}:
+                value, said = "", "nothing"
+            elif day := parse_due(value):
+                value, said = day.isoformat(), f"{day:%A} {day.day} {day:%B %Y}"
+            else:
+                return "Say a date, such as Friday, tomorrow or 5 January."
         with _lock, db() as con:
             row = con.execute(
                 "SELECT title,revision FROM goals WHERE id=?", (number,)
@@ -329,7 +425,7 @@ def prepare(text: str) -> str | dict[str, Any]:
         question = (
             f"Delete goal {number}, {row[0]}?"
             if field == "delete"
-            else f"Set {field} for goal {number}, {row[0]}, to {value}?"
+            else f"Set {field} for goal {number}, {row[0]}, to {said}?"
         )
     else:
         return HELP
@@ -347,7 +443,18 @@ def execute(args: dict[str, Any]) -> str:
             return f"Added goal {row.lastrowid}."
         key = args["number"], args["revision"]
         field = args["field"]
-        if field == "delete":
+        if field == "due date":
+            result = con.execute(
+                "UPDATE goals SET revision=revision+1 WHERE id=? AND revision=?", key
+            )
+            if result.rowcount and args["value"]:
+                con.execute(
+                    "INSERT OR REPLACE INTO goal_due VALUES (?,?)",
+                    (args["number"], args["value"]),
+                )
+            elif result.rowcount:
+                con.execute("DELETE FROM goal_due WHERE goal_id=?", (args["number"],))
+        elif field == "delete":
             result = con.execute("DELETE FROM goals WHERE id=? AND revision=?", key)
         else:
             result = con.execute(

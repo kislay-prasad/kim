@@ -784,7 +784,7 @@ def test_guide_reaches_intended_action_with_wake_word(monkeypatch):
         + ["local_goals"] * 3
         + ["local_projects"] * 4
         + ["local_goals"] * 3
-        + ["set_reminder", "cancel_reminder", "local_goals"],
+        + ["set_reminder", "cancel_reminder", "local_goals", "local_goals"],
         "Spoken help": "Try “",
         "Memory and preferences": [
             "recall",

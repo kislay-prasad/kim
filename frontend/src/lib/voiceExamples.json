@@ -2,7 +2,7 @@
   {
     "title": "Plan your day",
     "hint": "Use the numbers KIM gives you. A goal reminder copies the current step once. Handoff previews stay on this PC.",
-    "examples": ["Give me my morning briefing", "List my active goals", "Read active goals after goal three", "What did I miss?", "List my reminders", "List reminders after reminder four", "Remind me about the next step for goal one tomorrow at nine AM", "Remind me every weekday at 9 AM to review plans", "Add a goal to learn Spanish", "Set goal 1 next step to read a novel", "What should I work on next?", "Create project Atlas", "Set project 1 task to finish design", "List projects", "Preview handoff for project 1", "What time is my morning briefing?", "Set my morning brief to 7:30 AM", "Turn off my morning brief", "Remind me tomorrow at eight oh five AM to review my goals", "Cancel reminder number one", "Set goal one progress to fifty percent"]
+    "examples": ["Give me my morning briefing", "List my active goals", "Read active goals after goal three", "What did I miss?", "List my reminders", "List reminders after reminder four", "Remind me about the next step for goal one tomorrow at nine AM", "Remind me every weekday at 9 AM to review plans", "Add a goal to learn Spanish", "Set goal 1 next step to read a novel", "What should I work on next?", "Create project Atlas", "Set project 1 task to finish design", "List projects", "Preview handoff for project 1", "What time is my morning briefing?", "Set my morning brief to 7:30 AM", "Turn off my morning brief", "Remind me tomorrow at eight oh five AM to review my goals", "Cancel reminder number one", "Set goal one progress to fifty percent", "Set goal one due date to Friday"]
   },
   {
     "title": "Spoken help",

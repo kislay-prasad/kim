@@ -183,6 +183,11 @@ def db() -> sqlite3.Connection:
             progress INTEGER DEFAULT 0 CHECK(progress BETWEEN 0 AND 100),
             milestone TEXT DEFAULT '', next_step TEXT DEFAULT '', revision INTEGER DEFAULT 0
         );
+        CREATE TABLE IF NOT EXISTS goal_due (goal_id INTEGER PRIMARY KEY, due TEXT NOT NULL);
+        CREATE TRIGGER IF NOT EXISTS clear_goal_due AFTER DELETE ON goals
+        BEGIN
+            DELETE FROM goal_due WHERE goal_id=OLD.id;
+        END;
         CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT);
         """
     )
