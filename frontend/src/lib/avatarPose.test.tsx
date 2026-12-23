@@ -30,4 +30,12 @@ describe('offline face', () => {
     expect(seq.map(([hz, amp]) => avatarPose('speaking', 'idle', tone(hz, amp, rate)).mouth))
       .toEqual(['rest', 'round', 'open', 'narrow', 'rest']);
   });
+
+  it('moves the mouth for the Windows voice, which gives no sound to measure', () => {
+    const seen = new Set(Array.from({ length: 40 }, (_, i) => avatarPose('speaking', 'idle', null, i * 90).mouth));
+    expect(seen.size).toBeGreaterThan(2);
+    expect(seen.has('rest')).toBe(true);
+    expect(avatarPose('listening', 'idle', null, 500).mouth).toBe('rest');
+    expect(avatarPose('speaking', 'idle', null, null).mouth).toBe('rest');
+  });
 });

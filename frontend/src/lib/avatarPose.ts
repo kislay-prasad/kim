@@ -16,9 +16,16 @@ export function mouthPose(samples: Float32Array): Mouth {
   return rms > 0.085 ? 'open' : 'round';
 }
 
-export function avatarPose(phase: VoicePhase, desktop: VoicePhase, output: Float32Array | null) {
-  return {
-    state: phase === 'idle' ? desktop : phase,
-    mouth: phase === 'speaking' && output ? mouthPose(output) : 'rest',
-  };
+// The Windows voice plays outside the page, so its mouth follows a syllable rhythm.
+const SYLLABLES: Mouth[] = ['open', 'narrow', 'round', 'open', 'rest', 'round', 'narrow', 'rest'];
+
+export function avatarPose(
+  phase: VoicePhase, desktop: VoicePhase, output: Float32Array | null, systemVoiceMs: number | null = null,
+) {
+  let mouth: Mouth = 'rest';
+  if (phase === 'speaking' && output) mouth = mouthPose(output);
+  else if (phase === 'speaking' && systemVoiceMs !== null) {
+    mouth = SYLLABLES[Math.floor(systemVoiceMs / 110) % SYLLABLES.length];
+  }
+  return { state: phase === 'idle' ? desktop : phase, mouth };
 }

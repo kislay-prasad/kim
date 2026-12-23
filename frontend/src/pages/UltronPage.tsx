@@ -8,6 +8,7 @@ import { appendDictation, dictationInput } from '../lib/localDictation';
 import { LavaLogo } from '../components/LavaLogo';
 import { KimFace } from '../components/KimFace';
 import { avatarPose } from '../lib/avatarPose';
+import { kimVoiceOr } from '../lib/speechFallback';
 import { VoiceGuide } from '../components/VoiceGuide';
 import { VoiceProjects } from '../components/VoiceProjects';
 import { SavedMemories } from '../components/SavedMemories';
@@ -251,6 +252,8 @@ export function UltronPage() {
     voiceFetch(`/v1/ultron/sentinel?on=${v === 'humanoid'}`, { method: 'POST', headers: authHeaders() }).catch(() => undefined);
   };
 
+  const systemSpeakingRef = useRef(false);
+  const [usingWindowsVoice, setUsingWindowsVoice] = useState(false);
   // The humanoid follows this window's voice, or the desktop app's wake-word voice when this window is idle.
   const faceRef = useRef<HTMLCanvasElement>(null);
   const desktopPhase = useRef<Phase>('idle');
@@ -341,13 +344,30 @@ export function UltronPage() {
     const controller = new AbortController();
     speechRef.current = controller;
     const s = settingsRef.current;
-    const result = await speakLocal(text, s.browserVoice, s.rate, controller.signal, () => timing?.audio());
+    const result = await speakLocal(text, s.browserVoice, s.rate, controller.signal, () => {
+      systemSpeakingRef.current = true;
+      timing?.audio();
+    });
+    systemSpeakingRef.current = false;
     if (speechRef.current === controller) speechRef.current = null;
     if (runId !== runIdRef.current || result === 'stopped') return;
     setSpeechIssue(result === 'done' ? '' : result === 'unavailable'
       ? 'No compatible local voice. Install one or choose another voice in Settings.'
       : 'System speech failed. Your message is in the transcript.');
     return result === 'done';
+  }, []);
+
+  // KIM's own voice if it is installed, otherwise the voice built into Windows.
+  const kimOrWindows = useCallback(async (text: string, signal: AbortSignal) => {
+    const s = settingsRef.current;
+    const sound = await kimVoiceOr(
+      text,
+      () => synthesizeSpeech(text, { voiceId: s.kokoroVoice, speed: s.rate, signal }),
+      () => !!localVoice(installedVoices(), '', /[\u0900-\u097f]/.test(text)),
+      signal,
+    );
+    setUsingWindowsVoice(typeof sound === 'string');
+    return sound;
   }, []);
 
   const stopSession = useCallback(() => {
@@ -412,8 +432,7 @@ export function UltronPage() {
         abort.signal,
         async (clean, signal) => {
           timing?.preparing();
-          return s.engine === 'browser' ? clean
-            : synthesizeSpeech(clean, { voiceId: s.kokoroVoice, speed: s.rate, signal });
+          return s.engine === 'browser' ? clean : kimOrWindows(clean, signal);
         },
         async (value) => {
           if (runId !== runIdRef.current) throw new Error('Interrupted');
@@ -526,7 +545,7 @@ export function UltronPage() {
       abortRef.current = null;
       resume();
     },
-    [go, orbBeat, playBrowser, playKokoro, resume, say, stopSession],
+    [go, kimOrWindows, orbBeat, playBrowser, playKokoro, resume, say, stopSession],
   );
 
   /** Speak a server event (fired reminder, morning brief) without asking the model. */
@@ -541,11 +560,11 @@ export function UltronPage() {
       for (const part of shown.match(/[^.!?…।]+[.!?…।]*\s*/g) || [shown]) {
         if (runId !== runIdRef.current) return;
         if (s.engine !== 'browser') {
-          const blob = await synthesizeSpeech(part, { voiceId: s.kokoroVoice, speed: s.rate }).catch(() => null);
-          if (runId !== runIdRef.current) return;
           try {
-            if (!blob) throw new Error();
-            await playKokoro(blob, runId);
+            const sound = await kimOrWindows(part, new AbortController().signal);
+            if (runId !== runIdRef.current) return;
+            if (typeof sound === 'string') await playBrowser(sound, runId);
+            else await playKokoro(sound, runId);
           } catch {
             if (runId === runIdRef.current) setSpeechIssue('Kokoro is unavailable. Your notification is in the transcript.');
             break;
@@ -556,7 +575,7 @@ export function UltronPage() {
       spokeAtRef.current = performance.now();
       resume();
     },
-    [go, playBrowser, playKokoro, resume, say],
+    [go, kimOrWindows, playBrowser, playKokoro, resume, say],
   );
 
   // Reminders and the morning brief. While this page is listening it speaks
@@ -962,7 +981,7 @@ export function UltronPage() {
         const face = faceRef.current;
         if (face && !document.hidden) {
           // rms() just filled buf from playback. Never pass microphone samples.
-          const pose = avatarPose(p, desktopPhase.current, playback ? buf : null);
+          const pose = avatarPose(p, desktopPhase.current, playback ? buf : null, systemSpeakingRef.current ? t : null);
           if (face.dataset.state !== pose.state) face.dataset.state = pose.state;
           if (face.dataset.mouth !== pose.mouth) face.dataset.mouth = pose.mouth;
         }
@@ -1134,7 +1153,7 @@ export function UltronPage() {
             <dt>Ears</dt>
             <dd>Whisper · local</dd>
             <dt>Voice</dt>
-            <dd>{settings.engine === 'browser' ? localVoice(voices, settings.browserVoice)?.name.replace(/^Microsoft /, '') || 'Unavailable' : `Kokoro · ${settings.kokoroVoice}`}</dd>
+            <dd>{settings.engine === 'browser' ? localVoice(voices, settings.browserVoice)?.name.replace(/^Microsoft /, '') || 'Unavailable' : usingWindowsVoice ? 'Windows' : `Kokoro · ${settings.kokoroVoice}`}</dd>
           </dl>
           <button className="jv-reset jv-check-services" onClick={() => void checkServices()} disabled={checking}>
             {checking ? 'Checking…' : 'Check local services'}
