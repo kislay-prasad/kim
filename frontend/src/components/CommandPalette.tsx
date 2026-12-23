@@ -9,6 +9,7 @@ import {
   getCloudKeyStatus,
   saveCloudKey,
 } from '../lib/api';
+import { ServiceSwitch, useOnlineServices } from './OnlineServices';
 
 /** Popular models that users can download from the catalogue. */
 const CATALOGUE_MODELS = [
@@ -28,6 +29,7 @@ const CATALOGUE_MODELS = [
 
 /** Cloud provider definitions */
 interface CloudProvider {
+  service: string;
   name: string;
   envKey: string;
   models: Array<{ id: string; desc: string }>;
@@ -35,6 +37,7 @@ interface CloudProvider {
 
 const CLOUD_PROVIDERS: CloudProvider[] = [
   {
+    service: 'openai',
     name: 'OpenAI',
     envKey: 'OPENAI_API_KEY',
     models: [
@@ -44,6 +47,7 @@ const CLOUD_PROVIDERS: CloudProvider[] = [
     ],
   },
   {
+    service: 'anthropic',
     name: 'Anthropic',
     envKey: 'ANTHROPIC_API_KEY',
     models: [
@@ -53,6 +57,7 @@ const CLOUD_PROVIDERS: CloudProvider[] = [
     ],
   },
   {
+    service: 'google',
     name: 'Google',
     envKey: 'GEMINI_API_KEY',
     models: [
@@ -62,6 +67,7 @@ const CLOUD_PROVIDERS: CloudProvider[] = [
     ],
   },
   {
+    service: 'openrouter',
     name: 'OpenRouter',
     envKey: 'OPENROUTER_API_KEY',
     models: [
@@ -71,6 +77,7 @@ const CLOUD_PROVIDERS: CloudProvider[] = [
     ],
   },
   {
+    service: 'atlascloud',
     name: 'Atlas Cloud',
     envKey: 'ATLASCLOUD_API_KEY',
     models: [
@@ -108,6 +115,7 @@ export function CommandPalette() {
 
   const installedIds = new Set(models.map((m) => m.id));
   const desktopKeyStorage = isTauri();
+  const online = useOnlineServices();
 
   const refreshCloudKeyStatus = useCallback(async () => {
     if (!desktopKeyStorage) {
@@ -326,6 +334,11 @@ export function CommandPalette() {
             <Check size={12} /> Downloaded {pullSuccess} successfully
           </div>
         )}
+        {tab === 'cloud' && online.error && (
+          <div className="px-4 py-2 text-xs" style={{ color: 'var(--color-error)' }}>
+            {online.error}
+          </div>
+        )}
         {tab === 'cloud' && cloudKeyError && (
           <div className="px-4 py-2 text-xs" style={{ color: 'var(--color-error)', background: 'rgba(220,38,38,0.05)' }}>
             {cloudKeyError}
@@ -446,7 +459,7 @@ export function CommandPalette() {
             <div className="px-4 py-2">
               <div className="text-[11px] mb-3" style={{ color: 'var(--color-text-tertiary)' }}>
                 {desktopKeyStorage
-                  ? 'Add your API keys to use cloud models. Keys are stored in secure desktop storage.'
+                  ? 'Online models are off until you switch a service on. Keys are stored in secure desktop storage.'
                   : 'Configure cloud provider keys in the server environment to use cloud models.'}
               </div>
 
@@ -456,6 +469,7 @@ export function CommandPalette() {
                 const hasKey = hasSavedKey || !!key.trim();
                 const isVisible = showKeys[provider.envKey];
                 const isSaving = savingKey === provider.envKey;
+                const allowed = online.isEnabled(provider.service);
 
                 return (
                   <div key={provider.name} className="mb-4">
@@ -464,9 +478,16 @@ export function CommandPalette() {
                       <span className="text-xs font-medium" style={{ color: 'var(--color-text)' }}>{provider.name}</span>
                       {hasKey && (
                         <span className="text-[10px] px-1.5 py-0.5 rounded-full" style={{ background: 'color-mix(in srgb, var(--color-success) 10%, transparent)', color: 'var(--color-success)' }}>
-                          Connected
+                          Key saved
                         </span>
                       )}
+                      <span className="ml-auto">
+                        <ServiceSwitch
+                          name={provider.name}
+                          enabled={allowed}
+                          onChange={(on) => void online.toggle(provider.service, on)}
+                        />
+                      </span>
                     </div>
 
                     {/* API key input */}
@@ -503,7 +524,7 @@ export function CommandPalette() {
                     </div>
 
                     {/* Models for this provider (only show if key is set) */}
-                    {hasKey && (
+                    {hasKey && allowed && (
                       <div className="ml-5 flex flex-col gap-1">
                         {provider.models.map((model) => {
                           const isActive = model.id === selectedModel;

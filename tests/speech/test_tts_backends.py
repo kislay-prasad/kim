@@ -988,3 +988,9 @@ def test_elevenlabs_missing_key_raises(monkeypatch):
     monkeypatch.delenv("ELEVENLABS_API_KEY", raising=False)
     with pytest.raises(RuntimeError, match="ELEVENLABS_API_KEY"):
         ElevenLabsTTSBackend().synthesize("Hello")
+
+
+@pytest.fixture(autouse=True)
+def _online_services_switched_on(monkeypatch):
+    """These tests exercise the provider adapters, so the owner switch is on."""
+    monkeypatch.setattr("ultron.core.online_services.is_enabled", lambda _: True)

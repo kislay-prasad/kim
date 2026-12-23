@@ -7,6 +7,7 @@ from typing import List
 
 import httpx
 
+from ultron.core import online_services
 from ultron.core.registry import TTSRegistry
 from ultron.speech.tts import TTSBackend, TTSResult
 
@@ -56,6 +57,7 @@ class OpenAITTSBackend(TTSBackend):
         speed: float = 1.0,
         output_format: str = "mp3",
     ) -> TTSResult:
+        online_services.require("openai")
         if not self._api_key:
             raise RuntimeError("OPENAI_API_KEY not set")
 
@@ -79,4 +81,6 @@ class OpenAITTSBackend(TTSBackend):
         return ["alloy", "echo", "fable", "onyx", "nova", "shimmer"]
 
     def health(self) -> bool:
+        if not online_services.is_enabled("openai"):
+            return False
         return bool(self._api_key)

@@ -11,6 +11,7 @@ import {
   resolveChatEngine,
 } from '../../lib/chat-telemetry';
 import { MicButton } from './MicButton';
+import { SelectedModelNotice } from '../OnlineServices';
 import { useSpeech } from '../../hooks/useSpeech';
 import type {
   ChatMessage,
@@ -87,6 +88,7 @@ export function InputArea() {
 
   const activeId = useAppStore((s) => s.activeId);
   const selectedModel = useAppStore((s) => s.selectedModel);
+  const installedModels = useAppStore((s) => s.models);
   const streamState = useAppStore((s) => s.streamState);
   const messages = useAppStore((s) => s.messages);
   const speechEnabled = useAppStore((s) => s.settings.speechEnabled);
@@ -598,6 +600,7 @@ export function InputArea() {
           </div>
         )}
       </div>
+      <SelectedModelNotice model={selectedModel} installed={installedModels.map((m) => m.id)} />
       <div
         className="flex items-center gap-2 rounded-2xl px-4 py-3 transition-shadow"
         style={{

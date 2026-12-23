@@ -160,8 +160,12 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
     engine = request.app.state.engine
     agent = getattr(request.app.state, "agent", None)
     model = request_body.model
+    # An online model receives only the conversation itself: no local agent or
+    # its PC tools, no saved memory and no persona files.
+    online_model = await asyncio.to_thread(_uses_direct_cloud_router, engine, model)
     use_server_agent = (
         agent is not None
+        and not online_model
         and not request_body.tools
         and (not request_body.stream or bool(getattr(agent, "_tools", None)))
     )
@@ -171,6 +175,7 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
     memory_backend = getattr(request.app.state, "memory_backend", None)
     if (
         config is not None
+        and not online_model
         and config.agent.context_from_memory
         and request_body.messages
     ):
@@ -357,6 +362,7 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
             bus=bus,
             complexity_info=complexity_info,
             app_config=config,
+            online_model=online_model,
         )
 
     # Hand the completed exchange to the background memory service.
@@ -520,10 +526,12 @@ def _handle_direct(
     bus=None,
     complexity_info=None,
     app_config=None,
+    online_model: bool = False,
 ) -> ChatCompletionResponse:
     """Direct engine call without agent."""
     messages = _to_messages(req.messages)
-    messages = _ensure_identity_prompt(messages, app_config)
+    if not online_model:
+        messages = _ensure_identity_prompt(messages, app_config)
     kwargs: dict[str, Any] = {}
     if req.tools:
         kwargs["tools"] = req.tools
@@ -989,7 +997,6 @@ async def _handle_stream(
     from ultron.server.cloud_router import stream_cloud, stream_local
 
     messages = _to_messages(req.messages)
-    messages = _ensure_identity_prompt(messages, app_config)
     chunk_id = f"chatcmpl-{uuid.uuid4().hex[:12]}"
 
     # Last user message — recorded as the trace query.
@@ -1002,6 +1009,8 @@ async def _handle_stream(
     # Route directly to the right backend — bypasses engine routing entirely
     # so broken MultiEngine state can never misdirect requests.
     use_cloud = await asyncio.to_thread(_uses_direct_cloud_router, engine, model)
+    if not use_cloud:
+        messages = _ensure_identity_prompt(messages, app_config)
     telemetry_engine = (
         "cloud" if use_cloud else (_engine_key_for_model(engine, model) or "ollama")
     )

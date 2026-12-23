@@ -14,6 +14,7 @@ from typing import Any, Sequence
 
 import httpx
 
+from ultron.core import online_services
 from ultron.core.paths import get_config_dir
 from ultron.core.types import Message
 
@@ -378,6 +379,8 @@ async def stream_cloud(
 ) -> AsyncIterator[str]:
     """Stream tokens from a cloud provider for the given model."""
     provider = get_provider(model)
+    if provider is not None:
+        online_services.require(provider)
 
     if provider == "openai":
         async for token in _stream_openai(model, messages, temperature, max_tokens):

@@ -6,6 +6,7 @@ import io
 import os
 from typing import List, Optional
 
+from ultron.core import online_services
 from ultron.core.registry import SpeechRegistry
 from ultron.speech._stubs import SpeechBackend, TranscriptionResult
 
@@ -35,6 +36,7 @@ class OpenAIWhisperBackend(SpeechBackend):
         language: Optional[str] = None,
     ) -> TranscriptionResult:
         """Transcribe audio using OpenAI's Whisper API."""
+        online_services.require("openai")
         if self._client is None:
             raise RuntimeError("OpenAI client not initialized (missing API key?)")
 
@@ -58,6 +60,8 @@ class OpenAIWhisperBackend(SpeechBackend):
         )
 
     def health(self) -> bool:
+        if not online_services.is_enabled("openai"):
+            return False
         return self._client is not None and bool(self._api_key)
 
     def supported_formats(self) -> List[str]:

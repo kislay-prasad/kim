@@ -55,3 +55,9 @@ def test_openai_whisper_health_no_key():
         backend._client = None
         backend._api_key = ""
         assert backend.health() is False
+
+
+@pytest.fixture(autouse=True)
+def _online_services_switched_on(monkeypatch):
+    """These tests exercise the provider adapters, so the owner switch is on."""
+    monkeypatch.setattr("ultron.core.online_services.is_enabled", lambda _: True)

@@ -191,3 +191,9 @@ def test_http_reload_is_retired(body, monkeypatch, tmp_path):
     assert "fixture" not in response.text
     assert app.state.engine is engine
     assert os.environ["GEMINI_API_KEY"] == "fixture-original"
+
+
+@pytest.fixture(autouse=True)
+def _online_services_switched_on(monkeypatch):
+    """These tests exercise the provider adapters, so the owner switch is on."""
+    monkeypatch.setattr("ultron.core.online_services.is_enabled", lambda _: True)

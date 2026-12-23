@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Tuple
 
 import httpx
 
+from ultron.core import online_services
 from ultron.core.registry import EngineRegistry
 from ultron.core.types import Message
 from ultron.engine._base import (
@@ -226,6 +227,30 @@ def _is_openai_model(model: str) -> bool:
     if m in (name.lower() for name in _OPENAI_MODELS):
         return True
     return m.startswith(_OPENAI_PREFIXES)
+
+
+def _require_online(model: str) -> None:
+    """Refuse unless the owner turned on the service that would serve *model*.
+
+    Mirrors the dispatch order in ``generate``/``stream``.
+    """
+    if _is_codex_model(model):
+        service = "openai"
+    elif _is_openrouter_model(model):
+        service = "openrouter"
+    elif _is_atlascloud_model(model):
+        service = "atlascloud"
+    elif _is_minimax_model(model):
+        service = "minimax"
+    elif _is_deepseek_model(model):
+        service = "deepseek"
+    elif _is_anthropic_model(model):
+        service = "anthropic"
+    elif _is_google_model(model):
+        service = "google"
+    else:
+        service = "openai"
+    online_services.require(service)
 
 
 def _is_openai_reasoning_model(model: str) -> bool:
@@ -1331,6 +1356,7 @@ class CloudEngine(InferenceEngine):
         max_tokens: int = 1024,
         **kwargs: Any,
     ) -> Dict[str, Any]:
+        _require_online(model)
         kw = dict(
             model=model,
             temperature=temperature,
@@ -1362,6 +1388,7 @@ class CloudEngine(InferenceEngine):
         max_tokens: int = 1024,
         **kwargs: Any,
     ) -> AsyncIterator[str]:
+        _require_online(model)
         kw = dict(
             model=model,
             temperature=temperature,
@@ -2046,6 +2073,7 @@ class CloudEngine(InferenceEngine):
         **kwargs: Any,
     ) -> AsyncIterator[StreamChunk]:
         """Yield StreamChunks with content, tool_calls, and finish_reason."""
+        _require_online(model)
         kw = dict(
             model=model,
             temperature=temperature,

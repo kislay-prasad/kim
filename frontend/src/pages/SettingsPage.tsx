@@ -38,6 +38,7 @@ import {
 import { isAutoUpdateDisabled, setAutoUpdateDisabled } from '../components/Desktop/UpdateChecker';
 
 const CLOUD_KEY_STATUS_CHANGED = 'openjarvis-cloud-key-status-changed';
+import { OnlineServiceSettings } from '../components/OnlineServices';
 
 function OllamaModelList() {
   const [models, setModels] = useState<Array<{ name: string; size: number }>>([]);
@@ -628,6 +629,12 @@ export function SettingsPage() {
                 <CloudProviderStatus label="OpenRouter" keyName="OPENROUTER_API_KEY" />
                 <CloudProviderStatus label="Atlas Cloud" keyName="ATLASCLOUD_API_KEY" />
               </div>
+            </SettingRow>
+          </Section>
+
+          <Section title="Online services">
+            <SettingRow label="Allow online models" description="Each is off until you turn it on. A saved API key alone does not turn it on. When on, the chats you send with its models leave this PC.">
+              <OnlineServiceSettings />
             </SettingRow>
           </Section>
 

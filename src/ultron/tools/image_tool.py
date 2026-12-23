@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from typing import Any
 
+from ultron.core import online_services
 from ultron.core.registry import ToolRegistry
 from ultron.core.types import ToolResult
 from ultron.tools._stubs import BaseTool, ToolSpec
@@ -84,6 +85,13 @@ class ImageGenerateTool(BaseTool):
                 content=(
                     f"Unsupported provider '{provider}'. Only 'openai' is supported."
                 ),
+                success=False,
+            )
+
+        if not online_services.is_enabled("openai"):
+            return ToolResult(
+                tool_name="image_generate",
+                content="OpenAI is turned off. Turn it on in Settings.",
                 success=False,
             )
 

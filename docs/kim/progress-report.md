@@ -77,16 +77,28 @@ Every review listed as pending in the previous report is now on `kim/desktop-loc
 
 Hosted runners, simulated devices and injected transcripts do not establish microphone, speaker, GPU or laptop behavior.
 
-### Provider policy gaps
+### Online model services
 
-The approved inference routes are local Ollama and direct Gemini by explicit choice. The voice path and the local speech registries enforce this. Other inherited paths do not. These findings come from source review and one offline probe. No live request was sent.
+**Owner decision, 23 December:** online chat services are allowed as an opt-in. Each is off until the owner turns it on, KIM shows when a chat is online, and it never switches to one silently. This replaces the earlier rule that limited chat models to local Ollama and direct Gemini.
+
+The change is in review in [#198](https://github.com/kislay-prasad/kim/pull/198). It is not yet integrated or tried on the laptop, and no live request was sent to any service.
+
+| Behaviour in #198 | Automated evidence and limit |
+|---|---|
+| OpenAI, Anthropic, Google Gemini, OpenRouter, Atlas Cloud, MiniMax and DeepSeek chat requests are refused while off, even with a saved key | [`test_online_services.py`](../../tests/server/test_online_services.py) covers the direct router and the cloud engine with dummy keys. |
+| An online chat from the main screen gets the typed conversation only, with no local agent or PC tools, saved memory or persona files | Tested on the streaming route with a fake service. Earlier turns of the same conversation are sent, including local replies. |
+| OpenAI image generation, transcription and speech need the OpenAI switch | Unit tests. |
+| Switches sit in Settings and the model picker, and the chat box shows an online or off notice | Frontend tests. The Settings switches were also clicked in a Linux browser against a local backend. |
+
+Not covered by the switches:
 
 | Finding | Evidence and limit |
 |---|---|
-| The general chat route can select other cloud providers | [`cloud_router.py`](https://github.com/kislay-prasad/kim/blob/4c003a92657e9ecfec673c4d8a05350404e01bf8/src/ultron/server/cloud_router.py) contains OpenAI, Anthropic, OpenRouter, MiniMax and Atlas Cloud clients. With an Ollama engine and networking blocked, `_uses_direct_cloud_router` in [`routes.py`](https://github.com/kislay-prasad/kim/blob/4c003a92657e9ecfec673c4d8a05350404e01bf8/src/ultron/server/routes.py) returned true for example model names from each of them and for Gemini. A request also needs a stored key and that model selected. |
-| Settings accepts keys for unapproved providers | [`SettingsPage.tsx`](https://github.com/kislay-prasad/kim/blob/4c003a92657e9ecfec673c4d8a05350404e01bf8/frontend/src/pages/SettingsPage.tsx) offers fields for OpenAI, Anthropic, OpenRouter and Atlas Cloud. |
+| Choosing Gemini in voice chat still works without the Gemini switch | It is its own explicit choice on the Voice Mode screen. |
+| Research agents under `agents/hybrid` create their own provider clients | No default configuration selecting them was found. |
+| Separately configured LiteLLM, NIM or custom endpoints | Selecting one is a deliberate setup step. |
 | An OmniRoute engine remains | [`openai_compat_engines.py`](https://github.com/kislay-prasad/kim/blob/4c003a92657e9ecfec673c4d8a05350404e01bf8/src/ultron/engine/openai_compat_engines.py) defines it. No default configuration selecting it was found. |
-| Telegram voice replies try online Edge TTS first | [`telegram.py`](https://github.com/kislay-prasad/kim/blob/4c003a92657e9ecfec673c4d8a05350404e01bf8/src/ultron/channels/telegram.py) calls [`ultron_voice.py`](https://github.com/kislay-prasad/kim/blob/4c003a92657e9ecfec673c4d8a05350404e01bf8/src/ultron/ultron_voice.py) before local Kokoro. Edge TTS is an unresolved owner decision and is not approved. This needs the Telegram channel to be configured. |
+| Telegram voice replies try online Edge TTS first | [`telegram.py`](https://github.com/kislay-prasad/kim/blob/4c003a92657e9ecfec673c4d8a05350404e01bf8/src/ultron/channels/telegram.py) calls [`ultron_voice.py`](https://github.com/kislay-prasad/kim/blob/4c003a92657e9ecfec673c4d8a05350404e01bf8/src/ultron/ultron_voice.py) before local Kokoro. Edge TTS is still an unresolved owner decision. This needs the Telegram channel to be configured. |
 | `render.yaml` describes a public OpenAI-backed server | The file enables automatic deployment. No evidence of an active deployment was found. |
 
 ## Changes since the first audit
@@ -266,7 +278,7 @@ PYTHONPATH="$PWD/src" PYTHONDONTWRITEBYTECODE=1 python -m pytest tests/server te
 
 ## Recommended order of work
 
-1. **Close the provider policy gaps, then verify isolation on Windows.** Block the unapproved providers listed above in the backend, remove their Settings fields and add refusal tests with dummy keys. [Startup](https://github.com/kislay-prasad/kim/blob/c2236726eeed50d51107ff8325105b0cd01f9b1e/src/ultron/cli/serve.py#L268-L365) now pins configured or explicit Ollama, skips ambient cloud initialization and checks installed models. [Local chat and vision](https://github.com/kislay-prasad/kim/blob/75ff93d3246f745c943ebd49e499dd04f8310b52/src/ultron/server/voice_ollama.py#L110) reject ambiguous remote metadata. Run the packaged desktop with dummy keys, proxy settings, an unavailable model and network monitoring. Verify every entry point uses only the chosen local model or fails clearly. Allow Gemini direct only by explicit choice. Claude Desktop remains a launchable application.
+1. **Verify model isolation on Windows.** After #198 is integrated, run the packaged desktop with dummy keys, proxy settings, an unavailable model and network monitoring. With every switch off, verify each entry point uses only the chosen local model or fails clearly. Turn one service on and confirm only that service is contacted. [Startup](https://github.com/kislay-prasad/kim/blob/c2236726eeed50d51107ff8325105b0cd01f9b1e/src/ultron/cli/serve.py#L268-L365) pins configured or explicit Ollama and [local chat and vision](https://github.com/kislay-prasad/kim/blob/75ff93d3246f745c943ebd49e499dd04f8310b52/src/ultron/server/voice_ollama.py#L110) reject ambiguous remote metadata. Claude Desktop remains a launchable application.
 2. **Prove one control path.** Trace tray, command centre, shortcuts, legacy tools and roles through one orchestrator, permission system and memory. Require approval by default for every consequential action. Test cancellation, stale targets, account changes, revocation and restart across surfaces. Prioritize F03, F15, F38, F39 and F41.
 3. **Prove the independent Windows installation and daily voice loop.** Install on a clean Windows 11 account without developer tools. Test offline launch, wake, microphone changes, interruption, speech output, reboot, recovery and uninstall. Exercise F08, F09, F14, F21, F24 and F31 against real files, windows and reminders.
 4. **Resolve product decisions before enabling sensitive integrations.** F27 and F28 need participant consent and withdrawal rules. F32 references a section 7b absent from the supplied architecture review, which goes from section 7 to 8. Recover the test-contact criteria before sign-off. F33 needs a licensed, approved model path within the existing provider policy. F40 needs publisher trust governance. Keep F42 and F43 disabled until pairing, revocation and reduced privileges pass review.
@@ -276,7 +288,7 @@ PYTHONPATH="$PWD/src" PYTHONDONTWRITEBYTECODE=1 python -m pytest tests/server te
 | Area | Recommended default | Alternative and trade-off |
 |---|---|---|
 | Edge TTS | Block it and use local Kokoro only. | Allowing it as a fallback sends reply text to an online service and needs explicit approval. |
-| Inherited cloud providers | Refuse them in the backend and hide them in Settings. | Removing the inherited code entirely is cleaner but touches more files and tests. |
+| OmniRoute | Leave it unselected. It is outside the opt-in decision. | Adding it as a switchable service needs explicit approval. |
 | F27 and F28 | Keep capture off. Require reviewed jurisdiction rules, explicit all-party consent per session, immediate withdrawal and deletion controls. Use synthetic fixtures only pending agreement. | A policy for specific jurisdictions requires legal review and clear retention limits. |
 | F33 | Keep generation off. Evaluate a licensed local model within the memory budget before any installation. | A separately approved direct Gemini image capability could reduce local GPU demand but sends content off-device. No cloud image path is approved here. |
 | F32 | Obtain the original section 7b contact tests. | Approve replacement criteria covering recipient identity, preview changes, cancellation and independently confirmed delivery. |

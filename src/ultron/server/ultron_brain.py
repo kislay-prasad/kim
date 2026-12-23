@@ -29,6 +29,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
+from ultron.core import online_services
 from ultron.server import (
     app_tracker,
     clipboard_history,
@@ -1846,6 +1847,28 @@ def diagnostics(request: Request, response: Response) -> dict[str, str]:
     _check(request)
     response.headers["Cache-Control"] = "no-store"
     return voice_diagnostics.report(LOCAL_URL, _server_model(request))
+
+
+class _OnlineServiceRequest(BaseModel):
+    service: str = Field(min_length=1, max_length=32)
+    enabled: bool
+
+
+@ultron_router.get("/v1/ultron/online-services")
+def online_service_switches(request: Request, response: Response) -> dict[str, Any]:
+    _check(request)
+    response.headers["Cache-Control"] = "no-store"
+    return {"services": online_services.status()}
+
+
+@ultron_router.post("/v1/ultron/online-services")
+def set_online_service(req: _OnlineServiceRequest, request: Request) -> dict[str, Any]:
+    _check(request, json_body=True)
+    try:
+        online_services.set_enabled(req.service, req.enabled)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"services": online_services.status()}
 
 
 @ultron_router.get("/v1/ultron/projects")
