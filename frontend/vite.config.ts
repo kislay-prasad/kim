@@ -23,6 +23,9 @@ export default defineConfig({
     react(),
     tailwindcss(),
     VitePWA({
+      // The desktop app ships its screens inside the program. A saved copy
+      // would go on being shown after an update.
+      disable: process.env.npm_lifecycle_event === 'build:tauri',
       registerType: 'autoUpdate',
       manifest: {
         name: 'KIM',

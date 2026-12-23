@@ -2158,6 +2158,16 @@ const MANAGED_CLOUD_KEY_NAMES: &[&str] = &[
     "TAVILY_API_KEY",
 ];
 
+/// Earlier builds saved copies of their screens in a browser cache that kept
+/// being shown after an update. Settings and history are stored elsewhere.
+fn drop_saved_screens(app_data: &std::path::Path) {
+    let cache = app_data
+        .join("EBWebView")
+        .join("Default")
+        .join("Service Worker");
+    let _ = std::fs::remove_dir_all(cache);
+}
+
 /// The KIM folder. An earlier install keeps its folder under the old name.
 fn kim_home() -> std::path::PathBuf {
     home_under(std::path::Path::new(&home_dir()))
@@ -3275,6 +3285,11 @@ async fn hide_overlay() -> Result<(), String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let context = tauri::generate_context!();
+    // Before any window exists, so the screens shipped in this build are shown.
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        drop_saved_screens(&std::path::Path::new(&local).join(&context.config().identifier));
+    }
     let backend: SharedBackend = Arc::new(Mutex::new(BackendManager::default()));
     let configured_at_launch = match read_configured_inference_config() {
         Some(cfg) if cfg.confirmed => {
@@ -3469,7 +3484,7 @@ pub fn run() {
                 }
             }
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building KIM Desktop")
         .run(move |_app, event| {
             if let tauri::RunEvent::ExitRequested { .. } = event {
@@ -4548,6 +4563,21 @@ mod tests {
                 std::env::remove_var("APPIMAGE");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod saved_screen_tests {
+    #[test]
+    fn only_the_saved_screens_are_removed() {
+        let app = std::env::temp_dir().join(format!("kim-screens-{}", std::process::id()));
+        let profile = app.join("EBWebView").join("Default");
+        std::fs::create_dir_all(profile.join("Service Worker").join("CacheStorage")).unwrap();
+        std::fs::create_dir_all(profile.join("Local Storage")).unwrap();
+        super::drop_saved_screens(&app);
+        assert!(!profile.join("Service Worker").exists());
+        assert!(profile.join("Local Storage").exists());
+        std::fs::remove_dir_all(app).unwrap();
     }
 }
 
