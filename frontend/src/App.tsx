@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
+import { wantsHandsFree } from './lib/handsFree';
 import { Routes, Route, useNavigate } from 'react-router';
 import { listenForVoiceShortcut } from './lib/voiceShortcut';
 import { Layout } from './components/Layout';
@@ -171,6 +172,10 @@ export default function App() {
   const toggleSystemPanel = useAppStore((s) => s.toggleSystemPanel);
 
   const navigate = useNavigate();
+  useEffect(() => {
+    // "Hey Kim" is heard by Voice Mode, so open it at launch when asked to.
+    if (setupDone && isTauri() && wantsHandsFree()) navigate('/ultron');
+  }, [navigate, setupDone]);
   useEffect(() => {
     if (!setupDone || !isTauri()) return;
     return listenForVoiceShortcut(() => {

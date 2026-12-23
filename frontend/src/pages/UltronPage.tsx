@@ -16,7 +16,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type React from 'react';
 import { useNavigate } from 'react-router';
 import { FolderKanban, History, Mic, MicOff, Send, Settings2, Shapes, Square, X } from 'lucide-react';
-import { authHeaders } from '../lib/api';
+import { authHeaders, isTauri } from '../lib/api';
+import { startFrameLoop } from '../lib/frameLoop';
+import { setBackgroundListening, showKim, wantsHandsFree } from '../lib/handsFree';
 import { voiceFetch, synthesizeSpeech, transcribeAudio } from '../lib/localVoice';
 import { VoiceTiming } from '../lib/voiceTiming';
 import { OrderedSpeech } from '../lib/orderedSpeech';
@@ -57,6 +59,7 @@ type Settings = {
   callMe: string;
   creator: string; // used only on this PC, never sent to the cloud model
   wakeWord: boolean;
+  handsFree: boolean;
   sensitivity: number; // 1 (noisy room) .. 5 (quiet room)
   pauseMs: number; // silence that ends your sentence
   bargeIn: boolean; // talking while KIM speaks interrupts it
@@ -74,6 +77,7 @@ const DEFAULTS: Settings = {
   callMe: 'sir',
   creator: '',
   wakeWord: false,
+  handsFree: false,
   sensitivity: 3,
   pauseMs: 1600,
   bargeIn: true,
@@ -576,7 +580,7 @@ export function UltronPage() {
             say({ role: 'system', text: d.suggestion });
           }
           for (const ev of d?.events ?? []) {
-            if (!previewRef.current && !dictating.current && canAnnounceEvent(ev) && !document.hidden && tourRef.current === null
+            if (!previewRef.current && !dictating.current && canAnnounceEvent(ev) && (!document.hidden || settingsRef.current.handsFree) && tourRef.current === null
                 && capture.beginAnnouncement(phaseRef.current, vadRef.current, awakeRef.current)) {
               void announce(ev.text);
             } else say({ role: 'system', text: ev.text });
@@ -660,7 +664,10 @@ export function UltronPage() {
         const awake = Date.now() < awakeRef.current;
         const command = voiceCommand(said, awake);
         if (command === null) return ignore('say “Hey Kim” first');
-        if (!awake) orbBeat('wakeAt');
+        if (!awake) {
+          orbBeat('wakeAt');
+          if (isTauri() && settingsRef.current.handsFree) void showKim().catch(() => undefined);
+        }
         if (!command) {
           awakeRef.current = Date.now() + FOLLOW_UP_MS;
           setAwakeUntil(awakeRef.current);
@@ -858,6 +865,33 @@ export function UltronPage() {
     logRef.current?.scrollTo({ top: logRef.current.scrollHeight });
   }, [log]);
 
+  // Always listening: open the microphone without a click. A few tries, because
+  // Windows may still be starting its audio. Turning the mic off stays off.
+  useEffect(() => {
+    if (!isTauri() || !wantsHandsFree()) return;
+    void setBackgroundListening(true).catch(() => undefined);
+    let tries = 0;
+    let id: ReturnType<typeof setTimeout>;
+    const open = () => {
+      if (streamRef.current) return;
+      void startMic();
+      if (++tries < 4) id = setTimeout(open, 5000);
+    };
+    open();
+    return () => clearTimeout(id);
+  }, [startMic]);
+
+  const setHandsFree = async (on: boolean) => {
+    try {
+      await setBackgroundListening(on);
+    } catch {
+      say({ role: 'system', text: 'Could not change the Windows start-up setting.' });
+      return;
+    }
+    update(on ? { handsFree: true, wakeWord: true } : { handsFree: false });
+    if (on && !streamRef.current) void startMic();
+  };
+
   // ------------------------------------------------------- VAD + spectrum loop
   useEffect(() => {
     const canvas = canvasRef.current!;
@@ -865,7 +899,6 @@ export function UltronPage() {
     const buf = new Float32Array(1024);
     let spin = 0;
     let lastT = 0;
-    let raf = 0;
     const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
 
     const rms = (a: AnalyserNode | null) => {
@@ -878,7 +911,6 @@ export function UltronPage() {
 
     let loudSince = 0;
     const frame = (t: number) => {
-      raf = requestAnimationFrame(frame);
       const p = phaseRef.current;
       const micLevel = rms(micAnalyserRef.current);
 
@@ -963,10 +995,7 @@ export function UltronPage() {
       });
       drawCore(g, size, settingsRef.current.design, spin, lvl, words);
     };
-    raf = requestAnimationFrame(frame);
-    return () => {
-      cancelAnimationFrame(raf);
-    };
+    return startFrameLoop(frame);
   }, [capture, finishUtterance, interrupt, resume, say, shutdown, startRecorder, stopSession]);
 
   // ------------------------------------------------------------------- view
@@ -1317,6 +1346,13 @@ export function UltronPage() {
               Mic sensitivity <output>{['Noisy room', 'Low', 'Normal', 'High', 'Quiet room'][settings.sensitivity - 1]}</output>
               <input type="range" min="1" max="5" step="1" value={settings.sensitivity} onChange={(e) => update({ sensitivity: Number(e.target.value) })} />
             </label>
+
+            {isTauri() && (
+              <label className="jv-check">
+                <input type="checkbox" checked={settings.handsFree} onChange={(e) => void setHandsFree(e.target.checked)} />
+                Always listen for “Hey Kim”: start with Windows and stay in the tray. The microphone stays on.
+              </label>
+            )}
 
             <label className="jv-check">
               <input type="checkbox" checked={settings.wakeWord} onChange={(e) => update({ wakeWord: e.target.checked })} />

@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
@@ -7,6 +8,24 @@ use tauri_plugin_autostart::MacosLauncher;
 use tokio::sync::Mutex;
 
 const OLLAMA_PORT: u16 = 11434;
+
+/// Set while "Always listen for Hey Kim" is on: closing the window then only
+/// hides it, so the microphone keeps working from the tray.
+static BACKGROUND_LISTENING: AtomicBool = AtomicBool::new(false);
+
+#[tauri::command]
+fn set_background_listening(enabled: bool) {
+    BACKGROUND_LISTENING.store(enabled, Ordering::SeqCst);
+}
+
+#[tauri::command]
+fn show_kim_window(app: tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
 const ULTRON_PORT: u16 = 8000;
 #[cfg(not(all(target_os = "windows", target_arch = "aarch64")))]
 const DESKTOP_UV_SYNC_COMMAND: &str =
@@ -3301,6 +3320,13 @@ pub fn run() {
                 })
                 .build(app)?;
 
+            // Started by Windows: stay out of the way until "Hey Kim".
+            if configured_at_launch.is_some() && std::env::args().any(|a| a == "--hidden") {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.hide();
+                }
+            }
+
             // Create native macOS overlay panel
             #[cfg(target_os = "macos")]
             unsafe {
@@ -3360,6 +3386,8 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            set_background_listening,
+            show_kim_window,
             get_setup_status,
             get_api_base,
             desktop_voice_session,
@@ -3392,6 +3420,14 @@ pub fn run() {
             hide_overlay,
             get_overlay_conversation,
         ])
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" && BACKGROUND_LISTENING.load(Ordering::SeqCst) {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
         .build(tauri::generate_context!())
         .expect("error while building KIM Desktop")
         .run(move |_app, event| {
