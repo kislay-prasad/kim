@@ -8,12 +8,10 @@ function tone(hz: number, amp: number, rate = 48000) {
 }
 
 describe('offline face', () => {
-  it('uses local shapes without a scan, scripts or network assets', () => {
-    const svg = renderToStaticMarkup(<KimFace />);
-    expect(svg).not.toMatch(/<image|<script|<iframe|href=|https:|url\([^#]/i);
-    for (const pose of ['rest', 'narrow', 'open', 'round']) {
-      expect(svg).toContain('lip ' + pose);
-    }
+  it('is drawn on a local canvas, with no scan, scripts or network assets', () => {
+    const markup = renderToStaticMarkup(<KimFace />);
+    expect(markup).toContain('<canvas');
+    expect(markup).not.toMatch(/<image|<img|<script|<iframe|href=|https:/i);
   });
 
   it('resets on silence, interrupted speech, or unavailable playback', () => {

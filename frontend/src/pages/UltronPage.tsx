@@ -252,7 +252,7 @@ export function UltronPage() {
   };
 
   // The humanoid follows this window's voice, or the desktop app's wake-word voice when this window is idle.
-  const faceRef = useRef<SVGSVGElement>(null);
+  const faceRef = useRef<HTMLCanvasElement>(null);
   const desktopPhase = useRef<Phase>('idle');
   useEffect(() => {
     if (look !== 'humanoid') return;
@@ -1438,7 +1438,7 @@ const CSS = `
 .jv-wave i{width:2px;height:100%;background:var(--acc);transform:scaleY(calc(var(--h) * (.25 + var(--lvl) * .75)))}
 .jv-wave i:nth-child(even){background:var(--second)}
 .jv-humanoid{position:absolute;inset:0;z-index:0;pointer-events:none}
-.jv-humanoid .kim-face{position:absolute;top:45%;left:50%;transform:translate(-50%,-50%);height:min(60%,55vw);width:min(45%,480px);color:var(--acc)}
+.jv-humanoid .kim-face{position:absolute;top:44%;left:50%;transform:translate(-50%,-50%);height:min(70%,58vw);aspect-ratio:520/560}
 .jv-look-humanoid .jv-grid,.jv-look-humanoid .jv-wave{display:none}
 .jv-look-humanoid .jv-core{display:none}
 .jv-look-humanoid .jv-stage{grid-template-columns:minmax(220px,300px) 1fr minmax(220px,300px)}
