@@ -45,6 +45,17 @@
     },
     {
       "lockfile": "uv.lock",
+      "package": "pillow",
+      "version": "13.0.0",
+      "advisories": [
+        "GHSA-rr9w-vmjp-9cg9"
+      ],
+      "reason": "No fixed Pillow release exists: 13.0.0, the latest, is affected. The flaw is a crash in ImageMath integer division or modulo, and KIM does not use ImageMath. Accepted by the owner until a patched release ships.",
+      "upstream": "https://github.com/advisories/GHSA-rr9w-vmjp-9cg9",
+      "expires": "2027-01-11"
+    },
+    {
+      "lockfile": "uv.lock",
       "package": "setuptools",
       "version": "80.10.2",
       "advisories": [
