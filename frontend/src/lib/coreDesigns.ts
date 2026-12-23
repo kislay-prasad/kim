@@ -1,4 +1,4 @@
-/** The two Voice Mode designs: twin interlocked rings, and runes around a molten stone. */
+/** The two Voice Mode designs: twin interlocked rings, and streams of rune particles. */
 
 export const DESIGNS = {
   rings: {
@@ -82,23 +82,19 @@ export type Glyph = {
 
 const WORDS_LAST_S = 12;
 const OUTER = Array.from(toRunes('kim hears the voice of the one who made me'));
-const INNER = Array.from(toRunes('speak and it shall be done'));
 
 export function scriptGlyphs(words: Spoken[], t: number, level: number): Glyph[] {
   const loud = Math.max(0, Math.min(level, 1));
   const glyphs: Glyph[] = [];
-  // Two carved rings turning against each other.
-  for (const [runes, radius, speed, size] of [[OUTER, 0.88, 0.09, 0.075], [INNER, 0.6, -0.16, 0.062]] as const) {
-    runes.forEach((char, i) => {
-      const a = (i / runes.length) * TAU + t * speed;
-      // A wave of light runs round the ring.
-      const wave = Math.max(0, Math.sin(a * 2 - t * 2.4));
-      glyphs.push({
-        char, who: 'ring', x: Math.cos(a) * radius, y: Math.sin(a) * radius, angle: a + Math.PI / 2,
-        size, alpha: Math.min(1, 0.28 + wave * 0.3 + loud * 0.5), front: false,
-      });
+  // A carved ring around the streams, with a wave of light running round it.
+  OUTER.forEach((char, i) => {
+    const a = (i / OUTER.length) * TAU + t * 0.09;
+    const wave = Math.max(0, Math.sin(a * 2 - t * 2.4));
+    glyphs.push({
+      char, who: 'ring', x: Math.cos(a) * 0.9, y: Math.sin(a) * 0.9, angle: a + Math.PI / 2,
+      size: 0.07, alpha: Math.min(1, 0.28 + wave * 0.3 + loud * 0.5), front: false,
     });
-  }
+  });
   // What was said circles on a tilted orbit, passing behind the stone and over it.
   for (const { text, who, age } of words) {
     if (age >= WORDS_LAST_S) continue;
@@ -124,47 +120,103 @@ export function scriptGlyphs(words: Spoken[], t: number, level: number): Glyph[]
   return glyphs;
 }
 
-function drawStone(g: CanvasRenderingContext2D, size: number, t: number, level: number): void {
+/** A repeatable "random" number from 0 to 1. */
+const rnd = (i: number) => {
+  const x = Math.sin(i * 91.7) * 43758.5;
+  return x - Math.floor(x);
+};
+
+const PARTICLES = 540;
+const EMBERS = ['#fff0d0', '#ffd36b', '#ff9a2e', '#ff5a14'];
+
+/** A spark, or a rune when `rune` is its number in the alphabet. */
+export type Particle = { x: number; y: number; size: number; alpha: number; colour: number; rune: number | null };
+
+/** Five ribbons of particles that weave round each other and never settle. */
+export function runeStreams(t: number, level: number, lag = 0): Particle[] {
+  const loud = Math.max(0, Math.min(level, 1));
+  const time = t * 0.8 - lag;
+  return Array.from({ length: PARTICLES }, (_, i) => {
+    const stream = i % 5;
+    const v = time * (stream % 2 ? 1 : -1) + rnd(i) * TAU;
+    const wander = Math.sin(v * 3 + time * 2 + stream) * (14 + loud * 26) + (rnd(i + 3) - 0.5) * 14;
+    const radius = 92 * (1 + loud * 0.14) + wander;
+    const [x, y, z] = project3d(
+      Math.cos(v) * radius,
+      Math.sin(v * 2 + stream * 1.3) * 30 + (rnd(i + 4) - 0.5) * 12,
+      Math.sin(v) * radius,
+      stream * 0.63,
+      time + stream * 1.26,
+    );
+    const near = 360 / (360 - z);
+    const depth = Math.max(0, Math.min(1, (z + 110) / 220));
+    const rune = i % 4 === 0;
+    return {
+      // 188 is the radius these numbers were drawn for.
+      x: (x * near) / 188,
+      y: (y * near) / 188,
+      size: ((rune ? 9 + rnd(i) * 9 : 1.5 * (0.6 + rnd(i + 8))) * near * (1 + loud * 0.15)) / 188,
+      alpha: Math.min(1, (0.12 + depth * 0.68) * (rune ? 1.2 : 1)),
+      colour: i % 7 === 0 ? 0 : (i % 3) + 1,
+      rune: rune ? (i / 4) % FUTHARK.length : null,
+    };
+  });
+}
+
+function project3d(x: number, y: number, z: number, tilt: number, turn: number): [number, number, number] {
+  const y1 = y * Math.cos(tilt) - z * Math.sin(tilt);
+  const z1 = y * Math.sin(tilt) + z * Math.cos(tilt);
+  return [x * Math.cos(turn) + z1 * Math.sin(turn), y1, -x * Math.sin(turn) + z1 * Math.cos(turn)];
+}
+
+// Glowing runes are drawn once and then stamped: fast enough for hundreds.
+const sprites = new Map<number, HTMLCanvasElement>();
+
+function sprite(colour: number, rune: number): HTMLCanvasElement {
+  const key = colour * 100 + rune;
+  let canvas = sprites.get(key);
+  if (!canvas) {
+    canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 64;
+    const g = canvas.getContext('2d')!;
+    g.shadowColor = g.fillStyle = EMBERS[colour];
+    g.shadowBlur = 7;
+    g.font = '700 34px "Segoe UI Historic","Noto Sans Runic",serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(FUTHARK[rune], 32, 32);
+    sprites.set(key, canvas);
+  }
+  return canvas;
+}
+
+function drawStreams(g: CanvasRenderingContext2D, size: number, t: number, level: number): void {
   const c = size / 2;
-  const radius = size * (0.17 + level * 0.025);
-  const shade = g.createRadialGradient(c - radius / 3, c - radius / 3, 0, c, c, radius);
-  shade.addColorStop(0, '#57474a');
-  shade.addColorStop(1, '#120d0d');
+  const heart = g.createRadialGradient(c, c, 0, c, c, size * (0.16 + level * 0.14));
+  heart.addColorStop(0, `rgba(255,240,208,${0.15 + level * 0.3})`);
+  heart.addColorStop(0.35, `rgba(255,140,30,${0.1 + level * 0.2})`);
+  heart.addColorStop(1, 'rgba(255,60,0,0)');
   g.save();
-  g.shadowColor = '#ff3d00';
-  g.shadowBlur = size * (0.07 + level * 0.12);
-  g.fillStyle = shade;
-  g.beginPath();
-  g.arc(c, c, radius, 0, TAU);
-  g.fill();
-  g.clip();
-  // Cracks from the molten heart, brighter with the voice.
-  g.strokeStyle = '#ffb02e';
-  g.lineCap = 'round';
-  g.shadowBlur = size * 0.02;
-  g.globalAlpha = 0.6 + 0.25 * Math.sin(t * 2.2) + level * 0.15;
-  for (let i = 0; i < 7; i++) {
-    let x = c;
-    let y = c;
-    for (let j = 1; j <= 5; j++) {
-      const a = (i / 7) * TAU + Math.sin(i * 5.3 + j * 2.1) * 0.45;
-      g.lineWidth = Math.max(1, size * 0.011 * (1 - j / 6));
-      g.beginPath();
-      g.moveTo(x, y);
-      x = c + Math.cos(a) * radius * (j / 4.6);
-      y = c + Math.sin(a) * radius * (j / 4.6);
-      g.lineTo(x, y);
-      g.stroke();
+  g.globalCompositeOperation = 'lighter';
+  g.fillStyle = heart;
+  g.fillRect(0, 0, size, size);
+  // Three fading copies behind each particle make its tail.
+  for (const lag of [0.135, 0.09, 0.045, 0]) {
+    for (const p of runeStreams(t, level, lag)) {
+      const x = c + p.x * c;
+      const y = c + p.y * c;
+      const s = p.size * c;
+      if (!lag && p.rune !== null) {
+        g.globalAlpha = p.alpha;
+        g.drawImage(sprite(p.colour, p.rune), x - s, y - s, s * 2, s * 2);
+        continue;
+      }
+      g.globalAlpha = lag ? p.alpha * 0.35 * (0.045 / lag) : p.alpha;
+      g.fillStyle = EMBERS[p.colour];
+      const dot = p.rune === null ? s : s * 0.14;
+      g.fillRect(x - dot / 2, y - dot / 2, dot, dot);
     }
   }
-  const heart = g.createRadialGradient(c, c, 0, c, c, radius * (0.45 + level * 0.4));
-  heart.addColorStop(0, '#fff0d0ff');
-  heart.addColorStop(0.4, '#ff9a2eaa');
-  heart.addColorStop(1, '#ff3d0000');
-  g.globalAlpha = 1;
-  g.shadowBlur = 0;
-  g.fillStyle = heart;
-  g.fillRect(c - radius, c - radius, radius * 2, radius * 2);
   g.restore();
 }
 
@@ -192,7 +244,7 @@ function drawScript(g: CanvasRenderingContext2D, size: number, t: number, level:
   g.textBaseline = 'middle';
   g.strokeStyle = '#ff9a2e';
   g.lineWidth = Math.max(1, size / 600);
-  for (const [radius, alpha] of [[0.96, 0.5], [0.8, 0.3], [0.53, 0.3]]) {
+  for (const [radius, alpha] of [[0.98, 0.45], [0.82, 0.2]]) {
     g.globalAlpha = alpha;
     g.beginPath();
     g.arc(c, c, radius * c, 0, TAU);
@@ -200,7 +252,7 @@ function drawScript(g: CanvasRenderingContext2D, size: number, t: number, level:
   }
   g.globalAlpha = 1;
   glyphs.filter((glyph) => !glyph.front).forEach(write);
-  drawStone(g, size, t, level);
+  drawStreams(g, size, t, level);
   glyphs.filter((glyph) => glyph.front).forEach(write);
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { coreLoops, DESIGNS, designOf, scriptGlyphs, toRunes } from './coreDesigns';
+import { coreLoops, DESIGNS, designOf, runeStreams, scriptGlyphs, toRunes } from './coreDesigns';
 
 const points = (level: number, t: number) => coreLoops(t, level).flatMap((l) => l.points);
 const said = [{ text: 'open youtube', who: 'you' as const, age: 1 }];
@@ -39,5 +39,20 @@ describe('voice designs', () => {
     const long = [{ text: 'a very long command '.repeat(9), who: 'kim' as const, age: 0 }, ...said];
     for (const g of scriptGlyphs(long, 2.2, 1)) expect(Math.hypot(g.x, g.y)).toBeLessThanOrEqual(1);
     expect(scriptGlyphs(said, 1, 0)).not.toEqual(scriptGlyphs(said, 0, 0));
+  });
+
+  it('streams free particles that never leave the circle', () => {
+    for (const t of [0, 1.3, 4.7, 9.1]) {
+      for (const p of runeStreams(t, 1)) expect(Math.hypot(p.x, p.y)).toBeLessThanOrEqual(1);
+    }
+    const particles = runeStreams(0, 0);
+    expect(particles.filter((p) => p.rune !== null).length).toBeGreaterThan(100);
+    expect(particles.filter((p) => p.rune === null).length).toBeGreaterThan(300);
+  });
+
+  it('never stops moving, and spreads with the voice', () => {
+    expect(runeStreams(0.1, 0)).not.toEqual(runeStreams(0, 0));
+    const spread = (level: number) => runeStreams(2, level).reduce((sum, p) => sum + Math.hypot(p.x, p.y), 0);
+    expect(spread(1)).toBeGreaterThan(spread(0));
   });
 });
