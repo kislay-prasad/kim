@@ -23,7 +23,7 @@ import { setBackgroundListening, showKim, wantsHandsFree } from '../lib/handsFre
 import { voiceFetch, synthesizeSpeech, transcribeAudio } from '../lib/localVoice';
 import { VoiceTiming } from '../lib/voiceTiming';
 import { OrderedSpeech } from '../lib/orderedSpeech';
-import { DESIGNS, designOf, drawCore, type Design, type Spoken } from '../lib/coreDesigns';
+import { DESIGNS, designOf, drawCore, paletteFor, type Design, type Spoken } from '../lib/coreDesigns';
 import { UltronTour, VOICE } from '../components/UltronTour';
 import { resolveOrbState, splitStatusFrames, type Effort, type OrbEvent } from '../lib/orbStates';
 
@@ -1018,7 +1018,7 @@ export function UltronPage() {
   }, [capture, finishUtterance, interrupt, resume, say, shutdown, startRecorder, stopSession]);
 
   // ------------------------------------------------------------------- view
-  const design = DESIGNS[settings.design];
+  const design = paletteFor(look, settings.design);
   const otherDesign: Design = settings.design === 'rings' ? 'script' : 'rings';
   const listening = !!streamRef.current && phase !== 'idle';
   const statusText = {
@@ -1062,14 +1062,16 @@ export function UltronPage() {
             <span>{now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
             <small>{now.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}</small>
           </div>
-          <button
-            className="jv-icon"
-            onClick={() => update({ design: otherDesign })}
-            aria-label={`Switch design to ${DESIGNS[otherDesign].label}`}
-            title={`Switch design to ${DESIGNS[otherDesign].label}`}
-          >
-            <Shapes size={18} />
-          </button>
+          {look === 'orb' && (
+            <button
+              className="jv-icon"
+              onClick={() => update({ design: otherDesign })}
+              aria-label={`Switch design to ${DESIGNS[otherDesign].label}`}
+              title={`Switch design to ${DESIGNS[otherDesign].label}`}
+            >
+              <Shapes size={18} />
+            </button>
+          )}
           <button className="jv-icon" aria-label="Projects" title="Projects" onClick={() => setShowProjects(true)}>
             <FolderKanban size={18} />
           </button>

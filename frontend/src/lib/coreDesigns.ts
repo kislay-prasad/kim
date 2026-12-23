@@ -14,6 +14,10 @@ export const DESIGNS = {
 } as const;
 export type Design = keyof typeof DESIGNS;
 
+// The humanoid is golden, so its screen is too.
+export const paletteFor = (look: 'orb' | 'humanoid', design: Design) =>
+  DESIGNS[look === 'humanoid' ? 'script' : design];
+
 // 'knot' was the blue design this one replaced.
 export const designOf = (saved: unknown): Design => (saved === 'script' || saved === 'knot' ? 'script' : 'rings');
 

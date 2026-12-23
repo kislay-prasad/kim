@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { coreLoops, DESIGNS, designOf, runeStreams, scriptGlyphs, toRunes } from './coreDesigns';
+import { coreLoops, DESIGNS, designOf, paletteFor, runeStreams, scriptGlyphs, toRunes } from './coreDesigns';
 
 const points = (level: number, t: number) => coreLoops(t, level).flatMap((l) => l.points);
 const said = [{ text: 'open youtube', who: 'you' as const, age: 1 }];
@@ -54,5 +54,13 @@ describe('voice designs', () => {
     expect(runeStreams(0.1, 0)).not.toEqual(runeStreams(0, 0));
     const spread = (level: number) => runeStreams(2, level).reduce((sum, p) => sum + Math.hypot(p.x, p.y), 0);
     expect(spread(1)).toBeGreaterThan(spread(0));
+  });
+});
+
+describe('screen colours', () => {
+  it('turns the whole screen gold for the humanoid, whatever orb design is saved', () => {
+    expect(paletteFor('humanoid', 'rings')).toBe(DESIGNS.script);
+    expect(paletteFor('humanoid', 'script')).toBe(DESIGNS.script);
+    expect(paletteFor('orb', 'rings')).toBe(DESIGNS.rings);
   });
 });
