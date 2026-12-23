@@ -53,6 +53,7 @@ from kim.server import (
     voice_help,
     voice_highlight,
     voice_lookup,
+    voice_messages,
     voice_modes,
     voice_notifications,
     voice_numbers,
@@ -340,6 +341,7 @@ def _modules() -> tuple[Any, ...]:
         modules.extend(
             (voice_highlight, window_layout, saved_workspaces, voice_workflows)
         )
+        modules.append(voice_messages)
     if _bugbounty_enabled():
         from kim.server import bugbounty
 
@@ -357,6 +359,7 @@ _DIRECT_ONLY = frozenset(
         "system_status",
         "startup_apps",
         "close_app",
+        "send_message",
     }
 )
 
@@ -445,6 +448,7 @@ def _run_tool(conv: str, name: str, args: dict[str, Any], said: str = "") -> str
             "read_clipboard",
             "desktop_type",
             "desktop_elements",
+            "send_message",
         }:
             log_action(
                 conv, name, {}, "Pending approval" if conv in _DRAFTS else "Processed"
@@ -554,6 +558,12 @@ def _approved(
 ) -> str | None:
     """Handle a pending draft/action. Returns the reply, or None to continue normally."""
     if draft.get("kind") == "pc":
+        if draft.get("action") == "send_message" and not voice_messages.YES.fullmatch(
+            last
+        ):
+            if _NO.match(last) or _YES.match(last):
+                return "Not sent. The words are still in the message box."
+            return None
         if _YES.match(last):
             mod_name = draft.get("mod", "kim.server.pc_control")
             mod = next((m for m in _modules() if m.__name__ == mod_name), None)
@@ -807,6 +817,7 @@ def _approved(
                 )
                 result = "I could not complete that action. Check its status before retrying."
             if draft["action"] in voice_lookup.NAMES or draft["action"] in {
+                "send_message",
                 "check_email",
                 "startup_apps",
                 "remember",
@@ -1291,6 +1302,20 @@ def _desktop_voice(conv: str, name: str, args: dict[str, Any], said: str) -> str
     return f"In {page['window']} you can click: {', '.join(names[:12])}."
 
 
+def _message(conv: str, request: dict[str, str], said: str) -> str:
+    """Type a chat message and hold it for an explicit send."""
+    if not desktop_control_enabled():
+        return "Windows desktop access is disabled."
+    if not voice_modes.allows(conv, "send_message"):
+        return voice_modes.DENIED
+    if ask := voice_messages.question(conv, request):
+        return ask
+    result = _run_tool(conv, "send_message", dict(request), said)
+    if conv in _DRAFTS:
+        return _announce(_DRAFTS[conv])
+    return result
+
+
 def _instant(conv: str, said: str) -> str | None:
     command = _command_text(said)
     if re.match(
@@ -1329,6 +1354,11 @@ def _instant(conv: str, said: str) -> str | None:
             return _MAIL_HELP
         result = _run_tool(conv, "draft_email", match.groupdict(), command)
         return _announce(_DRAFTS[conv]) if conv in _DRAFTS else result
+    message = voice_messages.follow_up(conv, command, voice_messages.parse(command))
+    if isinstance(message, str):
+        return message
+    if message:
+        return _message(conv, message, said)
     if social_drafts.requested(command):
         if not voice_modes.allows(conv, "social_draft"):
             return voice_modes.DENIED
@@ -1395,7 +1425,11 @@ _HEARD_FIXES = [
 
 def _fix_heard(text: str) -> str:
     command = _command_text(text)
-    if _MAIL_GUARD.match(command) or social_drafts.requested(command):
+    if (
+        _MAIL_GUARD.match(command)
+        or social_drafts.requested(command)
+        or voice_messages.parse(command)
+    ):
         return text
     for pat, good in _HEARD_FIXES:
         text = pat.sub(good, text)
